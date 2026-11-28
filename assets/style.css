@@ -969,7 +969,7 @@ figcaption { margin-top: 8px; font-size: .92rem; color: var(--muted); line-heigh
  * A caixa lê o SQL do leitor, roda no PostgreSQL de verdade (PGlite, wasm) e mostra a resposta —
  * a mesma que o psql daria, formatada pelo pgsim.
  */
-.trypg {
+.trypg, .trynext {
   margin: 22px 0;
   padding: 4px 18px 14px;
   border: 2px dashed var(--accent);
@@ -1058,4 +1058,29 @@ pre.sql {
 .trypg .try-task.ok { outline: 2px solid var(--ok); }
 .trypg .try-check.falhou { outline: 2px solid var(--bad); }
 
-@media (max-width: 600px) { .trypg { padding: 4px 10px 12px; } }
+@media (max-width: 600px) { .trypg, .trynext { padding: 4px 10px 12px; } }
+
+/* --- caixa do Guia Next.js: editor da árvore de arquivos e prévia do app --- */
+.trynext .try-editor {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+  overflow-x: auto;
+  outline: none;
+  caret-color: var(--accent);
+}
+.trynext .try-editor:focus { box-shadow: 0 0 0 2px var(--accent) inset; }
+.trynext .try-previa {
+  width: 100%;
+  max-width: 100%;
+  min-height: 140px;
+  border: 1px solid var(--borda, #d8d8d8);
+  border-radius: 8px;
+  margin-top: 10px;
+  background: #fff;
+}
+.trynext pre.out { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+@media (max-width: 600px) {
+  .trynext .try-editor { font-size: 12px; }
+}

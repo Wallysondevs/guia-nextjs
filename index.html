@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guia Next.js — do zero ao deploy | Guia Next.js</title>
+<meta name="description" content="Curso de Next.js em português para quem nunca programou: 144 aulas, do primeiro page.jsx ao deploy, com caixas que rodam o código de verdade.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Guia <span class="hl">Next.js</span></h1>
+
+<h2>O que é este guia</h2>
+<p>Um curso de Next.js em português, escrito para quem nunca programou. Cada página é uma aula completa:
+começa no problema da padaria da Ana, mostra o código por partes, roda o código de verdade e termina com
+exercício e resumo. São <strong>144 aulas</strong> em cinco partes — fundamentos, intermediário, produção,
+projetos e referência.</p>
+
+<h2>Como as caixas funcionam</h2>
+<p>Toda aula tem caixas de código com um botão <strong>Rodar</strong>. A caixa compila o seu JSX com o
+mesmo compilador que roda no laboratório (esbuild) e renderiza com o React 19, resolvendo as rotas pelas
+convenções do App Router. O painel mostra a tabela de rotas no formato do <code>next build</code> e o HTML
+gerado; a prévia mostra a página. O botão <strong>Verificar</strong> confere a missão daquela caixa.</p>
+<p>O que a caixa imprime é conferido contra um <strong>build real do Next.js 16</strong>: as saídas
+gravadas nas páginas foram geradas pelo motor e validadas pelo oráculo (<code>tools/oraculo.js</code>), que
+roda o Next de verdade e compara tabela de rotas, texto do HTML e mensagem de erro.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria">
+  <p class="try-task">Comece por aqui: rode a caixa, veja a menor aplicação Next.js possível e depois troque
+  o texto do título pelo nome da padaria.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Oi&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Oi&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>Por onde começar</h2>
+<p>Quem nunca programou começa em <a href="instalando.html">Instalando Node e npm</a> e segue na ordem do
+menu. Quem já conhece React pode pular para <a href="app-vs-pages.html">App Router e Pages Router</a>.
+Quem só quer consultar uma função vai direto para a parte de <a href="ref-app-router.html">Referência</a>.</p>
+<p>O projeto que atravessa o guia é a padaria da Ana: um catálogo de produtos, um carrinho e um painel de
+pedidos. Todos os exemplos usam os mesmos dados, então o que você aprende numa aula reaparece na seguinte
+com uma peça nova.</p>
+
+<h2>O que você precisa ter</h2>
+<p>Um computador com Node.js instalado e um editor de texto. Nada de conta em serviço pago até a parte de
+produção, e mesmo lá há caminho gratuito. O guia não pede conhecimento prévio de JavaScript: as aulas de
+JS que o Next exige aparecem logo no começo, na ordem em que você vai precisar delas.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

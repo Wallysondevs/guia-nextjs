@@ -9,10 +9,10 @@
  *
  * Reprova (problema) quando:
  *   - o menu lateral não tem o número de links da NIVEIS (menu quebrado);
- *   - alguma caixa .trypg não monta, ou o botão Rodar não desenha a prévia;
+ *   - alguma caixa .trynext não monta, ou o botão Rodar não desenha a prévia;
  *   - a página rola de lado a 375 px (o celular é o leitor mais comum);
  *   - aparece erro no console ou exceção na página;
- *   - o título da aba não termina em "| Guia PostgreSQL".
+ *   - o título da aba não termina em "| Guia Next.js".
  *
  * Sai com código 1 quando alguma página tem problema.
  */
@@ -108,10 +108,10 @@ async function testarPagina(pg, url, nomePag, esperado) {
     if (process.env.DEBUG_PG) await pg.evaluate(() => { window.__PGDEBUG = true; });
 
     const titulo = await pg.title();
-    if (!/\|\s*Guia PostgreSQL\s*$/.test(titulo)) problemas.push("título da aba não termina em \"| Guia PostgreSQL\": \"" + titulo + "\"");
+    if (!/\|\s*Guia Next.js\s*$/.test(titulo)) problemas.push("título da aba não termina em \"| Guia Next.js\": \"" + titulo + "\"");
 
     const info = await pg.evaluate(() => {
-      const caixas = document.querySelectorAll(".trypg");
+      const caixas = document.querySelectorAll(".trynext");
       return {
         caixas: caixas.length,
         menu: document.querySelectorAll("#sidebar .nivel-lista a").length,
@@ -137,14 +137,14 @@ async function testarPagina(pg, url, nomePag, esperado) {
     let rodadas = 0, verificadas = 0, comMeta = 0;
     if (!rapido && info.caixas) {
       dentroDasCaixas = true;
-      // o motor (assets/pgsim.js, com o PostgreSQL em wasm) só carrega quando a página tem caixa
+      // o motor (assets/nextbox.js, com o esbuild em wasm) só carrega quando a página tem caixa
       await pg.waitForFunction("window.__pgPronto === true", { timeout: 30000 }).catch(() => {
         problemas.push("o motor não carregou (window.__pgPronto nunca ficou true)");
       });
-      comMeta = await pg.evaluate(() => document.querySelectorAll(".trypg[data-goal]").length);
+      comMeta = await pg.evaluate(() => document.querySelectorAll(".trynext[data-goal]").length);
 
       const lerCaixa = (ix) => pg.evaluate((i) => {
-        const c = document.querySelectorAll(".trypg")[i];
+        const c = document.querySelectorAll(".trynext")[i];
         if (!c) return null;
         const out = c.querySelector("pre.out");
         const st = c.querySelector(".try-status");
@@ -154,13 +154,13 @@ async function testarPagina(pg, url, nomePag, esperado) {
           status: st ? st.innerText.trim() : "",
           falhou: !!(st && st.classList.contains("falhou")),
           vazio: !!(out && out.querySelector(".m-vazio")),
-          fonte: (() => { const f = c.querySelector("pre.sql"); return f ? f.textContent.trim().length : 0; })(),
-          editor: (() => { const f = c.querySelector("pre.sql"); return f ? f.textContent : ""; })()
+          fonte: (() => { const f = c.querySelector("pre.jsx"); return f ? f.textContent.trim().length : 0; })(),
+          editor: (() => { const f = c.querySelector("pre.jsx"); return f ? f.textContent : ""; })()
         };
       }, ix);
 
       const clicar = (ix, seletor) => pg.evaluate(({ i, sel }) => {
-        const c = document.querySelectorAll(".trypg")[i];
+        const c = document.querySelectorAll(".trynext")[i];
         const b = c && c.querySelector(sel);
         if (!b || b.hidden) return false;
         b.click();
@@ -180,7 +180,7 @@ async function testarPagina(pg, url, nomePag, esperado) {
       for (let i = 0; i < info.caixas; i++) {
         const c1 = await lerCaixa(i);
         if (!c1) { problemas.push("caixa " + (i + 1) + " sumiu do DOM"); continue; }
-        if (!c1.fonte) problemas.push("caixa " + (i + 1) + ": o pre.sql está vazio");
+        if (!c1.fonte) problemas.push("caixa " + (i + 1) + ": o pre.jsx está vazio");
 
         // 1) Rodar: o motor aplica o manifesto/comandos e escreve a resposta no painel
         if (!await clicar(i, ".try-rodar")) { problemas.push("caixa " + (i + 1) + " sem botão Rodar"); continue; }
@@ -217,8 +217,8 @@ async function testarPagina(pg, url, nomePag, esperado) {
         if (!await clicar(i, ".try-restaurar")) problemas.push("caixa " + (i + 1) + " sem botão Restaurar");
         else {
           const volta = await pg.evaluate((ix) => {
-            const c = document.querySelectorAll(".trypg")[ix];
-            const f = c.querySelector("pre.sql");
+            const c = document.querySelectorAll(".trynext")[ix];
+            const f = c.querySelector("pre.jsx");
             const out = c.querySelector("pre.out");
             return {
               texto: f ? f.textContent.trim().slice(0, 40) : "",

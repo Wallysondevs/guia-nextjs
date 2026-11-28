@@ -583,8 +583,15 @@ var NIVEIS = [
   // o editor (assets/luasim.js): o Lua de verdade (lua.c oficial em WebAssembly), carregado no primeiro Rodar
   if (document.querySelector(".trylua")) body.appendChild(el("script", { src: "assets/luasim.js" }));
   // o interpretador do guia (assets/logicasim.js), carregado só quando a página tem a caixa
-  if (document.querySelector(".trypg")) {
-    body.appendChild(el("script", { type: "module", src: "assets/pgsim.js" }));
+  if (document.querySelector(".trynext")) {
+    var vendor = el("script", { src: "assets/vendor/nextbox.bundle.js" });
+    vendor.addEventListener("load", function () {
+      body.appendChild(el("script", { src: "assets/nextbox.js" }));
+    });
+    vendor.addEventListener("error", function () {
+      console.error("o pacote do motor não carregou (assets/vendor/nextbox.bundle.js) — rode: node tools/empacotar.js");
+    });
+    body.appendChild(vendor);
   }
 
   /* ---------- Exercícios de completar ----------

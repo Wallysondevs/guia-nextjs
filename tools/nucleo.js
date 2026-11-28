@@ -123,14 +123,13 @@ function listar(tags, nome, filtro) {
 
 const dentroDe = (el, off) => el && off >= el.fimTag && off < (el.fimEl === null ? Infinity : el.fimEl);
 
-/* ------------------------------------------------------- metas do Guia PostgreSQL */
-/* data-goal="valor:select count(*) from produtos=4;;texto:INSERT 0 1" — passos na ordem, ";;" */
+/* ---------------------------------------------------------- metas do Guia Next.js */
+/* data-goal="rota:/produtos;;texto:<h1>Produtos</h1>" — passos na ordem, separados por ";;" */
 const PASSOS = [
-  { nome: "texto", exige: true, dica: "trecho da saída: texto:INSERT 0 1" },
-  { nome: "erro", exige: true, dica: "mensagem de erro do banco: erro:violates unique constraint" },
-  { nome: "conta", exige: true, dica: "quantas linhas a consulta devolve: conta:select * from produtos=4" },
-  { nome: "valor", exige: true, dica: "um valor do banco: valor:select count(*) from produtos=4" },
-  { nome: "existe", exige: true, dica: "objeto do banco: existe:tabela:produtos, existe:coluna:produtos.preco, existe:indice:produtos_preco_idx" }
+  { nome: "texto", exige: true, dica: "trecho da saída: texto:Bem-vindo à padaria" },
+  { nome: "html", exige: true, dica: "trecho do HTML gerado: html:<li>Pão francês</li>" },
+  { nome: "rota", exige: true, dica: "rota que precisa aparecer na tabela: rota:/produtos" },
+  { nome: "erro", exige: true, dica: "mensagem de erro do Next: erro:doesn't have a root layout" }
 ];
 
 function passosDaMeta(meta) {
@@ -152,18 +151,8 @@ function validarMeta(meta) {
       return;
     }
     if (spec.exige && !valor) problemas.push('passo "' + nome + ':" sem valor (' + spec.dica + ")");
-    if (nome === "conta" || nome === "valor") {
-      const j = valor.lastIndexOf("=");
-      if (j < 0) problemas.push(nome + ": precisa terminar em =valor (ex.: " + spec.dica + ")");
-      else {
-        if (!valor.slice(0, j).trim()) problemas.push(nome + ": falta a consulta SQL antes do =");
-        if (nome === "conta" && !/^\d+$/.test(valor.slice(j + 1).trim())) problemas.push("conta: o número de linhas tem de ser inteiro");
-        if (nome === "valor" && /;/.test(valor.slice(j + 1))) problemas.push("valor: o esperado não pode ter ponto e vírgula");
-      }
-    }
-    if (nome === "existe" && !/^(tabela|coluna|indice|constraint|funcao|schema|view):[a-zA-Z0-9_.]+$/.test(valor)) {
-      problemas.push("existe: precisa de tabela:/coluna:/indice:/constraint:/funcao:/schema:/view: e o nome (ex.: existe:tabela:produtos)");
-    }
+    if (nome === "rota" && valor && valor.charAt(0) !== "/") problemas.push("rota: comece com / (ex.: rota:/produtos)");
+    if ((nome === "texto" || nome === "html" || nome === "erro") && /;;/.test(valor)) problemas.push(nome + ": não pode ter ;; no valor");
   });
   return problemas;
 }

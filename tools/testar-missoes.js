@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* testar-missoes.js — o conferidor de páginas do Guia PostgreSQL.
+/* testar-missoes.js — o conferidor de páginas do Guia Next.js.
  *
  *   node tools/testar-missoes.js pagina.html [outra.html …]
  *   node tools/testar-missoes.js --todas
@@ -8,17 +8,17 @@
  *   --tempo MS         limite por componente no navegador (padrão 6000)
  *
  * O que REPROVA (FALHA) em cada página:
- *   1. cabeçalho    doctype, lang="pt-BR", <title> terminando em "| Guia PostgreSQL", meta description
+ *   1. cabeçalho    doctype, lang="pt-BR", <title> terminando em "| Guia Next.js", meta description
  *                   de 100 a 180 caracteres, assets/style.css, script do tema, favicon
  *   2. estrutura    .layout > nav.sidebar#sidebar + main.main > .content, DOIS .pager, <h1> com .hl,
  *                   p.intro com "Ana", .note "Você vai aprender", assets/site.js antes de </body>
  *   3. conteúdo     por tipo de página (aula, projeto, referência, capa): nº de <h2>, dl.anatomy,
  *                   pre.term, div.cenario, table.ref DENTRO de .table-wrap, <h2>Resumo</h2>,
- *                   .mc, .exercise e caixas .trypg, conforme o CONTRIBUINDO §2
- *   4. caixas       pre.sql + pre.solucao, data-goal válido, data-modo e .try-task
+ *                   .mc, .exercise e caixas .trynext, conforme o CONTRIBUINDO §2
+ *   4. caixas       pre.jsx + pre.solucao, data-goal válido, data-modo e .try-task
  *   5. metas        o SCRIPT INICIAL falha a meta e a SOLUÇÃO cumpre — compilando e rodando de
  *                   verdade no Chromium (React 19 real, empacotado do pacote oficial, com o JSX
- *                   transformado pelo o PGlite — via assets/pgsim.js)
+ *                   transformado pelo o Next real — via assets/nextbox.js)
  *   6. escape       < > & sem escape dentro de <pre>, fora pre.term (o terminal fica cru)
  *   7. links        todo *.html de href tem de existir no disco E estar na NIVEIS
  *   8. placeholders @@, PREENCHER, DESCREVER, ALT1, ERR1, lorem, TODO
@@ -37,11 +37,11 @@ const http = require("http");
 const N = require("./nucleo");
 
 const RAIZ = N.RAIZ;
-const CAIXA = "trypg";
+const CAIXA = "trynext";
 const PALAVRAS_FALHA = 2500;
 const PALAVRAS_AVISO = 2800;
 const TEMPO_PADRAO = 6000;
-const MARCA = "| Guia PostgreSQL";
+const MARCA = "| Guia Next.js";
 
 /* ------------------------------------------------------------------ argumentos */
 const args = process.argv.slice(2);
@@ -157,7 +157,7 @@ async function testarPagina(arq, avaliador, nomeArq) {
   if (!titulo) fal(1, "falta o <title>");
   else {
     const t = N.normalizar(N.decodificarEntidades(src.slice(titulo.fimTag, titulo.fimEl ?? src.length)));
-    if (!new RegExp("\\|\\s*Guia PostgreSQL$").test(t))
+    if (!new RegExp("\\|\\s*Guia Next.js$").test(t))
       fal(nLinha(titulo.ini), 'o <title> tem de terminar em "' + MARCA + '" (está "' + N.curto(t, 70) + '")');
   }
   const desc = N.listar(tags, "meta", (at) => String(at["name"] || "").toLowerCase() === "description")[0];
@@ -256,7 +256,7 @@ async function testarPagina(arq, avaliador, nomeArq) {
   const caixas = N.listar(tags, "div", (at) => N.temClasse(at, CAIXA));
   const dados = caixas.map((cx) => {
     const dentro = (sel, filtro) => N.listar(tags, sel, filtro).filter((e) => N.dentroDe(cx, e.ini));
-    const htmls = dentro("pre", (at) => N.temClasse(at, "sql"));
+    const htmls = dentro("pre", (at) => N.temClasse(at, "jsx"));
     const outs = dentro("pre", (at) => N.temClasse(at, "out"));
     const solucoes = dentro("pre", (at) => N.temClasse(at, "solucao"));
     const task = dentro("p", (at) => N.temClasse(at, "try-task"));
@@ -265,7 +265,7 @@ async function testarPagina(arq, avaliador, nomeArq) {
   if (caixas.length < R.caixas) fal(caixas.length ? nLinha(caixas[0].ini) : 1, caixas.length + " caixa(s) ." + CAIXA + " (o tipo \"" + tipo + "\" pede " + R.caixas + ")");
   dados.forEach((d, k) => {
     const nome = "caixa " + (k + 1), L = d.linha;
-    if (d.htmls.length !== 1) fal(L, nome + ": " + d.htmls.length + " pre.sql (é um só, o editor com o componente)");
+    if (d.htmls.length !== 1) fal(L, nome + ": " + d.htmls.length + " pre.jsx (é um só, o editor com o componente)");
     if (d.outs.length === 0) fal(L, nome + ": falta pre.out (é a resposta que o motor devolve; rode verificar-saidas --fix)");
     if (d.outs.length > 1) fal(L, nome + ": " + d.outs.length + " pre.out (a caixa mostra uma saída só)");
     if (d.solucoes.length !== 1) fal(L, nome + ": " + d.solucoes.length + " pre.solucao (é uma só, escondida, com o HTML que cumpre a meta)");
@@ -275,7 +275,7 @@ async function testarPagina(arq, avaliador, nomeArq) {
     else N.validarMeta(goal).forEach((m) => fal(L, nome + ": " + m));
     if (!d.task.length) avi(L, nome + ": sem .try-task (o enunciado que o leitor lê)");
   });
-  if (nFalhas() === n0) ok(1, caixas.length + " caixa(s) ." + CAIXA + " com pre.sql, solução e data-goal válidos");
+  if (nFalhas() === n0) ok(1, caixas.length + " caixa(s) ." + CAIXA + " com pre.jsx, solução e data-goal válidos");
 
   /* ---------------------------------------------------------------- 5. metas */
   n0 = nFalhas();
@@ -291,7 +291,7 @@ async function testarPagina(arq, avaliador, nomeArq) {
       if (N.validarMeta(goal).length) continue;
       const ler = (el) => N.decodificarEntidades(src.slice(el.fimTag, el.fimEl ?? src.length)).replace(/^\n/, "").replace(/\s+$/, "");
       const modo = "sql";
-      const extras = { seed: d.cx.at["data-seed"] || "loja" };
+      const extras = { rota: d.cx.at["data-rota"] || "/" };
       const ini = await avaliador(ler(d.htmls[0]), goal, tempo, modo, extras);
       const sol = await avaliador(ler(d.solucoes[0]), goal, tempo, modo, extras);
       if (ini.falhouNavegador || sol.falhouNavegador) { avi(1, "motor falhou: " + ini.motivo); continue; }

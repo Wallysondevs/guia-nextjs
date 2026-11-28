@@ -20,6 +20,7 @@
   var esbuild = null;
   var React = null;
   var ReactDOMServer = null;
+  var jsxRuntime = null;
 
   /* ---------- carregamento dos motores (Node x navegador) ---------- */
   var baseDoNode = null;
@@ -47,7 +48,13 @@
     throw new Error("não achei esbuild-wasm/react/react-dom (tentei " + caminhos.join(", ") + "): " + (erro && erro.message));
   }
 
-  async function pronto() {
+  var promessaPronto = null;
+  function pronto() {
+    if (!promessaPronto) promessaPronto = preparar();
+    return promessaPronto;
+  }
+
+  async function preparar() {
     if (React) return;
     if (ehNode) {
       var m = carregarNoNode();
@@ -60,6 +67,7 @@
     var v = raiz.__NEXTBOX_VENDOR;
     if (!v) throw new Error("bundle do motor não carregado (assets/vendor/nextbox.bundle.js)");
     esbuild = v.esbuild; React = v.React; ReactDOMServer = v.ReactDOMServer;
+    jsxRuntime = v.jsxRuntime || null;
     await esbuild.initialize({ wasmURL: raiz.__NEXTBOX_WASM || "assets/vendor/esbuild.wasm" });
   }
 
@@ -175,6 +183,11 @@
   function executar(codigo, caminho, escopo) {
     var module = { exports: {} };
     var exigir = function (mod) {
+      if (mod === "react/jsx-runtime" || mod === "react/jsx-dev-runtime") {
+        if (ehNode) return require(require("path").join(baseModulos(), mod));
+        if (jsxRuntime) return jsxRuntime;
+        throw new Error("react/jsx-runtime não veio no pacote do motor (rode node tools/empacotar.js)");
+      }
       if (escopo && escopo[mod]) return escopo[mod];
       if (ehNode) return require(require("path").join(baseModulos(), mod));
       throw new Error("import não disponível na caixa: " + mod);
@@ -214,8 +227,7 @@
     return null;
   }
 
-  function montar(url, arquivos, rotas) {
-    var alvo = rotas.filter(function (r) { return r.url === url && r.tipo === "page"; })[0];
+  function montar(alvo, url, arquivos, rotas) {
     if (!alvo) return null;
     var cadeia = [];
     for (var i = alvo.segmentos.length; i >= 0; i--) {
@@ -228,6 +240,27 @@
     }
     if (!cadeia.length) cadeia.unshift("app/layout.jsx");
     return { arquivo: alvo.caminho, cadeia: cadeia, params: extrairParams(alvo.url, url) };
+  }
+
+  function casarRota(rotas, url) {
+    var paginas = rotas.filter(function (r) { return r.tipo === "page"; });
+    var exata = paginas.filter(function (r) { return r.url === url; })[0];
+    if (exata) return exata;
+    var pedacos = url.split("/").filter(Boolean);
+    for (var i = 0; i < paginas.length; i++) {
+      var padrao = paginas[i].url.split("/").filter(Boolean);
+      var casa = true;
+      var pe = 0;
+      for (var j = 0; j < padrao.length; j++) {
+        var seg = padrao[j];
+        if (/^\[\.\.\..+\]$/.test(seg)) { pe = pedacos.length; break; }
+        if (/^\[.+\]$/.test(seg)) { if (pe >= pedacos.length) { casa = false; break; } pe++; continue; }
+        if (padrao[j] !== pedacos[pe]) { casa = false; break; }
+        pe++;
+      }
+      if (casa && pe === pedacos.length) return paginas[i];
+    }
+    return null;
   }
 
   function extrairParams(padrao, url) {
@@ -257,14 +290,14 @@
     }
 
     var url = extras.rota || "/";
-    var alvo = rotas.filter(function (r) { return r.url === url; })[0] || rotas.filter(function (r) { return r.tipo === "page"; })[0];
+    var alvo = casarRota(rotas, url) || rotas.filter(function (r) { return r.tipo === "page"; })[0];
     if (!alvo) return { ok: false, motivo: "nenhuma página para renderizar", saida: "⨯ nenhuma página (falta app/page.jsx)", falhou: true };
-    if (alvo.url !== url && !extras.rota) url = alvo.url;
+    if (!extras.rota) url = alvo.url;
 
     var escopo = { react: React };
     var modulos = {};
     var ordem = [];
-    var montagem = montar(alvo.url, arquivos, rotas);
+    var montagem = montar(alvo, url, arquivos, rotas);
     (montagem ? montagem.cadeia : []).forEach(function (c) { ordem.push(c); });
     if (montagem) ordem.push(montagem.arquivo);
 
@@ -322,7 +355,135 @@
 
   async function fecharBanco() { /* não há processo para fechar: o esbuild roda em memória */ }
 
+
+  /* =================================================================
+     UI das caixas (só no navegador): editor, Rodar, Verificar, prévia
+     ================================================================= */
+  function montarCaixa(cx) {
+    if (cx.getAttribute("data-montada")) return;
+    cx.setAttribute("data-montada", "1");
+
+    var editorOriginal = cx.querySelector("pre.jsx");
+    var painel = cx.querySelector("pre.out");
+    var solucao = cx.querySelector("pre.solucao");
+    var aviso = cx.querySelector(".try-task");
+    if (!editorOriginal) return;
+
+    var fonte = editorOriginal.textContent.replace(/^\n/, "");
+    var bar = document.createElement("div");
+    bar.className = "try-bar";
+
+    var nome = document.createElement("span");
+    nome.className = "try-nome";
+    nome.textContent = "app/";
+    var status = document.createElement("span");
+    status.className = "try-status";
+    status.textContent = "";
+
+    function botao(rotulo, classe, acao) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = classe;
+      b.textContent = rotulo;
+      b.addEventListener("click", acao);
+      return b;
+    }
+
+    var editor = editorOriginal;
+    editor.setAttribute("contenteditable", "true");
+    editor.setAttribute("spellcheck", "false");
+    editor.classList.add("try-editor");
+    var lerEditor = function () { return editor.textContent.replace(/^\n/, ""); };
+    var escreverEditor = function (t) { editor.textContent = t; };
+
+    var previa = document.createElement("iframe");
+    previa.className = "try-previa";
+    previa.setAttribute("sandbox", "allow-scripts");
+    previa.setAttribute("title", "prévia do app");
+    if (painel && painel.parentNode) painel.parentNode.insertBefore(previa, painel.nextSibling);
+
+    var ultimoHtml = "";
+
+    function pintarPrevia(html) {
+      ultimoHtml = html || "";
+      previa.srcdoc = "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">" +
+        "<style>body{font-family:system-ui,sans-serif;margin:16px;color:#111}ul{padding-left:20px}</style></head><body>" +
+        ultimoHtml + "</body></html>";
+    }
+
+    async function rodarAgora() {
+      bar.classList.add("rodando");
+      status.textContent = "rodando…";
+      status.className = "try-status";
+      try {
+        var r = await rodar(lerEditor(), { rota: cx.getAttribute("data-rota") || "/" });
+        if (painel) painel.textContent = "\n" + (r.saida || "") + "\n";
+        pintarPrevia(r.html || "");
+        status.textContent = r.ok ? "rodou" : "erro";
+        status.className = "try-status " + (r.ok ? "ok" : "falha");
+      } catch (e) {
+        if (painel) painel.textContent = "\n⨯ " + (e.message || e) + "\n";
+        status.textContent = "erro";
+        status.className = "try-status falha";
+      }
+      bar.classList.remove("rodando");
+    }
+
+    async function verificar() {
+      var meta = cx.getAttribute("data-goal") || "";
+      if (!meta) { status.textContent = "esta caixa não tem meta"; return; }
+      try {
+        var r = await rodar(lerEditor(), { rota: cx.getAttribute("data-rota") || "/", meta: meta });
+        if (painel) painel.textContent = "\n" + (r.saida || "") + "\n";
+        pintarPrevia(r.html || "");
+        status.textContent = r.ok ? "isso! missão cumprida" : "ainda não: " + (r.motivo || "a meta não foi cumprida");
+        status.className = "try-status " + (r.ok ? "ok" : "falhou");
+      } catch (e) {
+        status.textContent = "ainda não: " + (e.message || e);
+        status.className = "try-status falhou";
+      }
+    }
+
+    bar.appendChild(nome);
+    bar.appendChild(botao("▶ Rodar", "try-rodar", rodarAgora));
+    bar.appendChild(botao("Verificar", "try-verificar", verificar));
+    if (solucao) {
+      bar.appendChild(botao("Solução", "try-solucao", function () {
+        escreverEditor(solucao.textContent.replace(/^\n/, ""));
+        rodarAgora();
+      }));
+    }
+    bar.appendChild(botao("Restaurar", "try-restaurar", function () {
+      escreverEditor(fonte);
+      if (painel) painel.textContent = "";
+      status.textContent = "";
+      status.className = "try-status";
+      pintarPrevia("");
+    }));
+    bar.appendChild(status);
+
+    if (aviso && aviso.parentNode) aviso.parentNode.insertBefore(bar, aviso.nextSibling);
+    else cx.insertBefore(bar, cx.firstChild);
+
+    if (painel && !painel.getAttribute("data-original")) painel.setAttribute("data-original", painel.textContent);
+    pintarPrevia("");
+  }
+
+  function iniciarUI() {
+    document.querySelectorAll(".trynext").forEach(montarCaixa);
+    raiz.__pgPronto = true;
+    raiz.__pgDiag = function () {
+      return { caixas: document.querySelectorAll(".trynext").length, versao: "nextbox 1", node: false };
+    };
+  }
+
   var api = { rodar: rodar, avaliarMeta: avaliarMeta, fecharBanco: fecharBanco, lerArvore: lerArvore, analisarRotas: analisarRotas, tabelaDeRotas: tabelaDeRotas, pronto: pronto };
+  api.montarCaixa = montarCaixa;
   raiz.nextbox = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
+
+  if (!ehNode) {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciarUI);
+    else iniciarUI();
+  }
 })(typeof globalThis !== "undefined" ? globalThis : this);

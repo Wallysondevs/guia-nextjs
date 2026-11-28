@@ -3,7 +3,7 @@
  *
  * O contrato é curto e o testador cobra:
  *
- *   <div class="trypg" data-goal="…">
+ *   <div class="trynext" data-goal="…">
  *     <pre class="yaml">function App() { return <h1>Pão</h1>; }</pre>
  *     <pre class="out"><h1>Pão</h1></pre>        <-- o painel da caixa, exatamente
  *   </div>
@@ -55,8 +55,8 @@ function paresDaPagina(nome) {
   const arq = path.join(RAIZ, nome);
   const src = fs.readFileSync(arq, "utf8");
   const tags = N.varrer(N.prepararHtml(src));
-  const caixas = N.listar(tags, "div", (at) => N.temClasse(at, "trypg"));
-  const editores = N.listar(tags, "pre", (at) => N.temClasse(at, "sql"));
+  const caixas = N.listar(tags, "div", (at) => N.temClasse(at, "trynext"));
+  const editores = N.listar(tags, "pre", (at) => N.temClasse(at, "jsx"));
   const saidas = N.listar(tags, "pre", (at) => N.temClasse(at, "out"));
   const problemas = [];
   const pares = [];

@@ -82,7 +82,8 @@ function carregarPuppeteer() {
  * Não há navegador aqui: a autoria e os testadores de contrato rodam o próprio banco. */
 async function abrir() {
   const { pathToFileURL } = require("url");
-  const motor = await import(pathToFileURL(path.join(RAIZ, "assets/pgsim.js")).href);
+  const modulo = await import(pathToFileURL(path.join(RAIZ, "assets/nextbox.js")).href);
+  const motor = modulo.default || modulo;
   return {
     motor,
     /* assinatura compatível com o testador: (codigo, meta, limite, modo, extras) */
