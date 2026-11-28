@@ -1,9 +1,9 @@
 /* =========================================================
-   Guia PostgreSQL — estilos
+   Guia Next.js — estilos (base do guia PostgreSQL, paleta do Next)
    ========================================================= */
 :root {
-  --accent: #336791;
-  --accent-hover: #26506f;
+  --accent: #000000;
+  --accent-hover: #333333;
   --accent-text: #ffffff;
   --aubergine: #1d1d21;
   --bg: #ffffff;
@@ -63,9 +63,9 @@
 }
 
 :root[data-theme="dark"] {
-  --accent: #8ec5e8;
-  --accent-hover: #a8c4ff;
-  --accent-text: #0b1220;
+  --accent: #ffffff;
+  --accent-hover: #e6e6e6;
+  --accent-text: #0b0b0c;
   --bg: #17171a;
   --text: #e8e7e3;
   --muted: #a5a49e;
@@ -232,7 +232,7 @@ kbd {
 .syntax, .cmd, .file, .out,
 /* código que aparece fora da caixa: página de referência e de exercícios listam o componente
    inteiro sem caixa em volta — sem esta regra o bloco não rola e estoura a largura no celular */
-.script, .solucao {
+.script, .solucao, .trynext .solucao {
   position: relative;
   margin: 10px 0 16px;
   padding: 14px 16px;
@@ -252,7 +252,7 @@ kbd {
   border-left: 4px solid var(--accent);
   padding-right: 80px;
 }
-.script, .solucao {
+.script, .solucao, .trynext .solucao {
   background: var(--code-bg);
   color: var(--code-text);
   border-left: 4px solid var(--accent);
@@ -976,31 +976,31 @@ figcaption { margin-top: 8px; font-size: .92rem; color: var(--muted); line-heigh
   border-radius: 10px;
   min-width: 0;
 }
-.trypg .try-task { margin: 6px 0 10px; }
-.trypg .try-nome {
+.trypg .try-task, .trynext .try-task { margin: 6px 0 10px; }
+.trypg .try-nome, .trynext .try-nome {
   margin: 6px 0 -4px;
   font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--muted);
   letter-spacing: .02em;
 }
-.trypg .try-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 8px; align-items: center; }
-.trypg .try-bar button {
+.trypg .try-bar, .trynext .try-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 8px; align-items: center; }
+.trypg .try-bar button, .trynext .try-bar button {
   font: inherit; font-size: .95rem; cursor: pointer;
   padding: 6px 14px; border-radius: 6px; border: 1px solid var(--accent);
   background: var(--accent); color: var(--accent-text); font-weight: 600;
 }
-.trypg .try-bar button.secondary { background: transparent; color: var(--accent); }
-.trypg .try-bar button:hover { filter: brightness(1.08); }
-.trypg .try-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.trypg .try-status { font-size: .92rem; overflow-wrap: anywhere; margin: 8px 0 0; }
-.trypg .try-status.falhou { color: var(--bad); }
-.trypg .try-status.ok { color: var(--ok); }
-.trypg .try-largura { font-size: .85rem; color: var(--muted); margin-left: auto; }
+.trypg .try-bar button.secondary, .trynext .try-bar button.secondary { background: transparent; color: var(--accent); }
+.trypg .try-bar button:hover, .trynext .try-bar button:hover { filter: brightness(1.08); }
+.trypg .try-bar button:focus-visible, .trynext .try-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.trypg .try-status, .trynext .try-status { font-size: .92rem; overflow-wrap: anywhere; margin: 8px 0 0; }
+.trypg .try-status.falhou, .trynext .try-status.falhou { color: var(--bad); }
+.trypg .try-status.ok, .trynext .try-status.ok { color: var(--ok); }
+.trypg .try-largura, .trynext .try-largura { font-size: .85rem; color: var(--muted); margin-left: auto; }
 
 /* pre.sql: o SQL da prosa e o editor da caixa. Sem esta regra o <pre> fica sem estilo nenhum,
  * herda white-space: pre e uma linha longa empurra a página inteira (era a rolagem horizontal
  * de btree.html no celular). Quebra a linha em vez de crescer. */
-pre.sql {
+pre.sql, pre.jsx {
   position: relative;
   margin: 10px 0 16px;
   padding: 14px 16px;
@@ -1013,7 +1013,7 @@ pre.sql {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.trypg pre.sql {
+.trypg pre.sql, .trynext pre.jsx {
   margin: 8px 0;
   background: var(--out-bg);
   color: var(--out-text);
@@ -1025,10 +1025,10 @@ pre.sql {
   max-height: 320px;
   overflow: auto;
 }
-.trypg pre.sql:focus { border-color: var(--accent); }
+.trypg pre.sql:focus, .trynext pre.jsx:focus { border-color: var(--accent); }
 
 .trypg pre.yaml,
-.trypg pre.solucao {
+.trypg pre.solucao, .trynext pre.solucao {
   background: var(--out-bg); color: var(--out-text); border-radius: 8px;
   padding: 12px 14px; overflow-x: auto;
   font: 14px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -1042,17 +1042,17 @@ pre.sql {
   color: #9b9b9b;
 }
 /* o painel: a resposta do psql, com o mesmo pre.out da prosa */
-.trypg pre.out,
+.trypg pre.out, .trynext pre.out,
 .guia-saida {
   background: #0b0f0c; color: #d7e6d9; border-radius: 8px; padding: 12px 14px;
   font: 13px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 320px; overflow: auto; margin: 8px 0 0;
 }
-.trypg pre.out .m-vazio { color: #8a9a8d; font-style: italic; }
-.trypg pre.out .m-err { color: #ff9a8a; }
-.trypg pre.out .m-aviso { color: #ffd479; }
-.trypg pre.solucao { display: none; margin-top: 8px; }
+.trypg pre.out .m-vazio, .trynext pre.out .m-vazio { color: #8a9a8d; font-style: italic; }
+.trypg pre.out .m-err, .trynext pre.out .m-err { color: #ff9a8a; }
+.trypg pre.out .m-aviso, .trynext pre.out .m-aviso { color: #ffd479; }
+.trypg pre.solucao, .trynext pre.solucao { display: none; margin-top: 8px; }
 
 .trypg .try-check.ok,
 .trypg .try-task.ok { outline: 2px solid var(--ok); }

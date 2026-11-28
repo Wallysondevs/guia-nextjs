@@ -430,22 +430,42 @@
     if (cx.getAttribute("data-montada")) return;
     cx.setAttribute("data-montada", "1");
 
-    var editorOriginal = cx.querySelector("pre.jsx");
+    var editor = cx.querySelector("pre.jsx");
     var painel = cx.querySelector("pre.out");
     var solucao = cx.querySelector("pre.solucao");
-    var aviso = cx.querySelector(".try-task");
-    if (!editorOriginal) return;
+    var tarefa = cx.querySelector(".try-task");
+    if (!editor || !painel) return;
 
-    var fonte = editorOriginal.textContent.replace(/^\n/, "");
-    var bar = document.createElement("div");
-    bar.className = "try-bar";
+    var fonte = editor.textContent.replace(/^\n/, "");
 
-    var nome = document.createElement("span");
+    /* título da caixa, no mesmo formato do guia de PostgreSQL */
+    var nome = document.createElement("p");
     nome.className = "try-nome";
-    nome.textContent = "app/";
-    var status = document.createElement("span");
+    nome.textContent = "app/ · ana@notebook · Next.js 16";
+    cx.insertBefore(nome, editor);
+
+    /* o editor é o próprio pre.jsx, editável: o contrato continua lendo daqui */
+    editor.setAttribute("contenteditable", "true");
+    editor.setAttribute("spellcheck", "false");
+    editor.setAttribute("role", "textbox");
+    editor.setAttribute("aria-label", "árvore de arquivos do app");
+    editor.classList.add("try-editor");
+
+    var barra = document.createElement("div");
+    barra.className = "try-bar";
+
+    var status = document.createElement("p");
     status.className = "try-status";
-    status.textContent = "";
+    status.setAttribute("aria-live", "polite");
+
+    var previa = document.createElement("iframe");
+    previa.className = "try-previa";
+    previa.setAttribute("sandbox", "allow-scripts");
+    previa.setAttribute("title", "prévia do app");
+
+    var seq = 0;
+    var lerEditor = function () { return editor.textContent.replace(/^\n/, ""); };
+    var escreverEditor = function (t) { editor.textContent = t; };
 
     function botao(rotulo, classe, acao) {
       var b = document.createElement("button");
@@ -456,50 +476,31 @@
       return b;
     }
 
-    var editor = editorOriginal;
-    editor.setAttribute("contenteditable", "true");
-    editor.setAttribute("spellcheck", "false");
-    editor.classList.add("try-editor");
-    var lerEditor = function () { return editor.textContent.replace(/^\n/, ""); };
-    var escreverEditor = function (t) { editor.textContent = t; };
-
-    var previa = document.createElement("iframe");
-    previa.className = "try-previa";
-    previa.setAttribute("sandbox", "allow-scripts");
-    previa.setAttribute("title", "prévia do app");
-    if (painel && painel.parentNode) painel.parentNode.insertBefore(previa, painel.nextSibling);
-
-    var ultimoHtml = "";
-    /* cada ação recebe um número; só a mais recente pode escrever no painel (evita corrida
-       entre Solução, Rodar e Verificar quando o aluno clica rápido) */
-    var seq = 0;
-
     function pintarPrevia(html) {
-      ultimoHtml = html || "";
       previa.srcdoc = "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">" +
         "<style>body{font-family:system-ui,sans-serif;margin:16px;color:#111}ul{padding-left:20px}</style></head><body>" +
-        ultimoHtml + "</body></html>";
+        (html || "") + "</body></html>";
     }
 
     async function rodarAgora() {
       var meu = ++seq;
-      bar.classList.add("rodando");
+      barra.classList.add("rodando");
       status.textContent = "rodando…";
       status.className = "try-status";
       try {
         var r = await rodar(lerEditor(), { rota: cx.getAttribute("data-rota") || "/" });
         if (meu !== seq) return;
-        if (painel) painel.textContent = "\n" + (r.saida || "") + "\n";
+        painel.textContent = "\n" + (r.saida || "") + "\n";
         pintarPrevia(r.html || "");
         status.textContent = r.ok ? "rodou" : "erro";
         status.className = "try-status " + (r.ok ? "ok" : "falhou");
       } catch (e) {
         if (meu !== seq) return;
-        if (painel) painel.textContent = "\n⨯ " + (e.message || e) + "\n";
+        painel.textContent = "\n⨯ " + (e.message || e) + "\n";
         status.textContent = "erro";
         status.className = "try-status falhou";
       } finally {
-        if (meu === seq) bar.classList.remove("rodando");
+        if (meu === seq) barra.classList.remove("rodando");
       }
     }
 
@@ -510,7 +511,7 @@
       try {
         var r = await rodar(lerEditor(), { rota: cx.getAttribute("data-rota") || "/", meta: meta });
         if (meu !== seq) return;
-        if (painel) painel.textContent = "\n" + (r.saida || "") + "\n";
+        painel.textContent = "\n" + (r.saida || "") + "\n";
         pintarPrevia(r.html || "");
         status.textContent = r.ok ? "isso! missão cumprida" : "ainda não: " + (r.motivo || "a meta não foi cumprida");
         status.className = "try-status " + (r.ok ? "ok" : "falhou");
@@ -521,28 +522,30 @@
       }
     }
 
-    bar.appendChild(nome);
-    bar.appendChild(botao("▶ Rodar", "try-rodar", rodarAgora));
-    bar.appendChild(botao("Verificar", "try-verificar", verificar));
+    barra.appendChild(botao("Rodar", "try-rodar", rodarAgora));
+    barra.appendChild(botao("Verificar", "try-verificar secondary", verificar));
     if (solucao) {
-      bar.appendChild(botao("Solução", "try-solucao", function () {
+      barra.appendChild(botao("Ver solução", "try-solucao secondary", function () {
         escreverEditor(solucao.textContent.replace(/^\n/, ""));
         rodarAgora();
       }));
     }
-    bar.appendChild(botao("Restaurar", "try-restaurar", function () {
+    barra.appendChild(botao("Restaurar", "try-restaurar secondary", function () {
       escreverEditor(fonte);
-      if (painel) painel.textContent = "";
+      painel.textContent = "";
       status.textContent = "";
       status.className = "try-status";
       pintarPrevia("");
     }));
-    bar.appendChild(status);
+    var versao = document.createElement("span");
+    versao.className = "try-largura";
+    versao.textContent = "nextbox 1";
+    barra.appendChild(versao);
 
-    if (aviso && aviso.parentNode) aviso.parentNode.insertBefore(bar, aviso.nextSibling);
-    else cx.insertBefore(bar, cx.firstChild);
-
-    if (painel && !painel.getAttribute("data-original")) painel.setAttribute("data-original", painel.textContent);
+    /* ordem igual à do guia de PostgreSQL: tarefa, título, editor, barra, painel, prévia, status */
+    cx.insertBefore(barra, painel);
+    painel.parentNode.insertBefore(previa, painel.nextSibling);
+    cx.appendChild(status);
     pintarPrevia("");
   }
 

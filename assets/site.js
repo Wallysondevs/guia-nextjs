@@ -1,5 +1,5 @@
 /* =========================================================
-   Guia PostgreSQL — navegação e componentes
+   Guia Next.js — navegação e componentes
    NIVEIS é a única fonte do menu lateral, do selo de nível e
    dos botões Anterior/Próximo. Para adicionar uma página,
    inclua-a aqui.
@@ -234,7 +234,7 @@ var NIVEIS = [
   }).join("");
   var header = el("header", { "class": "topbar" },
     '<button class="icon-btn" id="menu-btn" aria-label="Abrir menu" aria-expanded="false">&#9776;</button>' +
-    '<a class="brand" href="index.html"><span class="brand-mark">P</span>Guia PostgreSQL</a>' +
+    '<a class="brand" href="index.html"><span class="brand-mark">N</span>Guia Next.js</a>' +
     '<nav class="top-links" aria-label="Níveis">' + links + "</nav>" +
     '<span class="spacer"></span>' +
     '<button class="icon-btn" id="theme-btn" aria-label="Alternar tema claro/escuro" title="Alternar tema"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>');
@@ -317,7 +317,7 @@ var NIVEIS = [
   var content = document.querySelector(".content");
   if (content) {
     content.appendChild(el("footer", { "class": "site-footer" },
-      "Guia PostgreSQL · As caixas rodam PostgreSQL de verdade no seu navegador · Português, do zero."));
+      "Guia Next.js · As caixas compilam JSX e rodam React de verdade no seu navegador · Português, do zero."));
   }
 
   /* ---------- Tema ---------- */
