@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tailwind no Next | Guia Next.js</title>
+<meta name="description" content="Tailwind no Next.js: instalar o Tailwind v4 no App Router, entender as classes utilitárias, responsivo mobile-first, modo escuro, classes condicionais e o helper cn.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Tailwind no <span class="hl">Next</span></h1>
+<p class="intro">A Ana quer o card do pão com sombra, cantos arredondados e respiro interno — e para isso, no
+CSS tradicional, ela precisaria inventar um nome, escrever uma regra em outro arquivo e voltar ao JSX para
+lembrar o nome. Nesta aula ela faz o mesmo com uma linha de classes dentro do <code>className</code>, usando
+o Tailwind no Next: o mesmo cenário da padaria, para quem nunca programou e nunca escreveu utilitário
+nenhum.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é uma classe utilitária e por que ela dispensa o arquivo de CSS.</li>
+  <li>Como instalar o Tailwind no projeto da padaria, passo a passo.</li>
+  <li>Como ler uma lista de classes como <code>flex gap-4 p-4 md:p-6</code>.</li>
+  <li>O que os prefixos <code>sm:</code>, <code>md:</code> e <code>hover:</code> fazem.</li>
+  <li>Modo escuro com <code>dark:</code> e o jeito certo de montar classes condicionais.</li>
+  <li>Quando o Tailwind atrapalha e o que fazer para não virar bagunça.</li>
+</ul>
+</div>
+
+<h2>1. A sombra que exigia quatro arquivos</h2>
+<p>No projeto da Ana, o card da vitrine tinha sombra, cantos arredondados e respiro interno. Para chegar lá,
+ela passou por quatro lugares: inventou o nome <code>card</code>, escreveu a regra no <code>globals.css</code>,
+voltou ao <code>page.jsx</code> para aplicar a classe e, uma semana depois, abriu o CSS de novo para trocar o
+espaçamento. Funciona. Mas cada ajuste visual custa três arquivos de ida e volta.</p>
+<p>O Tailwind propõe outra rotina: em vez de dar um nome ao conjunto de propriedades, você escreve as
+propriedades como classes, direto no elemento. Quer respiro interno de 16 pixels? <code>p-4</code>. Quer
+cantos bem arredondados? <code>rounded-xl</code>. Quer sombra leve? <code>shadow-sm</code>. Nenhum nome
+inventado, nenhum arquivo de CSS aberto, nenhuma dúvida sobre qual regra ganhou.</p>
+<p>O que muda na cabeça de quem começa é a direção do raciocínio. No CSS clássico você pensa “isto é um card,
+vou criar a classe <code>.card</code>”. No Tailwind você pensa “isto é um retângulo com fundo claro, borda,
+oito pixels de raio e dezesseis de espaço interno”, e escreve exatamente isso. O resultado visual é o mesmo;
+o que desaparece é a camada de nomes no meio.</p>
+<p>Há um preço, e ele aparece já no primeiro dia: o <code>className</code> fica comprido. O consolo é que ele
+conta uma história em ordem — layout, espaçamento, cor, tipografia — e que o editor e as ferramentas do
+Tailwind ajudam a mantê-lo ordenado. Vamos ver isso com calma nas próximas seções.</p>
+
+<h2>2. A ideia: uma classe, uma propriedade</h2>
+<p>Uma classe utilitária é a menor unidade de estilo possível. <code>p-4</code> só diz “padding: 1rem”.
+<code>text-sm</code> só diz “font-size pequeno”. <code>bg-amber-50</code> só diz “fundo âmbar bem claro”. Não
+existe intenção embutida, não existe “card”, não existe “botão”: existe a propriedade. Você monta o visual
+combinando peças, como quem monta um sanduíche.</p>
+<p>A escala de espaçamento é a primeira coisa a decorar, e é mais simples do que parece: o número multiplica
+um quarto de <em>rem</em>. Um <em>rem</em> é o tamanho da fonte da raiz (16 px no padrão). Então
+<code>4</code> vale 1 rem = 16 px; <code>8</code> vale 2 rem = 32 px; <code>2</code> vale 0,5 rem = 8 px.
+<code>p-4</code> é espaço interno de 16 px, <code>mt-8</code> é margem no topo de 32 px,
+<code>gap-2</code> é 8 px entre itens. Com quatro números na cabeça — 1, 2, 4, 8 — você resolve quase todo
+espaçamento de uma tela.</p>
+<p>As cores seguem a mesma lógica de escala: família mais tom. <code>amber-50</code> é o âmbar quase branco,
+<code>amber-500</code> é o âmbar do meio, <code>amber-900</code> é o escuro. Para texto existe
+<code>text-stone-800</code>; para borda, <code>border-stone-200</code>. A padaria da Ana usa âmbar e pedra
+como cores, e as classes antigas <code>bg-amber-50</code> e <code>text-stone-800</code> aparecem no site
+inteiro — o que, aliás, é uma vantagem: a paleta fica visível no código, sem abrir arquivo.</p>
+
+<dl class="anatomy">
+<dt>flex</dt>
+<dd>Coloca os filhos em linha, um ao lado do outro. É a classe mais usada do Tailwind, junto com
+<code>grid</code>.</dd>
+<dt>items-center</dt>
+<dd>Alinha os filhos no meio do eixo transversal. Com <code>flex</code>, é o que centraliza o ícone com o
+texto.</dd>
+<dt>gap-4</dt>
+<dd>Espaço de 1 rem entre os filhos. Substitui as margens que a gente costumava espalhar em cada item.</dd>
+<dt>rounded-xl</dt>
+<dd>Cantos arredondados grandes (0,75 rem de raio). <code>rounded-full</code> é o círculo; <code>rounded-md</code>
+é o discreto.</dd>
+<dt>bg-amber-50</dt>
+<dd>Fundo âmbar bem claro. A cor vem da escala do Tailwind: família + tom de 50 (claro) a 950 (escuro).</dd>
+<dt>p-4</dt>
+<dd>Espaço interno de 1 rem em todos os lados. <code>px-4</code> só nas laterais, <code>py-4</code> só em cima
+e embaixo.</dd>
+<dt>md:p-6</dt>
+<dd>O mesmo <code>p-6</code>, mas só a partir de 48 rem de largura. O prefixo é uma condição, não outra
+propriedade.</dd>
+</dl>
+
+<h2>3. Instalando o Tailwind no projeto da padaria</h2>
+<p>O Tailwind não vem dentro do Next: ele é uma dependência separada que transforma as classes em CSS no
+momento do build. A instalação atual (Tailwind v4, a que o Next 16 usa por padrão) tem três passos e nenhum
+arquivo de configuração obrigatório. No terminal da Ana, dentro de <code>/home/ana/padaria</code>:</p>
+<pre class="term">$ npm install tailwindcss @tailwindcss/postcss postcss
+
+added 12 packages in 4s
+
+$ cat postcss.config.mjs
+const config = {
+  plugins: {
+    "@tailwindcss/postcss": {},
+  },
+};
+
+export default config;
+</pre>
+<p>O <code>postcss.config.mjs</code> é a ponte entre o Next e o Tailwind: o Next compila CSS com PostCSS, e
+esse arquivo diz “use o plugin do Tailwind aí dentro”. Depois, o <code>app/globals.css</code> precisa de uma
+linha no topo:</p>
+<pre class="term">/* app/globals.css */
+@import "tailwindcss";
+
+body {
+  font-family: system-ui, sans-serif;
+}
+</pre>
+<p>É isso. A partir daí, toda classe que existir no Tailwind pode ser usada em qualquer
+<code>className</code> do projeto, e o build gera apenas o CSS das classes que apareceram. Se você esquecer o
+<code>@import</code>, as classes ficam no HTML sem efeito nenhum — o sintoma clássico de “instalei e não
+funcionou”. Se você esquecer o <code>postcss.config.mjs</code>, o import falha na compilação e o terminal
+mostra o erro na primeira linha.</p>
+<p>Um detalhe que confunde quem segue tutorial antigo: a partir da v4 não existe mais o
+<code>tailwind.config.js</code> obrigatório, nem a lista <code>content</code> com os caminhos dos arquivos. O
+Tailwind procura as classes lendo os arquivos do projeto sozinho. Se você encontrar um tutorial que manda
+criar <code>content: ["./app/**/*.{js,jsx}"]</code>, é da versão 3 — funciona, mas não é o que este guia
+usa.</p>
+
+<h2>4. Onde as classes ficam: no <code>className</code></h2>
+<p>Com o Tailwind ligado, o card da vitrine deixa de precisar de arquivo CSS. A marcação fica assim:</p>
+<p><code>&lt;div className="flex items-center gap-4 rounded-xl bg-amber-50 p-4 md:p-6"&gt;</code></p>
+<p>Leia da esquerda para a direita, como uma receita. Primeiro o layout: <code>flex</code> e
+<code>items-center</code> põem o conteúdo em linha, centralizado na vertical. Depois o espaço entre as partes:
+<code>gap-4</code>. Depois a aparência: fundo âmbar claro e cantos arredondados. Depois o espaço interno:
+16 px, subindo para 24 px em telas a partir de 768 px. A ordem não é obrigatória para o navegador, mas é
+convenção da comunidade e deixa o código previsível.</p>
+<p>O HTML gerado é idêntico em estrutura ao do CSS tradicional: o que muda é que as classes agora descrevem
+propriedades. A caixa abaixo mostra exatamente isso — ela não compila o CSS do Tailwind, mas mostra o HTML que
+o seu componente entrega ao navegador. É esse HTML que você vai conferir no DevTools, e é nele que a classe
+precisa estar.</p>
+
+<div class="trynext" data-goal="texto:p-4;;texto:shadow-sm">
+  <p class="try-task">O card está com fundo e cantos, mas sem espaço interno e sem sombra. Acrescente as
+  classes que faltam ao <code>className</code>: <code>p-4</code> e <code>shadow-sm</code>, mantendo as que já
+  estão lá. Depois clique em Verificar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;div className="rounded-xl bg-amber-50"&gt;
+      &lt;h2 className="text-lg font-semibold text-stone-800"&gt;Pão francês&lt;/h2&gt;
+      &lt;p className="text-sm text-stone-600"&gt;R$ 8,00 o quilo&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div class="rounded-xl bg-amber-50"&gt;&lt;h2 class="text-lg font-semibold text-stone-800"&gt;Pão francês&lt;/h2&gt;&lt;p class="text-sm text-stone-600"&gt;R$ 8,00 o quilo&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;div className="rounded-xl bg-amber-50 p-4 shadow-sm"&gt;
+      &lt;h2 className="text-lg font-semibold text-stone-800"&gt;Pão francês&lt;/h2&gt;
+      &lt;p className="text-sm text-stone-600"&gt;R$ 8,00 o quilo&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">As classes aparecem no HTML e a tela não muda</p>
+<p>Se o visual não mudar no navegador depois de você salvar, o problema quase nunca é a classe: é o
+<code>@import "tailwindcss"</code> faltando no <code>globals.css</code> ou o <code>postcss.config.mjs</code>
+ausente. A segunda causa é um nome de classe que não existe — <code>shadow-sm</code> escrito
+<code>shadow-SM</code> não gera CSS nenhum e não avisa. Na dúvida, inspecione o elemento: a classe aparece no
+HTML e a regra não aparece no painel de estilos.</p>
+</div>
+
+<h2>5. As classes que você vai usar todo dia</h2>
+<p>O Tailwind tem milhares de classes, mas uma tela comum usa umas trinta. A tabela abaixo é o kit de
+sobrevivência da padaria: guarde a coluna da esquerda e consulte o resto até acostumar. A equivalência em CSS
+está ali só para você reconhecer a propriedade que está sendo aplicada.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Classe</th><th>O que faz</th><th>Equivalente em CSS</th></tr></thead>
+<tbody>
+<tr><td><code>flex</code>, <code>grid</code></td><td>layout de linha ou de grade</td><td><code>display: flex</code> / <code>grid</code></td></tr>
+<tr><td><code>items-center</code>, <code>justify-between</code></td><td>alinha no eixo cruzado / separa as pontas</td><td><code>align-items</code> / <code>justify-content</code></td></tr>
+<tr><td><code>gap-4</code></td><td>espaço entre filhos, sem margem</td><td><code>gap: 1rem</code></td></tr>
+<tr><td><code>p-4</code>, <code>px-2</code></td><td>espaço interno total ou só nas laterais</td><td><code>padding</code> / <code>padding-inline</code></td></tr>
+<tr><td><code>mt-8</code>, <code>mb-2</code></td><td>margem em cima ou embaixo</td><td><code>margin-top</code> / <code>margin-bottom</code></td></tr>
+<tr><td><code>text-sm</code>, <code>font-bold</code></td><td>tamanho e peso da letra</td><td><code>font-size</code> / <code>font-weight</code></td></tr>
+<tr><td><code>bg-amber-50</code>, <code>text-stone-800</code></td><td>cor de fundo e de texto</td><td><code>background-color</code> / <code>color</code></td></tr>
+<tr><td><code>border</code>, <code>border-stone-200</code></td><td>borda de 1 px e a cor dela</td><td><code>border</code></td></tr>
+<tr><td><code>rounded-xl</code>, <code>shadow-sm</code></td><td>raio do canto e sombra leve</td><td><code>border-radius</code> / <code>box-shadow</code></td></tr>
+<tr><td><code>w-full</code>, <code>max-w-md</code></td><td>largura total e limite de largura</td><td><code>width: 100%</code> / <code>max-width</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Duas classes dessa lista merecem comentário. <code>gap-4</code> é a razão de o Tailwind ter ficado popular:
+antes, espaço entre itens era margem em cada filho, com o último item sobrando; com <code>gap</code>, o espaço
+é do pai e ninguém precisa de exceção. E <code>max-w-md</code> é o jeito tailwind de dizer “não cresça demais”:
+em vez de largura fixa em pixels, um limite que se adapta ao celular.</p>
+<p>Quando precisar de um valor que não está na escala, existe o colchete: <code>w-[320px]</code>,
+<code>bg-[#b45309]</code>, <code>grid-cols-[2fr_1fr]</code>. Funciona, mas use com moderação — cada valor
+solto é um pedaço de design que não segue a escala do projeto e que a próxima pessoa não vai adivinhar.</p>
+
+<h2>6. Responsivo: mobile-first, sempre</h2>
+<p>O Tailwind não tem <code>@media</code> na sua frente, mas tem prefixos que significam o mesmo:
+<code>sm:</code> a partir de 640 px, <code>md:</code> a partir de 768 px, <code>lg:</code> a partir de
+1024 px, <code>xl:</code> a partir de 1280 px. Duas coisas importantes sobre eles. Primeiro: o prefixo
+<em>soma</em>, não substitui — <code>p-4 md:p-6</code> quer dizer 16 px em qualquer tela e 24 px a partir de
+768 px. Segundo: a lógica é <strong>mobile-first</strong>, então a classe sem prefixo é a do celular e os
+prefixos são melhorias para telas maiores. Nunca escreva <code>max-md:</code> para “só no celular” sem
+pensar: o padrão do Tailwind é o contrário.</p>
+<p>Na padaria, a grade de produtos fica assim: uma coluna no celular, duas no tablet, três no computador.
+Em classes: <code>grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3</code>. Essa única linha substitui
+três blocos de <code>@media</code> e um comentário explicando qual é qual.</p>
+<p>O mesmo raciocínio vale para estados: <code>hover:bg-amber-100</code> só aplica com o mouse em cima,
+<code>focus:ring-2</code> só com o campo em foco, <code>disabled:opacity-50</code> só quando o botão está
+desabilitado. São prefixos como os de largura, com a mesma regra: o que vem antes do dois-pontos é uma
+condição.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O tablet ficou bom e o celular ficou apertado</p>
+<p>A Ana escreveu <code>grid-cols-3 md:grid-cols-3</code> e testou no computador: perfeito. No celular, três
+colunas em 375 px deixaram cada card com 90 px e o preço quebrado em duas linhas. O erro não é o Tailwind, é a
+ordem do raciocínio: o número sem prefixo é o do celular e precisa ser o mais confortável —
+<code>grid-cols-1</code>. Os prefixos vêm depois, melhorando telas maiores. Desconfie de qualquer
+<code>className</code> em que a primeira coluna já é larga.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A classe “só no celular” que nunca aplica</p>
+<p>Para esconder a barra lateral no computador, a Ana escreveu <code>max-md:hidden</code> copiado de um blog, e
+depois <code>md:hidden</code> pensando que era o contrário. O primeiro funciona (esconde abaixo de 768 px), o
+segundo esconde justamente de 768 px para cima. A regra que evita a confusão: leia o prefixo como
+“a partir daqui”. Se a frase que você quer dizer tem “só até”, ela é a exceção — e vale escrever
+<code>max-md:</code> de propósito, não por acidente.</p>
+</div>
+
+<h2>7. Modo escuro com <code>dark:</code></h2>
+<p>O prefixo <code>dark:</code> aplica a classe quando o tema escuro está ativo. Por padrão, o Tailwind
+pergunta ao sistema operacional (<code>prefers-color-scheme: dark</code>) — se o computador do cliente está no
+escuro, as classes com <code>dark:</code> valem. Para o card da padaria:
+<code>bg-amber-50 dark:bg-stone-800 text-stone-800 dark:text-stone-100</code>.</p>
+<p>Muita gente, porém, quer um botão de tema no site, com a escolha guardada. Aí a decisão precisa vir de uma
+classe no <code>&lt;html&gt;</code>, não do sistema. No Tailwind v4 isso se declara no CSS com
+<code>@custom-variant</code>:</p>
+<pre class="term">/* app/globals.css */
+@import "tailwindcss";
+
+@custom-variant dark (&amp;:where(.dark, .dark *));
+</pre>
+<p>Com essa linha, <code>dark:</code> passa a valer quando existir um elemento com a classe <code>dark</code>
+acima do elemento — normalmente o <code>&lt;html&gt;</code>. O script que lê a preferência do visitante põe
+essa classe no <code>document.documentElement</code> antes de a página pintar, e o efeito é imediato, sem
+piscar. Este próprio guia faz algo parecido, com o atributo <code>data-theme</code> em vez de classe; se você
+preferir atributo, a variante fica
+<code>@custom-variant dark (&amp;:where([data-theme="dark"], [data-theme="dark"] *));</code>. O princípio é
+sempre o mesmo: diga ao Tailwind qual marca significa “escuro”.</p>
+<p>Escolher a estratégia de classe tem uma consequência prática: o Tailwind precisa da classe no HTML, e o
+HTML é gerado no servidor. Se o tema só for aplicado depois que o JavaScript do navegador rodar, o primeiro
+desenho sai claro e troca na frente do visitante. Por isso o script de tema vive no <code>&lt;head&gt;</code>,
+antes do <code>&lt;body&gt;</code> — exatamente como no cabeçalho desta página.</p>
+
+<h2>8. Classes condicionais e o helper <code>cn</code></h2>
+<p>Juntar classes com condição é rotina: o botão é sempre <code>botao</code> e, quando ativo, recebe
+<code>bg-amber-700</code>; quando inativo, <code>bg-stone-300</code>. O primeiro instinto é concatenar texto
+com <code>+</code>. Funciona, mas deixa espaços duplos e, quando a condição é falsa, deixa um
+<code>class="botao "</code> com espaço no fim — feio, e um dia alguém vai comparar strings e se surpreender.</p>
+<p>A solução de mercado é uma função pequena que recebe valores e devolve só as classes verdadeiras, separadas
+por um espaço. Todo projeto chama de <code>cn</code> (de <em>class names</em>). Ela não vem do Tailwind: vem
+de bibliotecas como <code>clsx</code>, ou de dez linhas escritas à mão, como na caixa abaixo. O importante é
+que a montagem das classes fique num lugar só, e não espalhada em cada <code>className</code>.</p>
+
+<div class="trynext" data-goal="texto:class=&quot;botao bg-amber-700&quot;;;texto:class=&quot;botao bg-stone-300&quot;">
+  <p class="try-task">Os dois botões saem com um espaço sobrando na classe, porque o texto é montado com
+  <code>+</code>. Complete a função <code>cn</code> para ela juntar só o que for verdadeiro e use-a nos dois
+  botões, com a classe <code>bg-stone-300</code> para o inativo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const botoes = [
+  { id: 1, rotulo: "Comprar", ativo: true },
+  { id: 2, rotulo: "Esgotado", ativo: false }
+];
+
+function cn(...classes) {
+  return classes.filter(Boolean).join(" ");
+}
+
+export default function Home() {
+  return (
+    &lt;div className="flex gap-2"&gt;
+      {botoes.map((b) =&gt; (
+        &lt;button key={b.id} className={"botao " + (b.ativo ? "bg-amber-700" : "")}&gt;
+          {b.rotulo}
+        &lt;/button&gt;
+      ))}
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div class="flex gap-2"&gt;&lt;button class="botao bg-amber-700"&gt;Comprar&lt;/button&gt;&lt;button class="botao "&gt;Esgotado&lt;/button&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const botoes = [
+  { id: 1, rotulo: "Comprar", ativo: true },
+  { id: 2, rotulo: "Esgotado", ativo: false }
+];
+
+function cn(...classes) {
+  return classes.filter(Boolean).join(" ");
+}
+
+export default function Home() {
+  return (
+    &lt;div className="flex gap-2"&gt;
+      {botoes.map((b) =&gt; (
+        &lt;button key={b.id} className={cn("botao", b.ativo ? "bg-amber-700" : "bg-stone-300")}&gt;
+          {b.rotulo}
+        &lt;/button&gt;
+      ))}
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare no que a função faz, linha por linha: <code>...classes</code> junta todos os argumentos numa lista;
+<code>filter(Boolean)</code> joga fora o que for vazio, <code>undefined</code>, <code>null</code> ou
+<code>false</code>; <code>join(" ")</code> costura o resto com um espaço só. Com ela, você pode escrever
+condições diretas, sem nenhum <code>+</code>: <code>cn("botao", ativo &amp;&amp; "bg-amber-700")</code>.</p>
+
+<div class="trynext" data-goal="texto:bg-amber-200">
+  <p class="try-task">O card da promoção precisa de fundo diferente quando a prop <code>destaque</code> for
+  verdadeira. Use a condição no <code>className</code> para o card em destaque receber
+  <code>bg-amber-200</code> e o outro continuar com <code>bg-white</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function Card({ titulo, destaque }) {
+  return (
+    &lt;div className="bg-white rounded-xl p-4"&gt;
+      &lt;h2 className="text-lg font-semibold"&gt;{titulo}&lt;/h2&gt;
+    &lt;/div&gt;
+  );
+}
+
+export default function Home() {
+  return (
+    &lt;section className="grid gap-4"&gt;
+      &lt;Card titulo="Pão francês" destaque /&gt;
+      &lt;Card titulo="Sonho" /&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;section class="grid gap-4"&gt;&lt;div class="bg-white rounded-xl p-4"&gt;&lt;h2 class="text-lg font-semibold"&gt;Pão francês&lt;/h2&gt;&lt;/div&gt;&lt;div class="bg-white rounded-xl p-4"&gt;&lt;h2 class="text-lg font-semibold"&gt;Sonho&lt;/h2&gt;&lt;/div&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function Card({ titulo, destaque }) {
+  return (
+    &lt;div className={destaque ? "bg-amber-200 rounded-xl p-4" : "bg-white rounded-xl p-4"}&gt;
+      &lt;h2 className="text-lg font-semibold"&gt;{titulo}&lt;/h2&gt;
+    &lt;/div&gt;
+  );
+}
+
+export default function Home() {
+  return (
+    &lt;section className="grid gap-4"&gt;
+      &lt;Card titulo="Pão francês" destaque /&gt;
+      &lt;Card titulo="Sonho" /&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+</div>
+
+<h2>9. Quando o utilitário vira bagunça</h2>
+<p>Existe um limite saudável para a lista de classes. Até umas dez, o <code>className</code> se lê como uma
+frase. Passou de quinze, começou a virar um parágrafo que ninguém revisa. A saída não é escrever CSS: é
+quebrar em componentes. O botão da padaria, com todas as variações, vira um componente
+<code>Botao</code> com props <code>variante</code> e <code>tamanho</code>; as classes complicadas ficam dentro
+dele, uma vez, e o resto do site escreve <code>&lt;Botao variante="primario"&gt;Comprar&lt;/Botao&gt;</code>.</p>
+<p>O Tailwind tem uma escotilha chamada <code>@apply</code>, que permite escrever classes utilitárias dentro
+de uma regra CSS:
+<code>.botao { @apply rounded-lg bg-amber-700 px-4 py-2 text-white; }</code>. Ela funciona, mas a própria
+documentação recomenda usar pouco: cada <code>@apply</code> recria o nome que o Tailwind existia para
+eliminar, e o CSS gerado cresce sem que ninguém veja de onde veio. Prefira componente.</p>
+<p>Duas convenções ajudam a manter a ordem. Primeira: agrupe as classes por assunto — layout, caixa,
+tipografia, cor — e mantenha a mesma ordem em todo o projeto. Segunda: extraia para o componente assim que a
+mesma combinação aparecer três vezes. Duas repetições são coincidência; três são um padrão.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A mesma lista de classes copiada em doze lugares</p>
+<p>O card da padaria começou com seis classes. Cada página nova colava a mesma lista e mudava uma coisinha: uma
+trocava <code>p-4</code> por <code>p-6</code>, outra esquecia o <code>rounded-xl</code>. Três meses depois,
+doze cards diferentes na tela e ninguém sabia qual era o modelo. Esse é o sintoma clássico de utilitário sem
+componente: a repetição não cobra no começo, cobra na primeira mudança de design. A cura é a mesma da seção
+9 — um componente <code>Card</code> com props para as variações que existem de verdade.</p>
+</div>
+
+<h2>10. Tailwind, CSS Modules ou CSS global?</h2>
+<p>O Tailwind não apaga as outras opções: ele convive com CSS Modules e com o CSS global no mesmo projeto.
+O que decide é o tipo de mudança que você faz o dia inteiro. Se o time mexe em layout e cor toda hora,
+utilitário no JSX economiza idas e voltas. Se o visual tem animações próprias, estados complexos e um
+designer que entrega CSS pronto, o módulo é mais direto. E se a regra é do site inteiro — reset, cor de fundo,
+fonte —, o lugar é o <code>globals.css</code>.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Critério</th><th>Tailwind</th><th>CSS Modules</th></tr></thead>
+<tbody>
+<tr><td>Onde o estilo é escrito</td><td>no <code>className</code></td><td>em <code>*.module.css</code></td></tr>
+<tr><td>Precisa inventar nomes</td><td>não</td><td>sim</td></tr>
+<tr><td>Arquivos por componente</td><td>um só</td><td>dois (JSX + CSS)</td></tr>
+<tr><td>Escopo</td><td>por elemento</td><td>por arquivo</td></tr>
+<tr><td>CSS final</td><td>só o que foi usado</td><td>o que foi importado</td></tr>
+<tr><td>Curva de aprendizado</td><td>decorar classes</td><td>saber CSS</td></tr>
+</tbody>
+</table>
+</div>
+<p>Para quem está começando, a recomendação é escolher um caminho e ir até o fim do projeto. Misturar Tailwind
+com CSS Modules no mesmo componente é possível, mas cada estilo tem dois lugares possíveis — e a pergunta
+“onde eu mexo nessa cor?” volta. Neste guia, as duas aulas existem para você reconhecer os dois mundos; a
+decisão é do projeto, não da ferramenta.</p>
+<p>Uma última nota sobre desempenho: o CSS gerado pelo Tailwind costuma ser menor, porque só entram as classes
+usadas. Mas o ganho não é automático nem enorme; o que realmente pesa é não carregar biblioteca de componente
+gigante para usar três botões. Escolha por legibilidade da equipe, não por milissegundo.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete as classes do card responsivo</p>
+<div class="ex-code">&lt;div className="grid grid-cols-1 <input data-answer="md">:grid-cols-2 <input data-answer="gap-4"> rounded-xl p-4"&gt;
+  &lt;h2 className="text-lg <input data-answer="font-semibold">"&gt;Pão francês&lt;/h2&gt;
+&lt;/div&gt;</div>
+<p class="ex-dica">Dica: o primeiro buraco é o prefixo de tablet (a partir de 768 px); o segundo é o espaço
+entre as colunas da grade, na escala de 1 rem; o terceiro é o peso da letra que deixa o título meio negrito
+sem chegar ao <code>font-bold</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que <code>p-4</code> faz?</p>
+<label><input type="radio" name="q1"> margem de 4 pixels em volta do elemento</label>
+<label><input type="radio" name="q1"> espaço interno de 1 rem em todos os lados</label>
+<label><input type="radio" name="q1"> largura de 4 rem</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Em <code>className="p-4 md:p-6"</code>, como fica o
+espaçamento numa tela de 1024 px?</p>
+<label><input type="radio" name="q2"> 16 px, porque <code>p-4</code> vem primeiro</label>
+<label><input type="radio" name="q2"> 16 px no celular e 24 px no desktop, sem regra para 1024 px</label>
+<label><input type="radio" name="q2"> 24 px, porque <code>md:</code> vale a partir de 768 px e continua valendo</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. As classes aparecem no HTML e nada muda na tela. Qual é a
+primeira coisa a conferir?</p>
+<label><input type="radio" name="q3"> se o <code>globals.css</code> tem <code>@import "tailwindcss";</code></label>
+<label><input type="radio" name="q3"> se o componente tem <code>"use client"</code></label>
+<label><input type="radio" name="q3"> se a pasta <code>.next</code> foi apagada</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Tailwind é uma coleção de classes utilitárias: cada classe aplica uma propriedade, e o visual nasce da
+combinação delas no <code>className</code>. No Next, a instalação tem três peças — o pacote
+<code>tailwindcss</code> com o plugin de PostCSS, o <code>postcss.config.mjs</code> e o
+<code>@import "tailwindcss";</code> no <code>globals.css</code> — e nenhum <code>tailwind.config.js</code>
+obrigatório na versão 4. A escala de espaço é um quarto de rem por número: <code>p-4</code> é 16 px. Os
+prefixos são condições e seguem a lógica mobile-first: <code>md:</code> vale de 768 px para cima,
+<code>dark:</code> vale no tema escuro, <code>hover:</code> vale com o mouse em cima. Classes condicionais
+pedem uma função <code>cn</code> que filtra o que é falso e junta o resto com um espaço. E, quando a lista
+cresce, a resposta é componente — não <code>@apply</code> em série. Na próxima aula, o assunto é fonte:
+como carregar tipografia sem piscar a tela.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lendo do banco | Guia Next.js</title>
+<meta name="description" content="Ler do banco no Server Component: o pool de conexões, a consulta com $1, o resultado em rows, os tipos que voltam como texto, o problema N+1 e o try/catch.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Lendo do <span class="hl">banco</span></h1>
+<p class="intro">Até agora a Ana mostrou listas que moravam dentro do próprio arquivo. Nesta aula ela liga
+o Next.js ao banco de verdade da padaria: instala o cliente, reaproveita a conexão, escreve a primeira
+consulta dentro de um Server Component e descobre por que o <code>await</code> é obrigatório. No caminho
+ela aprende a mandar valores com <code>$1</code> em vez de colar texto na consulta, a ler o array
+<code>rows</code>, a desconfiar dos tipos que o banco devolve como texto e a impedir que um banco fora do
+ar transforme o catálogo em tela branca.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Como criar o pool de conexões uma vez e reaproveitar em todas as consultas.</li>
+  <li>Como escrever a consulta dentro de um Server Component <code>async</code>.</li>
+  <li>Por que <code>await</code> é obrigatório — e o que aparece na tela quando ele falta.</li>
+  <li>Como passar valores com <code>$1</code> e fechar a porta da injeção de SQL.</li>
+  <li>Quais tipos voltam do PostgreSQL como texto e dão prejuízo na conta.</li>
+  <li>Como evitar o problema N+1 e como tratar o banco fora do ar sem derrubar a página.</li>
+</ul>
+</div>
+
+<h2>1. A padaria precisa de um banco de verdade</h2>
+<p>Guardar dados num array funciona até o servidor reiniciar. Na padaria da Ana, o catálogo e os pedidos
+precisam sobreviver ao deploy, ao reinício e a dois caixas fechando pedido ao mesmo tempo. Para isso
+existe o PostgreSQL, o banco que a Ana instalou no servidor da loja e que responde no
+<code>127.0.0.1:5432</code>. O Next.js não fala com o banco sozinho: ele fala com uma biblioteca, e é a
+biblioteca que fala com o banco.</p>
+<p>No mundo do Node existem duas bibliotecas populares para PostgreSQL: <code>pg</code>, a mais antiga e
+mais usada, e <code>postgres</code>, menor e com uma sintaxe de template. Neste guia usamos
+<code>pg</code>, porque ela aparece em quase todo projeto que você vai herdar. A instalação é um comando
+e a aula não depende de nada além dela:</p>
+<pre class="term">$ npm install pg
+
+added 15 packages, and audited 312 packages in 2s
+
+$ npm ls pg
+padaria@0.1.0 /home/ana/padaria
+└── pg@8.13.1
+</pre>
+<p>Repare que o <code>pg</code> entra como dependência de produção, não como dependência de
+desenvolvimento. Isso importa: a página vai consultar o banco no servidor em produção também. Se você
+instalar com <code>--save-dev</code>, o build funciona na sua máquina e quebra no servidor, com a
+mensagem <em>Cannot find module 'pg'</em>.</p>
+
+<h2>2. O cliente do banco em um arquivo só</h2>
+<p>Antes da primeira consulta, uma decisão de organização: o banco fica em um arquivo próprio, fora da
+pasta <code>app</code>, e todo mundo importa de lá. O motivo é o pool de conexões. Abrir uma conexão é
+caro — apertar a mão, autenticar, negociar — e fazer isso a cada consulta derruba o banco com poucos
+visitantes. O <strong>pool</strong> mantém um conjunto de conexões abertas e empresta uma para cada
+consulta, devolvendo ao final.</p>
+<pre class="syntax">// lib/db.js
+import { Pool } from "pg";
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL
+});
+
+export async function consultar(sql, valores = []) {
+  const resultado = await pool.query(sql, valores);
+  return resultado.rows;
+}</pre>
+<p>Duas linhas desse arquivo merecem atenção. A primeira é <code>process.env.DATABASE_URL</code>: a
+senha do banco não fica escrita no código, ela vem do ambiente. A segunda é o <code>export</code> de uma
+função <code>consultar</code> que devolve só <code>rows</code>. Isso é um truque de legibilidade: as
+páginas passam a ver um array de objetos, e não o objeto gigante que o driver devolve.</p>
+
+<dl class="anatomy">
+<dt>lib/db.js</dt>
+<dd>O arquivo que segura o pool. Fica fora de <code>app</code> porque não é página nem layout: é
+infraestrutura.</dd>
+<dt>new Pool({ connectionString })</dt>
+<dd>Cria o conjunto de conexões reaproveitáveis. Um por processo, não um por consulta.</dd>
+<dt>process.env.DATABASE_URL</dt>
+<dd>A variável de ambiente com usuário, senha, host e nome do banco. Fica em <code>.env.local</code>,
+fora do controle de versão.</dd>
+<dt>pool.query(sql, valores)</dt>
+<dd>Empresta uma conexão, roda a consulta com os valores separados e devolve
+<code>{ rows, rowCount }</code>.</dd>
+<dt>rows</dt>
+<dd>O array de resultados. Cada linha vira um objeto JavaScript com o nome das colunas.</dd>
+<dt>rowCount</dt>
+<dd>Quantas linhas foram afetadas. É o número que você olha depois de um <code>update</code> ou
+<code>delete</code>.</dd>
+</dl>
+
+<h2>3. A primeira consulta dentro de um Server Component</h2>
+<p>Antes de escrever a consulta no código, vale ver o banco respondendo na mão. Um cliente de SQL na
+linha de comando é o melhor laboratório que existe: o que aparece ali é exatamente o que a sua página vai
+receber, só que sem JSX no meio.</p>
+<pre class="term">$ psql -h 127.0.0.1 -U ana -d padaria
+psql (17.2)
+Conectado ao banco "padaria".
+Digite "help" para ajuda.
+
+padaria=# select id, nome, preco from produtos order by id limit 3;
+ id |     nome      | preco
+----+---------------+-------
+  1 | Pão francês   |   1.0
+  2 | Café          |  12.0
+  3 | Pão de queijo |   4.5
+(3 linhas)
+</pre>
+<p>Agora a mesma consulta dentro da página. O componente é <code>async</code>, usa <code>await</code> e
+monta a lista com <code>map</code>. Note que não existe <code>useEffect</code>, não existe estado, não
+existe carregando: o servidor espera o banco responder e só então manda o HTML pronto para o navegador.
+É a maior diferença em relação ao React de navegador, e é o que torna esse código curto.</p>
+<pre class="syntax">// app/produtos/page.jsx
+import { consultar } from "../../lib/db";
+
+export default async function Produtos() {
+  const produtos = await consultar(
+    "select id, nome, preco from produtos order by nome"
+  );
+
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;{p.nome} — R$ {p.preco}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<p>Três detalhes de gente experiente. Primeiro: o <code>order by</code> define a ordem de verdade; sem
+ele o banco pode devolver as linhas em qualquer ordem, e a lista “muda sozinha”. Segundo: o
+<code>key</code> é o <code>id</code> do banco, nunca o índice do array. Terceiro: se você importa
+<code>../../lib/db</code>, o caminho relativo está certo, mas projetos maiores usam o apelido
+<code>@/lib/db</code>, configurado no <code>jsconfig.json</code>.</p>
+
+<p>Há um terceiro detalhe que economiza uma tarde de depuração: a página que consulta o banco no
+build. Se a rota é estática, o Next executa a consulta durante o <code>npm run build</code>, e o HTML já
+sai com os dados dentro. Isso é ótimo — a página fica instantânea —, mas significa que o build precisa do
+banco no ar. Em máquina de colega sem <code>.env.local</code>, o build quebra com
+<em>ECONNREFUSED</em>, e o erro parece do Next quando é do ambiente. Se a lista muda a cada minuto, o
+caminho é a página dinâmica; se muda uma vez por dia, o build com dados e uma revalidação periódica
+resolvem melhor.</p>
+
+<h2>4. <code>await</code>: o erro que mostra <code>[object Promise]</code></h2>
+<p>Toda função marcada com <code>async</code> devolve uma promessa, mesmo quando o corpo dela é
+síncrono. Se você esquecer o <code>await</code>, o que aparece não é o resultado: é a promessa. No JSX,
+uma promessa vira o texto <code>[object Promise]</code>, e essa é a pista mais clara que existe. Se você
+tentar usar a promessa como array, o erro é outro, bem menos óbvio:
+<em>Cannot read properties of undefined (reading 'map')</em>.</p>
+<p>No Next moderno há ainda uma segunda armadilha: o componente que usa <code>await</code> precisa ser
+declarado <code>async</code>. Se você coloca <code>await</code> dentro de uma função comum, o
+JavaScript nem compila a página. A regra é simples e vale para tudo neste guia: quem espera, é
+<code>async</code>; quem chama, usa <code>await</code>.</p>
+
+<div class="trynext" data-goal="texto:Produtos encontrados: 2">
+  <p class="try-task">A página está sem <code>async</code> e sem <code>await</code>, então a tela mostra
+  a promessa em vez do catálogo. Conserte as duas coisas e mostre a contagem certa: dois produtos.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = [
+  { id: 1, nome: "Pão francês", preco: 1 },
+  { id: 2, nome: "Café", preco: 12 }
+];
+
+async function buscarProdutos() {
+  return banco;
+}
+
+export default function Home() {
+  const produtos = buscarProdutos();
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Catálogo da padaria&lt;/h1&gt;
+      &lt;p&gt;Produtos encontrados: {produtos.length}&lt;/p&gt;
+      &lt;p&gt;Primeiro item: {produtos[0]}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Catálogo da padaria&lt;/h1&gt;&lt;p&gt;Produtos encontrados: &lt;/p&gt;&lt;p&gt;Primeiro item: &lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = [
+  { id: 1, nome: "Pão francês", preco: 1 },
+  { id: 2, nome: "Café", preco: 12 }
+];
+
+async function buscarProdutos() {
+  return banco;
+}
+
+export default async function Home() {
+  const produtos = await buscarProdutos();
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Catálogo da padaria&lt;/h1&gt;
+      &lt;p&gt;Produtos encontrados: {produtos.length}&lt;/p&gt;
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; (
+          &lt;li key={p.id}&gt;{p.nome} — R$ {p.preco}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. <code>$1</code>: o valor vai separado da consulta</h2>
+<p>Existe uma forma errada de montar consulta que parece inofensiva e é a porta da injeção de SQL: colar
+o valor dentro do texto. <code>"select * from produtos where nome = '" + nome + "'"</code> funciona até
+alguém digitar um nome com apóstrofo. Aí a consulta quebra — ou, pior, faz o que o visitante mandou. O
+conserto é o parâmetro: o texto da consulta tem um marcador (<code>$1</code>, <code>$2</code>, …) e os
+valores vão em um array separado.</p>
+<pre class="syntax">// errado: o texto do visitante entra na consulta
+const sql = "select * from produtos where nome = '" + nome + "'";
+
+// certo: o driver manda o valor por fora, como dado
+const produtos = await consultar(
+  "select id, nome, preco from produtos where nome = $1",
+  [nome]
+);</pre>
+<p>Com o marcador, o driver envia a consulta e os valores em mensagens separadas, e o banco nunca
+interpreta o valor como comando. Isso resolve injeção e resolve acento, apóstrofo e aspas de uma vez. A
+regra que vale decorar: <strong>nenhum valor entra no texto da consulta</strong>. Nem número, nem data,
+nem id que veio da URL e “parece seguro”.</p>
+<p>O id vindo da rota é o caso mais comum e o mais traiçoeiro, porque ele chega como <em>texto</em>. Em
+<code>/produtos/2</code>, o <code>params.id</code> é a string <code>"2"</code>, não o número 2. Se o seu
+código compara com <code>===</code> em algum lugar, a comparação falha sem aviso. Com <code>$1</code> no
+banco, quem converte é o PostgreSQL; se você filtrar em JavaScript, converta com <code>Number(id)</code>
+antes.</p>
+
+<h2>6. O que o banco devolve nem sempre é o que você espera</h2>
+<p>O driver entrega um array de objetos simples, com o nome das colunas. Até aí, tranquilidade. O
+problema começa nos tipos: o PostgreSQL é preciso demais, e a biblioteca prefere devolver texto a perder
+precisão. Um <code>numeric</code> chega como string <code>"12.50"</code>, e somar strings em JavaScript
+concatena em vez de somar. Um <code>bigint</code> também vem como texto, pelo mesmo motivo.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>No PostgreSQL</th><th>No JavaScript</th><th>Cuidado</th></tr></thead>
+<tbody>
+<tr><td><code>integer</code>, <code>serial</code></td><td><code>number</code></td><td>seguro para somar</td></tr>
+<tr><td><code>numeric</code>, <code>decimal</code></td><td><code>string</code></td><td>converta com <code>Number()</code> antes da conta</td></tr>
+<tr><td><code>bigint</code></td><td><code>string</code></td><td>id grande não cabe em <code>number</code></td></tr>
+<tr><td><code>timestamp</code></td><td><code>Date</code></td><td>formate com <code>toLocaleDateString("pt-BR")</code></td></tr>
+<tr><td><code>jsonb</code></td><td>objeto</td><td>já vem pronto, não precisa de <code>JSON.parse</code></td></tr>
+<tr><td><code>null</code></td><td><code>null</code></td><td>trate antes de chamar método</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Há um segundo detalhe de tipo que quase ninguém conta: com <code>$1</code>, o banco recebe o valor
+como texto e decide o tipo pela coluna. Se a comparação for com uma coluna de texto e você mandar
+número, ele reclama. O conserto é o <em>cast</em> no próprio SQL: <code>where id = $1::int</code>. Você
+vai ver esse <code>::</code> em muito código alheio e agora sabe o que ele faz.</p>
+
+<h2>7. Onde a consulta pode rodar (e onde não pode)</h2>
+<p>Essa é a decisão de arquitetura mais importante desta aula. O banco tem senha, e a senha não pode
+chegar ao navegador. Logo, a consulta só roda onde o código não é enviado ao navegador: no Server
+Component, no Route Handler, na Server Action e no middleware. Um Client Component com
+<code>"use client"</code> é enviado ao navegador — e com ele iria a senha, se você a colocasse ali.</p>
+<p>Na prática, isso simplifica: a página lista, o formulário grava. A leitura mora no Server Component;
+a escrita mora numa Server Action chamada pelo formulário. As duas usam o mesmo <code>lib/db.js</code>, e
+esse é o único lugar do projeto que conhece a <code>DATABASE_URL</code>.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Lugar</th><th>Pode consultar?</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>Server Component</td><td>sim</td><td>roda no servidor e pode ser <code>async</code></td></tr>
+<tr><td>Server Action</td><td>sim</td><td>é função de servidor chamada pelo formulário</td></tr>
+<tr><td>Route Handler</td><td>sim</td><td>é a “API” do App Router, roda no servidor</td></tr>
+<tr><td>Client Component</td><td>não</td><td>o código vai para o navegador, junto com qualquer segredo</td></tr>
+<tr><td><code>generateStaticParams</code></td><td>sim</td><td>roda no build, para listar os ids que existem</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. O problema N+1: uma consulta por item</h2>
+<p>O código parece inocente: busca as categorias, e para cada categoria busca os produtos. Com duas
+categorias, três consultas. Com vinte categorias, vinte e uma. Esse é o padrão N+1, o campeão de
+lentidão em sites com banco, e ele não aparece no seu computador porque o banco local responde em 1 ms.
+Em produção, cada consulta custa uma ida e volta pela rede, e a página de 20 ms vira 400 ms.</p>
+<p>O conserto quase sempre é trazer tudo de uma vez e agrupar na memória. Uma consulta que devolve todos
+os produtos com a categoria, e um <code>reduce</code> que monta as seções. Se a lista for grande demais
+para caber na memória, o caminho é um <code>join</code> com agregação — mas para o catálogo de uma
+padaria, uma consulta só resolve.</p>
+
+<div class="trynext" data-goal="texto:Consultas ao banco: 1">
+  <p class="try-task">A página faz uma consulta para listar as categorias e mais uma por categoria: três
+  idas ao banco. Troque por uma única consulta que traz tudo e agrupe os produtos na memória — o
+  contador tem de terminar em 1.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = [
+  { id: 1, nome: "Pão francês", categoria: "Pães" },
+  { id: 2, nome: "Café", categoria: "Bebidas" },
+  { id: 3, nome: "Pão de queijo", categoria: "Pães" },
+  { id: 4, nome: "Suco", categoria: "Bebidas" }
+];
+
+let consultas = 0;
+
+async function listarCategorias() {
+  consultas += 1;
+  return ["Pães", "Bebidas"];
+}
+
+async function produtosDa(categoria) {
+  consultas += 1;
+  return banco.filter((p) =&gt; p.categoria === categoria);
+}
+
+export default async function Home() {
+  const categorias = await listarCategorias();
+  const secoes = [];
+  for (const c of categorias) {
+    secoes.push({ categoria: c, itens: await produtosDa(c) });
+  }
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Catálogo por categoria&lt;/h1&gt;
+      {secoes.map((s) =&gt; (
+        &lt;section key={s.categoria}&gt;
+          &lt;h2&gt;{s.categoria}&lt;/h2&gt;
+          &lt;ul&gt;
+            {s.itens.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+          &lt;/ul&gt;
+        &lt;/section&gt;
+      ))}
+      &lt;p&gt;Consultas ao banco: {consultas}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Catálogo por categoria&lt;/h1&gt;&lt;section&gt;&lt;h2&gt;Pães&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section&gt;&lt;h2&gt;Bebidas&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;Café&lt;/li&gt;&lt;li&gt;Suco&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;p&gt;Consultas ao banco: 3&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = [
+  { id: 1, nome: "Pão francês", categoria: "Pães" },
+  { id: 2, nome: "Café", categoria: "Bebidas" },
+  { id: 3, nome: "Pão de queijo", categoria: "Pães" },
+  { id: 4, nome: "Suco", categoria: "Bebidas" }
+];
+
+let consultas = 0;
+
+async function listarProdutos() {
+  consultas += 1;
+  return banco;
+}
+
+export default async function Home() {
+  const produtos = await listarProdutos();
+  const secoes = [];
+  for (const p of produtos) {
+    let secao = secoes.find((s) =&gt; s.categoria === p.categoria);
+    if (!secao) {
+      secao = { categoria: p.categoria, itens: [] };
+      secoes.push(secao);
+    }
+    secao.itens.push(p);
+  }
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Catálogo por categoria&lt;/h1&gt;
+      {secoes.map((s) =&gt; (
+        &lt;section key={s.categoria}&gt;
+          &lt;h2&gt;{s.categoria}&lt;/h2&gt;
+          &lt;ul&gt;
+            {s.itens.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+          &lt;/ul&gt;
+        &lt;/section&gt;
+      ))}
+      &lt;p&gt;Consultas ao banco: {consultas}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Quando a lista é grande, a consulta precisa de um teto. <code>limit 20 offset 0</code> traz a
+primeira página; <code>offset 20</code> traz a segunda. O número da página vem da URL
+(<code>?pagina=2</code>) e entra na conta como qualquer outro valor — nunca colado no texto do SQL. Sem
+teto, o catálogo de mil produtos vira mil objetos na memória do servidor e um HTML de dois megabytes no
+celular do cliente, e o problema aparece justamente no dia da promoção.</p>
+
+<h2>9. Quando o banco está fora do ar</h2>
+<p>Banco cai. Acontece com o servidor da padaria, com o banco gerenciado na nuvem e com o seu
+<code>docker compose</code> que você esqueceu de subir. O que não pode acontecer é o visitante receber
+uma pilha de chamadas em inglês. A defesa é simples: <code>try/catch</code> em volta da consulta, uma
+mensagem honesta na tela e o erro registrado no console do servidor, onde você consegue ler.</p>
+<p>A escolha da mensagem também é uma decisão de segurança. “Não foi possível carregar o catálogo agora”
+informa o necessário. “Connection refused em 5432 para o usuário postgres” informa demais — e um
+visitante mal-intencionado aprende a topologia da sua rede com um erro de página. Para falhas
+inesperadas, o Next ainda tem o arquivo <code>error.jsx</code>, que mostra uma tela de erro no lugar da
+seção que quebrou, sem derrubar o resto do site.</p>
+
+<div class="trynext" data-goal="texto:Não foi possível carregar o catálogo">
+  <p class="try-task">O <code>try/catch</code> já existe, mas ele joga na tela a mensagem crua do
+  driver — endereço, porta e tudo. Troque por uma frase para o visitante (“Não foi possível carregar o
+  catálogo agora.”) e deixe o detalhe técnico só no comentário, para o log do servidor.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function buscarProdutos() {
+  throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
+}
+
+export default async function Home() {
+  let produtos = [];
+  let aviso = "";
+  try {
+    produtos = await buscarProdutos();
+  } catch (erro) {
+    aviso = erro.message;
+  }
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Catálogo da padaria&lt;/h1&gt;
+      {aviso ? &lt;p&gt;{aviso}&lt;/p&gt; : null}
+      &lt;p&gt;Produtos: {produtos.length}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Catálogo da padaria&lt;/h1&gt;&lt;p&gt;connect ECONNREFUSED 127.0.0.1:5432&lt;/p&gt;&lt;p&gt;Produtos: 0&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function buscarProdutos() {
+  throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
+}
+
+export default async function Home() {
+  let produtos = [];
+  let aviso = "";
+  try {
+    produtos = await buscarProdutos();
+  } catch (erro) {
+    // no seu projeto: console.error("falha ao ler o catálogo:", erro.message)
+    console.log("falha ao ler o catálogo:", erro.message);
+    aviso = "Não foi possível carregar o catálogo agora.";
+  }
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Catálogo da padaria&lt;/h1&gt;
+      {aviso ? &lt;p&gt;{aviso}&lt;/p&gt; : null}
+      &lt;p&gt;Produtos: {produtos.length}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>10. Os três tropeços que mais aparecem</h2>
+<p>Com o código pronto, sobram os erros de ambiente — e eles assustam mais do que deveriam, porque a
+mensagem é técnica e o conserto é pequeno. Os três abaixo cobrem quase tudo que acontece na primeira
+semana de banco no Next.</p>
+<div class="cenario">
+<p class="cen-titulo">O id chegou como texto</p>
+<p>A rota é <code>/produtos/2</code> e a tela diz “produto não encontrado”. No seu código,
+<code>if (p.id === id)</code> com <code>id</code> valendo a string <code>"2"</code> nunca é verdadeiro:
+<code>===</code> compara valor <em>e</em> tipo. Duas saídas, e as duas são boas: converter na entrada
+(<code>const id = Number((await params).id)</code>) ou deixar o banco comparar, mandando o valor em
+<code>$1</code> com <code>::int</code>. O que não funciona é confiar na sorte.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A senha do banco foi para o repositório</p>
+<p>A <code>DATABASE_URL</code> foi escrita no <code>lib/db.js</code> “só para testar” e foi commitada.
+Agora a senha do banco de produção está no histórico do Git, e apagar o arquivo não resolve: é preciso
+trocar a senha. O certo é <code>.env.local</code> (que o Next carrega sozinho e o
+<code>.gitignore</code> ignora) e, no servidor, a variável de ambiente do painel de deploy. E nunca,
+em hipótese alguma, prefixar com <code>NEXT_PUBLIC_</code>: esse prefixo manda a variável para o
+navegador.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Uma conexão nova a cada requisição</p>
+<p>O código cria <code>new Pool()</code> dentro do componente, então cada visita abre um pool novo e
+ninguém fecha o anterior. Depois de algumas dezenas de visitas, o PostgreSQL responde
+<em>“too many clients already”</em> e a padaria sai do ar. O pool é do processo, não da página: crie uma
+vez em <code>lib/db.js</code> e exporte a função. Em desenvolvimento, guarde o pool em
+<code>globalThis</code> para o recarregamento automático não criar um por arquivo salvo.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a consulta com parâmetro</p>
+<div class="ex-code">const produtos = await consultar(
+  "select id, nome from produtos where id = <input data-answer="$1">",
+  [<input data-answer="id">]
+);</div>
+<p class="ex-dica">Dica: o marcador do primeiro valor é <code>$1</code> (cifrão e o número da posição), e
+o valor vai no array, sem aspas em volta, na mesma ordem dos marcadores.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Onde a consulta ao banco <strong>não</strong> pode
+ficar?</p>
+<label><input type="radio" name="q1"> num Server Component</label>
+<label><input type="radio" name="q1"> num Client Component com <code>"use client"</code></label>
+<label><input type="radio" name="q1"> num Route Handler</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. A página mostra <code>[object Promise]</code> no lugar
+do catálogo. O que faltou?</p>
+<label><input type="radio" name="q2"> instalar o pacote <code>pg</code></label>
+<label><input type="radio" name="q2"> fechar o pool de conexões</label>
+<label><input type="radio" name="q2"> declarar o componente <code>async</code> e usar <code>await</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Uma coluna <code>numeric</code> chegou como
+<code>"12.50"</code>. Por quê?</p>
+<label><input type="radio" name="q3"> o driver devolve texto para não perder precisão</label>
+<label><input type="radio" name="q3"> o banco está com a codificação errada</label>
+<label><input type="radio" name="q3"> falta um <code>JSON.parse</code> na leitura</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Ler do banco no App Router é uma consulta dentro de um componente <code>async</code>, com
+<code>await</code>, e nada de estado. O pool mora em <code>lib/db.js</code>, é criado uma vez por
+processo e recebe a <code>DATABASE_URL</code> do ambiente — nunca do código. Os valores entram por
+<code>$1</code>, <code>$2</code>, nunca colados no texto, e o id da rota chega como texto, então converta
+ou deixe o banco converter. O resultado é um array de objetos em <code>rows</code>, com tipos que
+enganam: <code>numeric</code> e <code>bigint</code> vêm como string, <code>timestamp</code> vem como
+<code>Date</code>. Evite uma consulta por item: traga tudo e agrupe na memória. E trate o banco fora do
+ar com <code>try/catch</code> e uma frase honesta, sem vazar detalhe de infraestrutura. Na próxima aula
+a Ana aprende a fazer duas consultas independentes ao mesmo tempo, em vez de uma atrás da outra.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESLint | Guia Next.js</title>
+<meta name="description" content="ESLint no Next.js: instalar, ler o eslint.config.mjs, entender cada aviso, consertar com --fix, ligar as regras do time e barrar o build no CI.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>ESLint: o <span class="hl">revisor</span> automático</h1>
+<p class="intro">A Ana passou a manhã inteira consertando um botão que não ficava verde. O culpado era uma
+palavra: ela copiou um trecho de HTML de um site antigo e escreveu <code>class</code> onde o JSX pede
+<code>className</code>. O React não reclamou, a página abriu, e o estilo simplesmente não veio. Nesta aula
+a Ana instala o ESLint no projeto da padaria, aprende a ler o que ele escreve, conserta os primeiros avisos
+com <code>--fix</code>, liga as regras que o time dela decidiu e coloca o revisor para trabalhar no CI —
+antes do bug chegar ao cliente.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que o ESLint faz — e o que ele não faz de jeito nenhum.</li>
+  <li>Como instalar e rodar no projeto, com o script <code>npm run lint</code>.</li>
+  <li>O que é o <code>eslint.config.mjs</code> e o que cada campo dele significa.</li>
+  <li>Quais regras o preset do Next já traz e o que cada uma protege.</li>
+  <li>A diferença entre <code>warning</code> e <code>error</code>, e por que o CI reprova.</li>
+  <li>Como consertar sozinho, como ligar uma regra nova e quando desligar uma.</li>
+</ul>
+</div>
+
+<h2>1. O revisor que lê antes de rodar</h2>
+<p>O ESLint é um <strong>linter</strong>: um programa que lê o seu código sem executá-lo e aponta padrões
+suspeitos. Ele não abre o navegador, não consulta o banco e não sabe se a página funciona. Ele só lê texto:
+arquivo por arquivo, linha por linha, comparando o que você escreveu com um conjunto de regras. Quando
+encontra algo que combina com uma regra, devolve uma mensagem com o arquivo, a linha, a coluna e o nome da
+regra que disparou.</p>
+<p>Pense num revisor de texto que não liga para a história do livro, só para a gramática. Ele não vai dizer
+“esse final é fraco”, mas vai dizer “falta um ponto aqui” e “essa palavra está repetida”. O ESLint faz esse
+trabalho no código: variável que você criou e nunca usou, <code>class</code> no lugar de
+<code>className</code>, <code>&lt;img&gt;</code> sem <code>alt</code>, um <code>useEffect</code> que usa
+uma variável que não está na lista de dependências, um <code>console.log</code> esquecido no meio da
+página.</p>
+<p>Três coisas precisam ficar claras desde o começo. Primeiro: o ESLint <em>não</em> substitui teste — ele
+não sabe se o total do carrinho está certo. Segundo: ele <em>não</em> substitui o TypeScript — ele não
+confere tipos, confere hábitos. Terceiro: ele é chato de propósito. Um aviso isolado parece bobagem; trinta
+avisos repetidos durante um ano viram a diferença entre um projeto que dá gosto de abrir e um projeto em
+que ninguém mexe com medo.</p>
+<p>O caso da Ana é o retrato disso. O botão não ficou verde porque a classe nunca chegou ao HTML. O React
+até escreveu um aviso no console do navegador — “Invalid DOM property <code>class</code>. Did you mean
+<code>className</code>?” —, mas ela estava no celular, olhando a tela, e não o console. Um linter teria
+dito isso no editor, na hora da digitação, com a linha sublinhada.</p>
+
+<h2>2. Instalando o ESLint no projeto da padaria</h2>
+<p>Se o projeto nasceu com <code>create-next-app</code>, o ESLint já veio instalado: o gerador cria o
+<code>eslint.config.mjs</code> e um script <code>lint</code> no <code>package.json</code>. Para conferir,
+abra o arquivo e procure a seção <code>scripts</code>. Se não houver nada, instale você mesma, com as duas
+peças que importam: o motor (<code>eslint</code>) e o conjunto de regras do Next
+(<code>eslint-config-next</code>).</p>
+<pre class="term">$ cd /home/ana/padaria
+$ npm i -D eslint eslint-config-next
+
+added 96 packages in 8s
+</pre>
+<p>São dois pacotes com papéis diferentes. O <code>eslint</code> é o motor: sabe abrir arquivos, entender
+JavaScript e JSX, aplicar regras e imprimir o relatório. O <code>eslint-config-next</code> é o manual de
+estilo: um pacote de configurações pronto, mantido pela equipe do Next, que liga as regras que fazem
+sentido num app do App Router. Instalar só o motor deixa você com um revisor sem opinião; instalar só o
+preset não roda nada.</p>
+<p>O passo seguinte é o script, para ninguém precisar decorar o comando. No <code>package.json</code>:</p>
+<pre class="term">{
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint ."
+  }
+}
+</pre>
+<p>O ponto sozinho quer dizer “olhe a pasta atual e desça por todas as subpastas”. É o mesmo comando que
+você rodaria à mão com <code>npx eslint .</code>, mas com um apelido curto e igual em toda máquina. E aqui
+vai um aviso de versão que economiza uma tarde: <strong>o Next 16 não tem mais o comando
+<code>next lint</code></strong>. Ele existiu até o Next 15, foi marcado como obsoleto e saiu. Se você
+seguir um tutorial antigo e rodar <code>npx next lint</code>, vai receber um erro de comando desconhecido —
+não é o seu projeto que está quebrado, é o tutorial que envelheceu. O script agora chama o
+<code>eslint</code> direto.</p>
+
+<h2>3. O <code>eslint.config.mjs</code> por dentro</h2>
+<p>A configuração do ESLint moderno é um arquivo na raiz do projeto com um <em>array</em> de objetos. Cada
+objeto é um bloco de regras que vale para certos arquivos. Isso se chama <strong>flat config</strong>, e
+substituiu o velho <code>.eslintrc.json</code>. O arquivo que o Next gera é curto e vale ler linha por
+linha.</p>
+<pre class="term">// eslint.config.mjs
+import { defineConfig, globalIgnores } from "eslint/config";
+import nextVitals from "eslint-config-next/core-web-vitals";
+import nextTs from "eslint-config-next/typescript";
+
+const eslintConfig = defineConfig([
+  ...nextVitals,
+  ...nextTs,
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
+]);
+
+export default eslintConfig;
+</pre>
+<p>Repare no <code>...</code> antes de cada preset. Ele <em>espalha</em> o conteúdo do array: em vez de
+colocar a lista inteira de regras do Next dentro do seu arquivo, você diz “use tudo o que está ali”. O
+<code>defineConfig</code> é um ajudante que só existe para o editor entender o formato e sugerir as chaves
+certas. O <code>globalIgnores</code> é a lista do que o revisor deve fingir que não existe — e ela não é
+detalhe: sem <code>.next/**</code>, o ESLint entraria na pasta de build e reclamaria de arquivos gerados
+que ninguém escreveu à mão.</p>
+
+<dl class="anatomy">
+<dt>nextVitals</dt>
+<dd>O preset principal. Traz as regras do plugin <code>@next/next</code>, as de React, as de hooks e um
+punhado de acessibilidade. É o que você quer na maioria dos projetos.</dd>
+<dt>nextTs</dt>
+<dd>O complemento para TypeScript: desliga as regras de JavaScript que o compilador já resolve e liga as
+que só fazem sentido em <code>.ts</code> e <code>.tsx</code>.</dd>
+<dt>globalIgnores</dt>
+<dd>As pastas e arquivos que ficam fora da leitura: build, export estático e o
+<code>next-env.d.ts</code>, que o próprio Next reescreve.</dd>
+<dt>rules</dt>
+<dd>O bloco onde o time fala. Cada chave é o nome de uma regra e cada valor é a severidade:
+<code>"off"</code>, <code>"warn"</code> ou <code>"error"</code>.</dd>
+<dt>files</dt>
+<dd>Opcional. Restringe um bloco a certos arquivos, por padrão de caminho, como
+<code>["app/**/*.jsx"]</code>. Serve para tratar a pasta de testes de forma diferente do resto.</dd>
+</dl>
+
+<h2>4. As regras que o preset do Next traz</h2>
+<p>O preset não é uma lista aleatória: cada regra nasceu de um bug real em algum app Next. As mais comuns
+aparecem na tabela abaixo, e vale conhecer as seis porque elas respondem pela maior parte dos avisos que
+você vai ver na primeira semana.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Regra</th><th>O que ela pega</th><th>Como se conserta</th></tr></thead>
+<tbody>
+<tr><td><code>@next/next/no-img-element</code></td><td><code>&lt;img&gt;</code> no lugar do componente de imagem do Next</td><td>troque por <code>&lt;Image&gt;</code>, com largura e altura</td></tr>
+<tr><td><code>@next/next/no-html-link-for-pages</code></td><td><code>&lt;a href="/produtos"&gt;</code> para uma rota interna</td><td>use <code>&lt;Link href="/produtos"&gt;</code>: só ele evita o recarregamento inteiro</td></tr>
+<tr><td><code>@next/next/no-sync-scripts</code></td><td>script externo que bloqueia a página</td><td>carregue com o componente de script do Next e estratégia tardia</td></tr>
+<tr><td><code>react-hooks/exhaustive-deps</code></td><td>efeito que usa variável fora da lista de dependências</td><td>declare a variável na lista, ou tire-a de dentro do efeito</td></tr>
+<tr><td><code>react/no-unknown-property</code></td><td><code>class</code>, <code>for</code>, <code>tabindex</code> no JSX</td><td><code>className</code>, <code>htmlFor</code>, <code>tabIndex</code></td></tr>
+<tr><td><code>jsx-a11y/alt-text</code></td><td><code>&lt;img&gt;</code> sem <code>alt</code></td><td>descreva a imagem em uma frase</td></tr>
+</tbody>
+</table>
+</div>
+<p>O sufixo <code>core-web-vitals</code> no preset quer dizer “versão rígida”: algumas regras que medem
+peso e velocidade sobem de aviso para erro, porque cada kilobyte atrasa o primeiro desenho da tela. Num app
+de padaria, com cliente no 4G do bairro, isso não é preciosismo. Se um dia o time precisar afrouxar, é
+melhor afrouxar uma regra específica, com justificativa escrita, do que trocar o preset inteiro.</p>
+
+<h2>5. Rodando e lendo a saída</h2>
+<p>Com tudo no lugar, o primeiro <code>npm run lint</code> quase sempre encontra alguma coisa. A saída tem
+um formato fixo, e aprender a lê-lo é metade do trabalho:</p>
+<pre class="term">$ npm run lint
+
+&gt; padaria@0.1.0 lint
+&gt; eslint .
+
+/home/ana/padaria/app/page.jsx
+  12:9   warning  Image elements must have an "alt" property         jsx-a11y/alt-text
+  14:7   warning  Using `&lt;img&gt;` could result in slower LCP with layout shift  @next/next/no-img-element
+
+✖ 2 problems (0 errors, 2 warnings)
+</pre>
+<p>A primeira linha de cada bloco é o caminho do arquivo. Depois vêm as ocorrências, no formato
+<strong>linha:coluna</strong>, a severidade, a mensagem em inglês e, entre parênteses, o nome da regra. A
+última linha é o placar. Ler “12:9” e ir direto à linha 12, coluna 9, economiza o tempo de procurar no
+arquivo inteiro — e o nome da regra, entre parênteses, é a chave para procurar a documentação e entender
+<em>por que</em> aquilo é um problema.</p>
+<p>Na caixa abaixo está a página da padaria com o mesmo problema que o terminal apontou. Rode, olhe o HTML
+gerado e depois conserte: a foto do pão precisa chegar ao leitor cego com uma descrição de verdade. Não
+vale <code>alt="imagem"</code> — o teste é simples: se a foto não carregar, essa frase ainda explica o que
+havia ali?</p>
+
+<div class="trynext" data-goal="texto:alt=&quot;Pão francês quentinho&quot;">
+  <p class="try-task">O HTML sai com <code>&lt;img src="/pao.jpg"/&gt;</code> e nenhuma descrição. A regra
+  <code>jsx-a11y/alt-text</code> pede o atributo <code>alt</code>: escreva
+  <code>alt="Pão francês quentinho"</code> na imagem e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Pão francês&lt;/h1&gt;
+      &lt;img src="/pao.jpg" /&gt;
+      &lt;p&gt;R$ 0,50 a unidade&lt;/p&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;link rel="preload" as="image" href="/pao.jpg"/&gt;&lt;/head&gt;&lt;body&gt;&lt;section&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;&lt;img src="/pao.jpg"/&gt;&lt;p&gt;R$ 0,50 a unidade&lt;/p&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Pão francês&lt;/h1&gt;
+      &lt;img src="/pao.jpg" alt="Pão francês quentinho" /&gt;
+      &lt;p&gt;R$ 0,50 a unidade&lt;/p&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+</div>
+
+<p>Um detalhe que confunde no começo: o ESLint não sabe se a sua descrição é boa, só se ela existe. Ele é
+um revisor de forma, não de conteúdo. Por isso o aviso some quando você escreve qualquer coisa em
+<code>alt</code> — e por isso a revisão humana continua valendo.</p>
+
+<h2>6. <code>warn</code>, <code>error</code> e o código de saída</h2>
+<p>Cada regra tem uma severidade, e a severidade muda o comportamento do comando. <code>"off"</code> (ou
+<code>0</code>) desliga. <code>"warn"</code> (ou <code>1</code>) mostra a mensagem e <em>não</em> falha.
+<code>"error"</code> (ou <code>2</code>) mostra a mensagem e faz o comando terminar com código de saída
+diferente de zero. Esse código é o que o CI e o <em>pre-commit</em> leem: zero é “pode seguir”, qualquer
+outro número é “pare”.</p>
+<p>Aqui está a pegadinha que pega quase todo mundo: por padrão, <strong>aviso não reprova nada</strong>. Um
+projeto com trinta avisos passa no lint, passa no CI e vai para produção. Se a intenção do time é não
+acumular dívida, é preciso transformar aviso em falha na hora de rodar — e isso se faz com uma opção de
+linha de comando, sem mudar o config:</p>
+<pre class="term">$ npm run lint -- --max-warnings=0
+
+&gt; padaria@0.1.0 lint
+&gt; eslint . --max-warnings=0
+
+/home/ana/padaria/app/page.jsx
+  12:9  warning  Image elements must have an "alt" property  jsx-a11y/alt-text
+
+✖ 2 problems (0 errors, 2 warnings)
+ESLint found too many warnings (maximum: 0).
+</pre>
+<p>Agora o comando sai com código 1 e o pipeline para. É uma decisão política, não técnica: você está
+dizendo que nenhum aviso novo entra. Em projeto que já tem dívida, o caminho é o inverso — comece com um
+número alto em <code>--max-warnings</code>, baixe esse número uma unidade por semana, e o time vê a dívida
+diminuir sem precisar parar tudo num sábado.</p>
+<div class="cenario">
+<p class="cen-titulo">O aviso que só aparece no CI</p>
+<p>A máquina da Ana passa, a do colega passa, e o CI reprova. Quase sempre é versão: o <code>package-lock.json</code>
+travou uma versão antiga do preset, ou alguém rodou <code>npm install</code> em vez de
+<code>npm ci</code> e o CI instalou outra coisa. Rode <code>npm ci</code> na sua máquina e repita o lint: se
+o aviso aparecer, o problema era ambiente, não código.</p>
+</div>
+
+<h2>7. O que o <code>--fix</code> conserta sozinho</h2>
+<p>Algumas regras têm conserto mecânico: não há decisão humana envolvida, só reescrever. Para essas existe
+a opção <code>--fix</code>, que aplica a correção e regrava o arquivo. É o mesmo que apertar “formatar
+documento”, só que para um monte de regras de uma vez.</p>
+<pre class="term">$ npx eslint . --fix
+
+/home/ana/padaria/app/page.jsx
+  12:9  warning  Image elements must have an "alt" property  jsx-a11y/alt-text
+
+✖ 1 problem (0 errors, 1 warning)
+</pre>
+<p>Repare no que aconteceu: o número de problemas caiu, mas não zerou. O <code>--fix</code> resolveu o que
+era automático e deixou de pé o que precisa de você. Ele conserta aspas, ponto e vírgula, tag que podia
+fechar sozinha, <code>var</code> que virou <code>const</code>, import fora de ordem. Ele <em>não</em>
+inventa uma descrição para a foto, não escolhe entre <code>==</code> e <code>===</code>, não decide se
+aquele <code>useEffect</code> deve ou não rodar de novo. Regra que exige julgamento nunca vem com conserto
+automático — e é bom que seja assim.</p>
+<p>Duas precauções antes de rodar <code>--fix</code> no projeto inteiro. Primeira: faça commit do que está
+funcionando. O <code>--fix</code> mexe em arquivo e, se o resultado não te agradar, você quer poder voltar
+sem caçar o que mudou. Segunda: rode em um arquivo ou uma pasta por vez quando estiver aprendendo
+(<code>npx eslint app/page.jsx --fix</code>), e leia o diff. Conserto automático que ninguém lê é só
+mudança grande no meio de uma correção pequena.</p>
+<p>A caixa a seguir é o caso clássico de aviso que o <code>--fix</code> não resolve: link que abre em aba
+nova. O navegador entrega a página de destino uma referência à sua, e sem os atributos certos essa
+referência pode ser usada para redirecionar a aba da padaria. Nenhum robô sabe se o link deve abrir fora;
+isso é decisão de quem escreve.</p>
+
+<div class="trynext" data-goal="texto:rel=&quot;noopener noreferrer&quot;">
+  <p class="try-task">O link do cardápio abre em outra aba, mas está sem <code>rel</code>. A regra
+  <code>react/jsx-no-target-blank</code> pede <code>rel="noopener noreferrer"</code>. Acrescente o atributo
+  no link e rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;a href="https://cardapio.exemplo.test" target="_blank"&gt;
+        Ver o cardápio em PDF
+      &lt;/a&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;a href="https://cardapio.exemplo.test" target="_blank"&gt;Ver o cardápio em PDF&lt;/a&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;a href="https://cardapio.exemplo.test" target="_blank" rel="noopener noreferrer"&gt;
+        Ver o cardápio em PDF
+      &lt;/a&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. Regras do time: ligando o que falta</h2>
+<p>O preset do Next cobre o que é específico do framework. O que é combinado do time entra no bloco
+<code>rules</code>, no fim do array. A Ana decidiu duas coisas: formulário é o coração da loja, então
+rótulo de campo tem de estar ligado ao campo; e link em aba nova sempre leva <code>rel</code>. As duas
+regras ficam assim:</p>
+<pre class="term">const eslintConfig = defineConfig([
+  ...nextVitals,
+  ...nextTs,
+  {
+    rules: {
+      "jsx-a11y/label-has-associated-control": "error",
+      "react/jsx-no-target-blank": "error"
+    }
+  },
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
+]);
+</pre>
+<p>Vale escolher a severidade com cuidado. <code>"error"</code> é para o que nunca pode entrar no
+repositório: regra de segurança, acessibilidade básica, coisa que quebra o cliente. <code>"warn"</code> é
+para o que o time quer melhorar aos poucos, como ordem de imports ou tamanho de função. Tudo como
+<code>"error"</code> no primeiro dia de um projeto legado significa um pipeline vermelho por três semanas
+e gente aprendendo a ignorar o vermelho — que é pior do que não ter regra.</p>
+<p>Na caixa abaixo, o formulário de ofertas tem um rótulo solto: quem clica no texto “E-mail” não foca no
+campo, e leitor de tela lê o rótulo como um parágrafo qualquer. Ligue os dois com <code>htmlFor</code> e
+<code>id</code>.</p>
+
+<div class="trynext" data-goal="texto:for=&quot;email&quot;">
+  <p class="try-task">O <code>&lt;label&gt;</code> não aponta para o campo. Use
+  <code>htmlFor="email"</code> no rótulo e <code>id="email"</code> no <code>input</code>: o HTML gerado
+  precisa sair com <code>for="email"</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;form&gt;
+      &lt;h1&gt;Ofertas da padaria&lt;/h1&gt;
+      &lt;label&gt;E-mail&lt;/label&gt;
+      &lt;input type="email" name="email" /&gt;
+      &lt;button type="submit"&gt;Quero receber&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form&gt;&lt;h1&gt;Ofertas da padaria&lt;/h1&gt;&lt;label&gt;E-mail&lt;/label&gt;&lt;input type="email" name="email"/&gt;&lt;button type="submit"&gt;Quero receber&lt;/button&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;form&gt;
+      &lt;h1&gt;Ofertas da padaria&lt;/h1&gt;
+      &lt;label htmlFor="email"&gt;E-mail&lt;/label&gt;
+      &lt;input id="email" type="email" name="email" /&gt;
+      &lt;button type="submit"&gt;Quero receber&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A regra que o time ligou e ninguém leu</p>
+<p>O time da Ana ligou cinco regras novas de uma vez e o lint passou de 4 para 180 avisos. Ninguém
+consertou nada: aprenderam a apertar “continuar”. O conserto foi voltar atrás, ligar uma regra por vez em
+<code>"warn"</code>, abrir uma tarefa por semana e só endurecer para <code>"error"</code> quando o número
+chegasse a zero.</p>
+</div>
+
+<h2>9. Desligar um aviso sem apagar a regra</h2>
+<p>Às vezes o aviso é falso positivo, ou é um caso em que a regra geral não vale. Nesses casos existe um
+comentário especial que desliga a regra só naquela linha:</p>
+<pre class="term">// eslint-disable-next-line react-hooks/exhaustive-deps
+useEffect(() =&gt; {
+  recarregarEstoque();
+}, []);
+</pre>
+<p>A forma acima desliga <strong>uma</strong> regra em <strong>uma</strong> linha. Existe também
+<code>/* eslint-disable */</code> no topo do arquivo, que desliga tudo, e a chave da regra no config, com
+<code>"off"</code>, que desliga no projeto inteiro. As três funcionam; a diferença é o tamanho do buraco.
+Desligar no arquivo inteiro costuma ser preguiça, e preguiça em lint vira bug em produção.</p>
+<p>Uma prática que vale copiar: todo <code>eslint-disable</code> leva um comentário dizendo por quê, com
+data ou número de tarefa. Quem ler seis meses depois precisa saber se o motivo ainda vale. Um
+<code>// eslint-disable-next-line</code> sem justificativa é indistinguível de um erro escondido.</p>
+<div class="cenario">
+<p class="cen-titulo">O aviso desligado que virou bug</p>
+<p>O <code>exhaustive-deps</code> estava desligado na tela de estoque “porque enchia o console”. Meses
+depois a lista parou de atualizar quando o padeiro lançava a fornada, e ninguém ligou uma coisa à outra por
+duas semanas. O conserto não foi religar a regra: foi incluir a dependência que faltava e explicar no
+comentário por que o efeito roda uma vez só.</p>
+</div>
+
+<h2>10. ESLint no editor e no CI</h2>
+<p>O lugar onde o aviso é mais barato é o editor, no instante em que você digita. Instale a extensão do
+ESLint no VS Code, aceite o uso da configuração do projeto e o sublinhado aparece antes de salvar. Dá para
+ir além: nas preferências, ligue “corrigir ao salvar” para as regras que têm conserto automático. O
+resultado é que formatação deixa de ser assunto em revisão de código — o revisor humano fica livre para
+discutir o que importa.</p>
+<p>No CI, o lint é um passo separado do build, e roda antes dele. Um trabalho de dois minutos que impede
+um deploy de quinze. O comando é o mesmo da sua máquina, com <code>npm ci</code> antes para garantir as
+versões exatas do <code>package-lock.json</code>. Se quiser velocidade, o ESLint guarda cache entre
+execuções com <code>--cache</code>; o cache do CI precisa ser guardado entre builds, senão não serve de
+nada.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O terminal diz</th><th>O que significa</th><th>O que fazer</th></tr></thead>
+<tbody>
+<tr><td><code>0 errors, 2 warnings</code></td><td>nada quebrou, mas o CI pode barrar</td><td>consertar, ou rodar com <code>--max-warnings</code> combinado</td></tr>
+<tr><td><code>1 error, 0 warnings</code></td><td>o comando saiu com código 1</td><td>consertar antes de commitar</td></tr>
+<tr><td><code>ESLint found too many warnings</code></td><td>o limite de avisos foi passado</td><td>zerar os avisos ou rever o limite do time</td></tr>
+<tr><td><code>Parsing error: Unexpected token</code></td><td>JSX num arquivo <code>.js</code>, ou sintaxe inválida</td><td>renomear para <code>.jsx</code> e conferir a linha</td></tr>
+<tr><td><code>Definition for rule … was not found</code></td><td>o plugin da regra não está no config</td><td>instalar o plugin e registrá-lo no array</td></tr>
+</tbody>
+</table>
+</div>
+<p>A ordem que funciona no dia a dia é sempre a mesma: editor avisa, você conserta enquanto escreve; o
+<code>npm run lint</code> confirma antes do commit; o CI confirma de novo, em outra máquina, com as versões
+travadas. Três redes, nenhuma delas opcional. E lembre que o ESLint continua sendo um leitor de hábitos: ele
+não vê o seu bug de lógica. Quem vê é o teste — assunto da próxima aula.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a configuração do time</p>
+<div class="ex-code">const eslintConfig = defineConfig([
+  ...nextVitals,
+  {
+    rules: {
+      "jsx-a11y/alt-text": "<input data-answer="error" aria-label="severidade">",
+      "no-console": "<input data-answer="warn" aria-label="severidade">"
+    }
+  },
+  globalIgnores(["<input data-answer=".next/**" aria-label="pasta ignorada">"]),
+]);</div>
+<p class="ex-dica">Dica: a regra de acessibilidade não pode entrar de jeito nenhum — é
+<code>error</code>. O <code>console.log</code> é dívida a resolver aos poucos, então fica
+<code>warn</code>. E a pasta de build do Next, a que o <code>globalIgnores</code> precisa listar, é a
+<code>.next</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o ESLint faz com o seu código?</p>
+<label><input type="radio" name="q1"> executa o app num navegador escondido</label>
+<label><input type="radio" name="q1"> lê os arquivos e aponta padrões, sem executar</label>
+<label><input type="radio" name="q1"> confere os tipos das funções e dos objetos</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O lint imprime <code>0 errors, 2 warnings</code>. O
+comando terminou bem?</p>
+<label><input type="radio" name="q2"> não: qualquer problema faz o comando falhar</label>
+<label><input type="radio" name="q2"> sim, e o aviso nunca aparece no CI</label>
+<label><input type="radio" name="q2"> sim, a menos que se use <code>--max-warnings=0</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Onde ficam as regras do projeto no Next 16?</p>
+<label><input type="radio" name="q3"> no <code>eslint.config.mjs</code>, um array de blocos</label>
+<label><input type="radio" name="q3"> no <code>.eslintrc.json</code>, gerado pelo <code>next lint</code></label>
+<label><input type="radio" name="q3"> dentro do <code>next.config.js</code>, na chave <code>lint</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>O ESLint lê o código sem rodar e aponta hábitos que geram bug: atributo errado de JSX, imagem sem
+descrição, dependência faltando no efeito, link em aba nova sem <code>rel</code>. No Next 16 ele é
+instalado como dois pacotes — o motor e o preset — e configurado no <code>eslint.config.mjs</code>, um
+array de blocos em que os presets são espalhados com <code>...</code> e as decisões do time entram em
+<code>rules</code>. A saída do comando tem sempre o mesmo formato: arquivo, linha e coluna, severidade,
+mensagem e nome da regra; <code>warning</code> não falha, <code>error</code> falha, e só
+<code>--max-warnings=0</code> faz o aviso também barrar. O <code>--fix</code> resolve o que é mecânico e
+deixa para você o que exige julgamento. Desligar uma regra é possível, mas pede justificativa escrita. E o
+revisor não substitui teste: ele garante que o código está apresentável, não que está correto. Na próxima
+aula a Ana escreve o primeiro teste de componente — e descobre que teste também se escreve com regra.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

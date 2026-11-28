@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grupos de rotas (pasta) | Guia Next.js</title>
+<meta name="description" content="As pastas entre parênteses do App Router na padaria da Ana: agrupar arquivos sem mudar a URL, dar um layout por seção, evitar colisão de rotas e a diferença para pasta privada.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Grupos de rotas <span class="hl">(pasta)</span></h1>
+<p class="intro">A padaria da Ana cresceu: agora tem a loja, com vitrine e catálogo, e um painel de
+pedidos que só o funcionário vê. As duas partes querem cabeçalhos diferentes, mas as duas precisam
+conviver em <code>app/</code> — e o endereço do catálogo não pode virar
+<code>/loja/catalogo</code> só porque o arquivo mudou de lugar. Nesta aula ela conhece o grupo de rotas: a
+pasta entre parênteses que organiza o projeto sem tocar na URL, dá um <code>layout.jsx</code> a cada
+seção e resolve a bagunça sem inventar um endereço novo.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que os parênteses no nome da pasta mudam — e o que eles não mudam.</li>
+  <li>Por que o grupo é a forma de dar um layout a uma seção inteira.</li>
+  <li>Que a URL continua sendo o caminho sem o nome do grupo.</li>
+  <li>Como conviver com dois grupos no mesmo projeto.</li>
+  <li>O que é uma pasta privada com sublinhado e no que ela difere do grupo.</li>
+  <li>O erro de colisão e as armadilhas de organização.</li>
+</ul>
+</div>
+
+<h2>1. A pasta que organiza sem aparecer na URL</h2>
+<p>Até aqui, cada pasta dentro de <code>app/</code> virou um pedaço do endereço. <code>app/pao</code>
+virou <code>/pao</code>, <code>app/produtos</code> virou <code>/produtos</code>, e assim por diante. Essa
+regra é simples e é o que torna o App Router previsível: você olha a árvore de pastas e lê o mapa do
+site. Só que ela também é rígida. Se a Ana quiser separar os arquivos da loja dos arquivos do painel, a
+pasta <code>loja</code> entraria na URL e o catálogo passaria a morar em <code>/loja/catalogo</code> —
+um endereço novo, com links antigos quebrando e SEO refeito do zero.</p>
+<p>O Next resolve isso com um detalhe de digitação: parênteses. Uma pasta chamada <code>(loja)</code>,
+com parênteses no nome, é um <strong>grupo de rotas</strong>. Ela existe no sistema de arquivos, aparece
+no editor, guarda arquivos como qualquer outra — e não entra na URL. O Next remove o segmento entre
+parênteses na hora de montar o endereço. O catálogo em <code>app/(loja)/catalogo/page.jsx</code> continua
+respondendo em <code>/catalogo</code>.</p>
+<p>É a solução mais elegante do App Router para um problema bobo: o projeto precisa de gavetas, e o site
+não precisa de endereços novos. Os parênteses dizem “esta pasta é organização, não navegação”.</p>
+
+<h2>2. Parênteses: a única diferença</h2>
+<p>Compare duas pastas no mesmo nível de <code>app/</code>. <code>loja/</code> produz o segmento
+<code>/loja</code>: um endereço de verdade, que precisa de <code>page.jsx</code> para não dar 404.
+<code>(loja)/</code> não produz segmento nenhum: o que estiver dentro responde como se estivesse um nível
+acima. A diferença inteira está nos dois caracteres.</p>
+<p>Isso tem uma consequência que confunde no começo: dois grupos diferentes podem gerar o mesmo endereço.
+<code>app/(loja)/cafe/page.jsx</code> e <code>app/(painel)/cafe/page.jsx</code> disputam
+<code>/cafe</code>, e o Next não escolhe por você — ele para o build com uma mensagem de colisão. Grupo é
+gaveta, e duas gavetas com a mesma etiqueta viram problema na hora de abrir.</p>
+<p>O nome entre parênteses não tem peso técnico: podia ser <code>(a)</code>, <code>(b)</code>,
+<code>(site)</code>. Ele serve para quem lê a árvore de pastas. Escolha um nome que diga o que aquela
+seção é — <code>(loja)</code>, <code>(painel)</code>, <code>(marketing)</code> — e não um nome que diga
+onde ela está.</p>
+
+<h2>3. Para que serve um grupo, na prática</h2>
+<p>Três usos cobrem quase tudo o que você vai ver em projeto de verdade. O primeiro é o mais comum:
+<strong>dar um layout a uma seção</strong>. A loja tem cabeçalho claro, com o logo da padaria e o
+carrinho; o painel tem cabeçalho escuro, com o nome do funcionário e o botão de sair. Cada grupo ganha o
+seu <code>layout.jsx</code>, e as páginas dentro dele herdam aquele embrulho.</p>
+<p>O segundo é <strong>organizar o projeto por assunto</strong> quando o assunto não é o endereço. Um
+site institucional pode ter <code>(institucional)</code> com “sobre” e “contato”, e
+<code>(blog)</code> com os artigos — no navegador, nada disso aparece; no editor, os arquivos param de se
+misturar.</p>
+<p>O terceiro é o mais avançado: <strong>mais de um layout raiz</strong>. Quando cada seção precisa de um
+documento HTML diferente — um site de marketing com fonte própria e o app com outra —, cada grupo pode
+ter o seu <code>layout.jsx</code> com <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>, e não existe
+<code>app/layout.jsx</code>. É recurso de projeto grande; para a padaria, um layout raiz só resolve.</p>
+
+<dl class="anatomy">
+<dt>app/(loja)/</dt>
+<dd>O grupo. Os parênteses dizem ao Next “não crie segmento de URL”. A pasta não responde em
+<code>/loja</code> e não precisa de <code>page.jsx</code> para existir.</dd>
+<dt>app/(loja)/layout.jsx</dt>
+<dd>O embrulho da seção. Aplica-se a todas as rotas dentro do grupo e devolve
+<code>&lt;div&gt;</code> — o <code>&lt;html&gt;</code> continua sendo do layout raiz.</dd>
+<dt>app/(loja)/page.jsx</dt>
+<dd>A página da raiz do grupo: como o grupo não entra na URL, esta página responde em
+<code>/</code>.</dd>
+<dt>app/(loja)/catalogo/page.jsx</dt>
+<dd>Responde em <code>/catalogo</code>, e não em <code>/loja/catalogo</code>.</dd>
+<dt>app/_componentes/</dt>
+<dd>Pasta privada: o sublinhado no começo tira a pasta do roteamento. Serve para componentes e
+utilitários que não são endereço.</dd>
+</dl>
+
+<h2>4. Um layout por seção</h2>
+<p>Vamos ao caso da Ana. Hoje ela tem um layout raiz com o documento e a página da vitrine solta em
+<code>app/page.jsx</code>. Ela quer um cabeçalho de loja — “Vitrine da Ana”, com o carrinho — que apareça
+em todas as páginas da loja e em nenhuma do painel. O caminho é criar o grupo, escrever o layout dentro
+dele e mover a página para dentro do grupo.</p>
+<p>Mover é o verbo importante. A página não é copiada: sai de <code>app/page.jsx</code> e entra em
+<code>app/(loja)/page.jsx</code>. Se ficar nos dois lugares, você tem duas páginas resolvendo para
+<code>/</code> — a colisão da qual falamos — e o Next reclama no build. Um endereço, uma página.</p>
+
+<div class="trynext" data-goal="texto:Vitrine da Ana">
+  <p class="try-task">A vitrine precisa de um cabeçalho próprio da loja, sem mudar de endereço. Crie o
+  grupo <code>(loja)</code> com um <code>layout.jsx</code> que escreva “Vitrine da Ana” e mova a página
+  para dentro dele — a raiz não pode continuar com dois <code>page.jsx</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Vitrine() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/(loja)/layout.jsx
+export default function LojaLayout({ children }) {
+  return (
+    &lt;div className="loja"&gt;
+      &lt;header&gt;Vitrine da Ana&lt;/header&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/(loja)/page.jsx
+export default function Vitrine() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>No painel da caixa, repare em duas coisas ao mesmo tempo. A tabela de rotas continua mostrando
+<code>/</code> — o grupo não criou endereço. E o HTML mostra o <code>&lt;div class="loja"&gt;</code> com o
+cabeçalho em volta do <code>&lt;h1&gt;</code>: o layout do grupo entrou entre o layout raiz e a página.
+Essa ordem — raiz, grupo, página — é a espinha dorsal das rotas aninhadas, que têm aula própria logo
+adiante.</p>
+
+<h2>5. O grupo não muda o endereço</h2>
+<p>Vale treinar o olho para não se perder. A tabela abaixo mostra a mesma ideia repetida com nomes
+diferentes: o que está entre parênteses some da URL; o resto vira endereço.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Endereço</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td><code>app/page.jsx</code></td><td><code>/</code></td><td>a raiz do projeto</td></tr>
+<tr><td><code>app/catalogo/page.jsx</code></td><td><code>/catalogo</code></td><td>pasta comum vira segmento</td></tr>
+<tr><td><code>app/(loja)/catalogo/page.jsx</code></td><td><code>/catalogo</code></td><td>o grupo não entra na URL</td></tr>
+<tr><td><code>app/(loja)/page.jsx</code></td><td><code>/</code></td><td>a página da raiz do grupo</td></tr>
+<tr><td><code>app/loja/catalogo/page.jsx</code></td><td><code>/loja/catalogo</code></td><td>sem parênteses, virou segmento</td></tr>
+</tbody>
+</table>
+</div>
+<p>A última linha é a armadilha número um. Quem esquece os parênteses cria um endereço novo e, de
+quebra, um nível a mais de aninhamento. O sintoma é sempre o mesmo: o link do menu aponta para
+<code>/catalogo</code> e o cliente cai no 404, porque a página agora mora em
+<code>/loja/catalogo</code>.</p>
+<p>Há um jeito rápido de conferir a árvore sem abrir o navegador: rode o build e leia a tabela. Ela é a
+resposta final do Next sobre quais endereços existem. Se você renomeou uma pasta e a tabela não mudou,
+provavelmente mexeu no lugar errado, ou o servidor de desenvolvimento estava com o cache velho — pare o
+servidor, apague a pasta <code>.next</code> e suba de novo. Se a tabela mudou e você não queria, o erro
+está no nome do arquivo.</p>
+<p>Vale também olhar para os links depois da mudança. O grupo não reescreve <code>href</code> nenhum:
+quem aponta para <code>/catalogo</code> continua apontando. É por isso que a escolha do grupo deve vir
+antes de o site ter links espalhados — e é por isso que a Ana fez isso agora, com três páginas, e não
+depois do lançamento.</p>
+
+<div class="trynext" data-goal="texto:○ /catalogo">
+  <p class="try-task">O catálogo foi parar em <code>/loja/catalogo</code> porque a pasta perdeu os
+  parênteses. Faça o endereço voltar a ser <code>/catalogo</code> movendo a página para dentro de um
+  grupo, e rode até a tabela mostrar a rota certa.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/loja/catalogo/page.jsx
+export default function Catalogo() {
+  return &lt;h1&gt;Catálogo da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /loja/catalogo
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /loja/catalogo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Catálogo da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/(loja)/catalogo/page.jsx
+export default function Catalogo() {
+  return &lt;h1&gt;Catálogo da Ana&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>6. Dois grupos, dois mundos</h2>
+<p>Com a loja organizada, falta o painel. O painel tem outro público: não é o cliente que entra pelo
+celular, é o funcionário no balcão. Ele quer um cabeçalho enxuto, escuro, com “Painel da Ana” e o nome de
+quem está logado. Nada disso deve aparecer na loja — e é justamente por isso que os dois vivem em grupos
+diferentes, cada um com o seu <code>layout.jsx</code>.</p>
+<p>O endereço do painel é escolha sua. Se o painel mora em <code>/painel</code>, o arquivo é
+<code>app/(painel)/painel/page.jsx</code> — o grupo organiza, a pasta interna dá o endereço. Se você
+quisesse que o painel respondesse na raiz, seria <code>app/(painel)/page.jsx</code>, mas aí ele brigaria
+com a vitrine pelo mesmo <code>/</code>. Dois grupos não podem responder pelo mesmo endereço.</p>
+<p>Essa separação também ajuda na hora de proteger rotas. O middleware pode olhar o caminho e barrar
+tudo o que começa com <code>/painel</code>, sem se preocupar com a loja. O grupo não faz a proteção —
+ele só deixa a divisão visível no projeto, e é por isso que a pasta do meio costuma ter o mesmo nome do
+prefixo de URL.</p>
+
+<div class="trynext" data-goal="rota:/painel">
+  <p class="try-task">A loja já tem o grupo dela, com vitrine e catálogo. Falta o painel: crie o grupo
+  <code>(painel)</code> com um layout próprio e a página que responde em <code>/painel</code>; rode até a
+  rota aparecer na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/(loja)/layout.jsx
+export default function LojaLayout({ children }) {
+  return (
+    &lt;div className="loja"&gt;
+      &lt;header&gt;Vitrine da Ana&lt;/header&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/(loja)/page.jsx
+export default function Vitrine() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/(loja)/catalogo/page.jsx
+export default function Catalogo() {
+  return &lt;h1&gt;Catálogo da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /catalogo
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div class="loja"&gt;&lt;header&gt;Vitrine da Ana&lt;/header&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/(loja)/layout.jsx
+export default function LojaLayout({ children }) {
+  return (
+    &lt;div className="loja"&gt;
+      &lt;header&gt;Vitrine da Ana&lt;/header&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/(loja)/page.jsx
+export default function Vitrine() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/(loja)/catalogo/page.jsx
+export default function Catalogo() {
+  return &lt;h1&gt;Catálogo da Ana&lt;/h1&gt;;
+}
+
+// app/(painel)/layout.jsx
+export default function PainelLayout({ children }) {
+  return (
+    &lt;div className="painel"&gt;
+      &lt;header&gt;Painel da Ana&lt;/header&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/(painel)/painel/page.jsx
+export default function Painel() {
+  return &lt;h1&gt;Pedidos do dia&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>7. Grupo dentro de grupo e grupo na raiz</h2>
+<p>Grupos se aninham como pastas comuns. <code>app/(loja)/(vitrine)/page.jsx</code> continua respondendo
+em <code>/</code>: dois níveis de parênteses, dois segmentos que não existem na URL. Isso serve para
+dividir uma seção em subseções com layouts intermediários — por exemplo, a vitrine com banner e o
+catálogo sem banner, ambos dentro do cabeçalho da loja.</p>
+<p>Também é possível ter um grupo na raiz ao lado de uma pasta comum: <code>app/(loja)/pao/page.jsx</code>
+e <code>app/contato/page.jsx</code> convivem sem problema. O que não pode é o mesmo caminho resolvido por
+dois lugares. Quando o build reclama, a mensagem fala em “two parallel pages that resolve to the same
+path” e mostra os dois arquivos: leia os dois nomes e decida qual fica.</p>
+<p>Existe um caso especial que vale reconhecer: dois grupos na mesma rota, como
+<code>app/(loja)/(promo)/cafe/page.jsx</code>. Aqui não há colisão, porque só existe uma página; os dois
+grupos apenas empilham layouts. É um jeito de compor seções — útil, e raro no começo.</p>
+
+<h2>8. Pasta privada: o sublinhado</h2>
+<p>O grupo resolve “organizar sem mudar a URL”. Existe outro problema parecido e com solução diferente:
+guardar arquivos que não são rota nenhuma. Um componente de cartão de produto, uma função de formatar
+preço, um arquivo de constantes. Se ficarem soltos em <code>app/</code>, não atrapalham enquanto ninguém
+criar <code>page.jsx</code> dentro — mas poluem a leitura e podem virar rota por acidente.</p>
+<p>A convenção é o sublinhado no começo do nome: <code>app/_componentes/cartao.jsx</code>. O Next ignora
+pastas que começam com <code>_</code> não só no roteamento como também na hora de listar rotas. É a marca
+de “isto é código de apoio”. Note que é uma convenção diferente da dos parênteses: parênteses dizem
+“agrupe, mas não crie endereço”; sublinhado diz “não é rota, nem para organizar seção”.</p>
+<p>Na padaria, a arrumação final fica assim: um layout raiz com o documento, o grupo
+<code>(loja)</code> com o cabeçalho da loja e as páginas da vitrine e do catálogo, o grupo
+<code>(painel)</code> com o cabeçalho do painel, e <code>_componentes</code> com o que os dois usam. A
+árvore fica legível, e a URL continua sendo só o que o cliente precisa ver.</p>
+<p>Repare que o componente compartilhado não pertence a nenhum dos dois grupos — e é isso que evita a
+confusão. O cartão de produto usado na vitrine e no painel mora em <code>app/_componentes/cartao.jsx</code>
+e é importado pelos dois lados. Se ele morasse dentro de <code>(loja)</code>, o painel teria de importar
+de dentro do grupo da loja, criando uma dependência esquisita entre seções que deveriam ser
+independentes.</p>
+
+<h2>9. O que o grupo não resolve</h2>
+<p>Grupo não é middleware, não protege nada e não muda o que o servidor entrega. Ele é organização de
+arquivos com efeito na URL e nos layouts. Quem barra acesso é o <code>middleware.js</code> ou uma
+verificação na própria página; quem decide o que é público é a sua lógica.</p>
+<p>Grupo também não serve para versionar endereço. Se você quer <code>/v2/produtos</code> ao lado de
+<code>/produtos</code>, isso é uma pasta comum chamada <code>v2</code>, não um grupo. E não há como
+“esconder” um grupo da tabela de rotas: as rotas dentro dele aparecem normalmente, porque elas existem.</p>
+<p>Por fim, grupo não substitui nome bom. Uma árvore com <code>(a)</code>, <code>(b)</code> e
+<code>(c)</code> funciona igual e é impossível de manter. O nome entre parênteses é documentação
+grátis: use-o para dizer o que aquela seção é.</p>
+<pre class="term">ana@notebook:~/padaria$ find app -maxdepth 2 -type d
+app
+app/(loja)
+app/(loja)/catalogo
+app/(painel)
+app/(painel)/painel
+app/_componentes
+
+ana@notebook:~/padaria$ npm run build
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /catalogo
+└ ○ /painel
+</pre>
+
+<h2>10. Os erros do primeiro dia</h2>
+<p>O primeiro é esquecer os parênteses, e o sintoma é um endereço a mais: o link aponta para
+<code>/catalogo</code> e a página mora em <code>/loja/catalogo</code>. O segundo é deixar a mesma rota em
+dois grupos, e aí o build para com “two parallel pages that resolve to the same path”. O terceiro é
+colocar <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code> no layout do grupo: só o layout raiz
+devolve o documento; o do grupo devolve um <code>&lt;div&gt;</code> em volta.</p>
+<pre class="term">$ npm run build
+
+⨯ You cannot have two parallel pages that resolve to the same path.
+  Please check /(loja)/cafe and /(painel)/cafe.
+</pre>
+<p>Leia a mensagem até o fim: ela lista os dois arquivos. A decisão é de produto, não de código — qual
+das duas telas deve responder em <code>/cafe</code>? A outra precisa mudar de endereço ou virar
+componente dentro da primeira.</p>
+<div class="cenario">
+<p class="cen-titulo">O layout do grupo não aparece</p>
+<p>Você criou <code>app/(loja)/layout.jsx</code> e a página continua sem cabeçalho. Confira se o arquivo
+está exatamente com o nome <code>layout.jsx</code> — e não <code>Layout.jsx</code> ou
+<code>loja-layout.jsx</code> — e se está dentro do grupo, não ao lado dele. Nome reservado é minúsculo e
+exato.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A página da raiz sumiu</p>
+<p>Você moveu <code>app/page.jsx</code> para <code>app/(loja)/page.jsx</code>, mas o navegador em
+<code>/</code> mostra 404. Quase sempre sobrou um <code>app/page.jsx</code> vazio ou o editor salvou o
+arquivo novo em outro lugar. Rode o build e leia a tabela: se <code>/</code> não aparece, a página não
+existe de verdade.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O grupo entrou na URL mesmo com parênteses</p>
+<p>Confira se os parênteses são os retos, <code>(</code> e <code>)</code>, e não os de texto
+tipográfico. Um nome copiado de documento pode virar <code>（loja）</code>, que o sistema de arquivos
+aceita e o Next lê como texto comum. O terminal mostra o nome real com <code>ls app</code>.</p>
+</div>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Causa provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>rota com <code>/loja/</code> no meio</td><td>pasta sem parênteses</td><td>renomear para <code>(loja)</code></td></tr>
+<tr><td>build para com colisão</td><td>mesma rota em dois grupos</td><td>mover ou renomear uma das páginas</td></tr>
+<tr><td>layout do grupo ignorado</td><td>arquivo fora do grupo ou nome errado</td><td><code>layout.jsx</code> dentro do grupo</td></tr>
+<tr><td>erro de documento duplicado</td><td><code>&lt;html&gt;</code> no layout do grupo</td><td>só o layout raiz tem <code>&lt;html&gt;</code></td></tr>
+<tr><td><code>/</code> dá 404</td><td>página raiz movida e não recriada</td><td>conferir a tabela de rotas</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Monte a árvore do grupo</p>
+<div class="ex-code">Para o catálogo responder em /catalogo e herdar o layout da loja:
+
+app/<input data-answer="(loja)">/layout.jsx
+app/<input data-answer="(loja)">/<input data-answer="catalogo">/page.jsx</div>
+<p class="ex-dica">Dica: o primeiro pedaço é a pasta entre parênteses que não entra na URL; o segundo é a
+pasta comum que dá o endereço. O layout fica no nível do grupo, não dentro da pasta do catálogo.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que a pasta <code>app/(loja)</code> muda na
+URL?</p>
+<label><input type="radio" name="q1"> acrescenta <code>/loja</code> antes da rota</label>
+<label><input type="radio" name="q1"> nada: o segmento entre parênteses não entra no endereço</label>
+<label><input type="radio" name="q1"> transforma tudo o que está dentro em rota dinâmica</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O build parou com “two parallel pages that resolve
+to the same path”. O que aconteceu?</p>
+<label><input type="radio" name="q2"> o layout do grupo devolveu <code>&lt;html&gt;</code></label>
+<label><input type="radio" name="q2"> a pasta do grupo tem um sublinhado no nome</label>
+<label><input type="radio" name="q2"> dois grupos diferentes chegaram ao mesmo endereço</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual é o efeito do sublinhado em
+<code>app/_componentes</code>?</p>
+<label><input type="radio" name="q3"> a pasta sai do roteamento: não vira endereço</label>
+<label><input type="radio" name="q3"> a pasta vira um grupo de rotas silencioso</label>
+<label><input type="radio" name="q3"> a pasta só aceita <code>page.jsx</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Pasta entre parênteses é grupo de rotas: organiza arquivos e <strong>não</strong> entra na URL.
+<code>app/(loja)/catalogo/page.jsx</code> responde em <code>/catalogo</code>, e
+<code>app/(loja)/page.jsx</code> responde em <code>/</code>. O uso principal é dar um
+<code>layout.jsx</code> próprio a uma seção — a loja com um cabeçalho, o painel com outro —, sem repetir
+o embrulho em cada página e sem criar segmento. Grupos se aninham, convivem com pastas comuns e cada um
+pode ter o seu layout; o que não pode é dois grupos resolverem o mesmo caminho. Layout de grupo devolve
+<code>&lt;div&gt;</code>; só o raiz devolve <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>. Pasta
+com sublinhado (<code>_componentes</code>) é outra convenção: código de apoio, fora do roteamento. Na
+próxima aula, as rotas aninhadas — o que acontece quando as páginas ficam uma dentro da outra.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protegendo rotas | Guia Next.js</title>
+<meta name="description" content="Proteger rotas no Next.js: sessão em cookie, o que cada camada vê, middleware como porteiro, o perigo do layout, dono do pedido, Server Actions e o checklist de acesso.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Protegendo <span class="hl">rotas</span></h1>
+<p class="intro">O painel da padaria já barra quem não tem sessão, e a Ana dorme melhor. Até o dia em que o
+Beto, cliente cadastrado, abre <code>/painel/pedidos/7</code> e vê o pedido da vizinha. O cookie dele existe,
+então o porteiro o deixou entrar — só que “tem sessão” não é a mesma pergunta que “pode ver este pedido”. Nesta
+aula a Ana separa autenticação de autorização, descobre o que cada camada do Next consegue enxergar e aprende
+por que esconder o menu não esconde a página.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>A diferença entre identidade (quem é) e permissão (pode fazer o quê).</li>
+  <li>O que vai dentro de um cookie de sessão e por que ele é <code>httpOnly</code>.</li>
+  <li>O que o middleware vê, o que o layout vê e o que só a página vê.</li>
+  <li>Por que um <code>if</code> no layout não protege a página.</li>
+  <li>Como impedir que um cliente leia o pedido de outro.</li>
+  <li>Por que Server Actions e Route Handlers também precisam de checagem.</li>
+</ul>
+</div>
+
+<h2>1. Duas perguntas, não uma</h2>
+<p>Quase todo mundo trata “proteger rotas” como uma coisa só, e são duas. A primeira é
+<strong>autenticação</strong>: quem é você? A resposta vem de um cookie de sessão que o servidor assinou quando
+a pessoa entrou com e-mail e senha. A segunda é <strong>autorização</strong>: o que você pode fazer? A resposta
+vem dos dados — o papel da pessoa na padaria ou a linha do banco que diz de quem é o pedido.</p>
+<p>O middleware resolve bem a primeira e mal a segunda. Ele vê o cookie, o caminho e os cabeçalhos; não vê o
+banco, não sabe que o pedido 7 é da dona da padaria e não sabe que o cliente Beto é cliente. Se você tentar
+decidir autorização no middleware, vai acabar colocando regra de negócio num lugar onde ela não tem informação
+para funcionar. A divisão saudável é esta: o middleware faz a triagem grossa (“sem sessão, nem entra”), e a
+página — ou a ação — faz a decisão fina (“esta linha é sua?”).</p>
+<p>Guarde a frase que resume a aula: <em>o middleware não protege dados, ele evita trabalho</em>. O ganho dele é
+não renderizar uma página que já se sabe que será negada. A proteção do dado acontece onde o dado é lido.</p>
+
+<h2>2. O cookie de sessão por dentro</h2>
+<p>Um cookie é um pedaço de texto que o servidor manda para o navegador e o navegador devolve em cada pedido
+para o mesmo domínio. No Next.js, ele se lê com <code>cookies()</code>, de <code>next/headers</code>, dentro de
+Server Components, Server Actions e Route Handlers — e com <code>request.cookies</code> dentro do middleware.
+Só que cookie não é um lugar seguro por natureza: qualquer pessoa pode abrir o painel de desenvolvimento do
+navegador e ler o que está lá, a menos que você peça o contrário.</p>
+<dl class="anatomy">
+<dt>nome=valor</dt>
+<dd>O par em si. O valor deve ser um identificador opaco — <code>ana-1</code> — e não um JSON com nome, papel e
+e-mail. Tudo o que está no cookie viaja para o cliente.</dd>
+<dt>HttpOnly</dt>
+<dd>O JavaScript da página não consegue ler o cookie. É a defesa contra um script injetado roubar a
+sessão.</dd>
+<dt>Secure</dt>
+<dd>O cookie só é enviado por HTTPS. Em produção, sempre ligado; em <code>localhost</code>, não atrapalha.</dd>
+<dt>SameSite</dt>
+<dd><code>lax</code> impede que outro site dispare um POST autenticado em nome da pessoa. É o valor padrão
+seguro.</dd>
+<dt>Path</dt>
+<dd>Em quais caminhos o cookie vale. <code>/</code> manda em tudo; <code>/painel</code> restringe.</dd>
+<dt>Max-Age</dt>
+<dd>Quanto tempo, em segundos, o navegador guarda. Sem isso, o cookie morre quando a janela fecha.</dd>
+</dl>
+<p>O ponto mais importante da lista é o primeiro. O valor do cookie é público: ele vai e volta em cada
+requisição, aparece na aba Network, aparece no log do servidor. Por isso você não guarda o papel da pessoa ali
+como se fosse verdade. O padrão correto é guardar um identificador de sessão e manter os dados no servidor,
+numa tabela de sessões ou num armazenamento de chave e valor. Se você assinar o cookie com um segredo, também
+está protegido contra edição — mas o conteúdo continua visível.</p>
+<pre class="term">// app/login/actions.js
+"use server";
+
+import { cookies } from "next/headers";
+
+export async function entrar(formData) {
+  const pessoa = await conferirSenha(formData.get("email"), formData.get("senha"));
+  if (!pessoa) return { erro: "e-mail ou senha errados" };
+
+  const jarro = await cookies();
+  jarro.set("sessao", pessoa.id, {
+    httpOnly: true,
+    secure: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 8
+  });
+}</pre>
+<p>Repare que o cookie é escrito numa Server Action, e não num Server Component: o Next só permite alterar
+cookies em contextos que respondem a uma ação — Server Action ou Route Handler. Uma página só lê. E repare no
+<code>maxAge</code>: oito horas é o turno da padaria. Sessão que nunca vence é conveniência para o invasor.</p>
+
+<h2>3. Onde mora a checagem</h2>
+<p>O Next.js oferece quatro lugares onde um <code>if</code> de acesso pode morar, e eles não são equivalentes.
+A diferença está no que cada um enxerga e em quando cada um roda. A tabela abaixo é o mapa; as seções seguintes
+detalham cada linha.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Camada</th><th>Enxerga</th><th>Roda</th><th>Serve para</th></tr></thead>
+<tbody>
+<tr><td><code>middleware.js</code></td><td>caminho, cookies, cabeçalhos</td><td>toda requisição que o matcher deixa passar</td><td>triagem: tem sessão?</td></tr>
+<tr><td><code>layout.jsx</code></td><td>cookies, params do segmento</td><td>ao entrar no segmento; não re-renderiza entre páginas irmãs</td><td>moldura, não porteiro</td></tr>
+<tr><td><code>page.jsx</code></td><td>cookies, params, banco</td><td>a cada renderização daquela página</td><td>decisão fina: este dado é seu?</td></tr>
+<tr><td>action / <code>route.js</code></td><td>tudo o que o servidor vê</td><td>a cada chamada, sem passar por layout</td><td>a checagem que protege a escrita</td></tr>
+</tbody>
+</table>
+</div>
+<p>A leitura da tabela tem uma consequência prática: uma checagem em cada camada não é redundância inútil, é
+defesa em profundidade. O middleware barra cedo; a página barra o dado; a ação barra a escrita. Se um dia o
+matcher for afrouxado por engano, a página ainda segura. Se a página for copiada para outro lugar sem a
+checagem, a ação ainda segura.</p>
+<p>O que não funciona é confiar em uma camada só, e a camada mais tentadora de todas é o layout — o lugar onde
+parece natural colocar o “guarda” de uma área inteira. A próxima seção explica por que ele falha.</p>
+
+<h2>4. O middleware como porteiro</h2>
+<p>O middleware é a primeira camada e a mais barata: roda antes de qualquer renderização, não consulta banco e
+responde em milissegundos. Ele é o lugar certo para a pergunta “tem sessão?”. A parte fina — “esta pessoa é da
+equipe?” — já pede um dado que o middleware não tem. Se o papel estiver dentro do cookie (o que não é
+recomendado, mas acontece), o middleware consegue ler; se estiver no banco, não consegue.</p>
+<pre class="term">// middleware.js — a triagem grossa
+import { NextResponse } from "next/server";
+
+export function middleware(request) {
+  const sessao = request.cookies.get("sessao")?.value;
+  const { pathname, search } = request.nextUrl;
+
+  if (!sessao) {
+    const destino = new URL("/login", request.url);
+    destino.searchParams.set("proximo", pathname + search);
+    return NextResponse.redirect(destino);
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ["/painel/:path*", "/conta/:path*"]
+};</pre>
+<p>Três detalhes fazem diferença nesse código. O primeiro é o <code>?.value</code>: sem ele, o teste
+<code>if (!sessao)</code> nunca é verdadeiro, porque o objeto cookie existe mesmo quando o valor é vazio. É um
+bug silencioso e comum. O segundo é o <code>pathname + search</code>: guardar só o caminho perde a query, e a
+pessoa volta para uma página sem o filtro que ela tinha escolhido. O terceiro é o matcher: só as áreas fechadas
+entram, então o login, a home e a loja não passam por essa checagem.</p>
+<p>O que o middleware <em>não</em> faz: dizer se aquele cookie é válido de verdade. Ele vê um texto. Se alguém
+inventar <code>sessao=ana-1</code> no console do navegador, o middleware deixa passar. Por isso a validação da
+sessão — procurar o identificador na tabela de sessões e conferir o vencimento — precisa acontecer onde há
+acesso a dado. O middleware evita trabalho; a página e a ação provam identidade.</p>
+
+<h2>5. O layout não é porteiro</h2>
+<p>Este é o erro que mais aparece em código de quem está começando, porque a intuição é boa: “o layout embrulha
+todas as páginas do painel, então ele é o lugar do guarda”. O problema é o que o layout realmente faz. Ele é
+renderizado uma vez para o segmento e reaproveitado nas navegações entre páginas irmãs. Ou seja, o
+<code>if</code> do layout não roda de novo quando a pessoa navega de <code>/painel/pedidos</code> para
+<code>/painel/produtos</code> — e é exatamente aí que a checagem precisaria acontecer.</p>
+<p>Há mais. O layout não participa de Server Actions nem de Route Handlers: uma ação de “salvar preço” chamada
+de dentro do painel vai direto para o servidor, sem passar pelo layout que você protegeu. E o layout, por ser
+reaproveitado, pode ser cacheado com mais agressividade do que a página. Some as três coisas e o resultado é o
+pior tipo de falha: a proteção parece existir, o teste com um usuário logado passa, e a falha só aparece quando
+alguém entra por um caminho que você não imaginou.</p>
+<div class="cenario">
+<p class="cen-titulo">O guarda no layout que não roda na navegação</p>
+<p>A Ana colocou no <code>app/painel/layout.jsx</code> um <code>if (!sessao) redirect("/login")</code>. Testou
+abrindo <code>/painel</code> direto e funcionou. Dias depois, um cliente abriu o painel, saiu da conta em outra
+aba e continuou navegando entre as páginas do painel sem ser barrado: o layout não renderizou de novo, e o
+código que verificava a sessão não foi executado. Conserto: a checagem também na página (ou no middleware, que
+roda em toda requisição).</p>
+</div>
+<p>A regra prática: layout serve para moldura — cabeçalho, menu, rodapé, largura. Se precisar esconder algo, é
+na página; se precisar barrar cedo, é no middleware. E se precisar das duas coisas, faça as duas.</p>
+
+<div class="trynext" data-goal="texto:beto (cliente) → acesso negado">
+  <p class="try-task">A padaria tem três papéis: <code>dona</code>, <code>balcao</code> e <code>cliente</code>.
+  A função abaixo libera qualquer pessoa que tenha sessão. Faça o painel aceitar só quem trabalha na loja e
+  mande o cliente para “acesso negado”.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const visitas = [
+  { quem: "ana", papel: "dona", caminho: "/painel" },
+  { quem: "beto", papel: "cliente", caminho: "/painel" },
+  { quem: null, papel: null, caminho: "/painel" }
+];
+
+function decide(v) {
+  if (!v.quem) return "manda para o login";
+  return "libera";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {visitas.map((v) =&gt; (
+        &lt;li key={v.quem || "visitante"}&gt;
+          {v.quem || "visitante"} ({v.papel || "sem papel"}) → {decide(v)}
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;ana (dona) → libera&lt;/li&gt;&lt;li&gt;beto (cliente) → libera&lt;/li&gt;&lt;li&gt;visitante (sem papel) → manda para o login&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const visitas = [
+  { quem: "ana", papel: "dona", caminho: "/painel" },
+  { quem: "beto", papel: "cliente", caminho: "/painel" },
+  { quem: null, papel: null, caminho: "/painel" }
+];
+
+const equipe = ["dona", "balcao"];
+
+function decide(v) {
+  if (!v.quem) return "manda para o login";
+  if (equipe.indexOf(v.papel) === -1) return "acesso negado";
+  return "libera";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {visitas.map((v) =&gt; (
+        &lt;li key={v.quem || "visitante"}&gt;
+          {v.quem || "visitante"} ({v.papel || "sem papel"}) → {decide(v)}
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. Protegendo a rota dinâmica</h2>
+<p>Rotas com parâmetro são o lugar onde a autorização falha com mais frequência, e o padrão tem nome:
+<strong>IDOR</strong>, sigla em inglês para “referência direta insegura a objeto”. O resumo é: o endereço tem um
+número, o número é adivinhável, e a página só confere se a pessoa está logada — não se o número é dela. Trocar
+<code>/pedidos/7</code> por <code>/pedidos/8</code> na barra do navegador revela o pedido de outro cliente.</p>
+<p>A checagem certa tem três passos, nesta ordem: ler o parâmetro, buscar a linha e comparar o dono com a sessão.
+Se a linha não existir, responda com “não encontrado”. Se existir mas não for da pessoa, responda com “acesso
+negado”. E aqui vem o detalhe de segurança que quase todo tutorial esquece: <em>não</em> responda “não
+encontrado” nos dois casos. A diferença entre as duas respostas revela, para quem está adivinhando números, quais
+ids existem no banco.</p>
+<pre class="term">// app/painel/pedidos/[id]/page.jsx
+import { cookies } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+
+export default async function Pedido({ params }) {
+  const { id } = await params;
+  const jarro = await cookies();
+  const sessao = jarro.get("sessao")?.value;
+
+  if (!sessao) redirect("/login");
+
+  const pedido = await buscarPedido(id);
+  if (!pedido) notFound();
+  if (pedido.donoId !== sessao) redirect("/painel?erro=acesso");
+
+  return &lt;h1&gt;Pedido {pedido.numero}&lt;/h1&gt;;
+}</pre>
+<p>Repare que a comparação é entre <code>pedido.donoId</code> e o identificador da sessão — nunca com um e-mail
+ou um nome que veio de fora. E repare também que a busca acontece depois da leitura da sessão: a ordem importa
+para que o código não faça trabalho antes de saber se pode.</p>
+
+<div class="trynext" data-goal="texto:Acesso negado;;rota:/pedidos/[id]" data-rota="/pedidos/7">
+  <p class="try-task">A caixa abre em <code>/pedidos/7</code> e o visitante é o cliente <code>beto</code>. Hoje
+  a página mostra o pedido de qualquer dono. Acrescente a comparação entre o dono do pedido e quem está
+  visitando, antes de desenhar os dados.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Painel de pedidos&lt;/h1&gt;;
+}
+
+// app/pedidos/[id]/page.jsx
+const pedidos = [
+  { id: 7, dono: "ana", total: 32 },
+  { id: 8, dono: "beto", total: 18 }
+];
+
+// na vida real: const visitante = (await cookies()).get("sessao")?.value
+const visitante = "beto";
+
+export default async function Pedido({ params }) {
+  const { id } = await params;
+  const pedido = pedidos.find((p) =&gt; String(p.id) === String(id));
+
+  if (!pedido) return &lt;p&gt;Pedido não encontrado&lt;/p&gt;;
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Pedido {pedido.id}&lt;/h1&gt;
+      &lt;p&gt;Cliente: {pedido.dono}&lt;/p&gt;
+      &lt;p&gt;Total: R$ {pedido.total},00&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /pedidos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Painel de pedidos&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Painel de pedidos&lt;/h1&gt;;
+}
+
+// app/pedidos/[id]/page.jsx
+const pedidos = [
+  { id: 7, dono: "ana", total: 32 },
+  { id: 8, dono: "beto", total: 18 }
+];
+
+// na vida real: const visitante = (await cookies()).get("sessao")?.value
+const visitante = "beto";
+
+export default async function Pedido({ params }) {
+  const { id } = await params;
+  const pedido = pedidos.find((p) =&gt; String(p.id) === String(id));
+
+  if (!pedido) return &lt;p&gt;Pedido não encontrado&lt;/p&gt;;
+  if (pedido.dono !== visitante) return &lt;p&gt;Acesso negado&lt;/p&gt;;
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Pedido {pedido.id}&lt;/h1&gt;
+      &lt;p&gt;Cliente: {pedido.dono}&lt;/p&gt;
+      &lt;p&gt;Total: R$ {pedido.total},00&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. Sessão vencida e sessão inventada</h2>
+<p>Um cookie de sessão pode estar presente e não valer nada. Três casos acontecem todo dia: a pessoa saiu e o
+cookie ficou, o prazo venceu e o navegador ainda o envia até ser limpo, e alguém digitou um valor no console
+para ver o que acontece. A checagem que só pergunta “existe cookie?” aceita os três.</p>
+<p>A validação decente tem quatro passos: o valor existe, ele corresponde a uma sessão registrada, a sessão não
+venceu e o usuário da sessão ainda está ativo. Se qualquer passo falhar, o certo é apagar o cookie e mandar para
+o login. Note que apagar o cookie é parte da resposta: sem isso, o navegador continua enviando o valor velho e
+a pessoa fica em um ciclo de “login que não pega”.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Passo</th><th>A pergunta</th><th>Se a resposta for não</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Existe valor no cookie?</td><td>manda para o login, sem drama</td></tr>
+<tr><td>2</td><td>Esse valor corresponde a uma sessão registrada?</td><td>apaga o cookie e manda para o login</td></tr>
+<tr><td>3</td><td>A sessão ainda não venceu?</td><td>apaga o cookie e manda para o login</td></tr>
+<tr><td>4</td><td>O usuário da sessão continua ativo?</td><td>encerra a sessão e nega o acesso</td></tr>
+</tbody>
+</table>
+</div>
+<p>Existe ainda a sessão assinada, usada quando você não quer uma tabela no banco. Em vez de guardar
+<code>ana-1</code>, você guarda o identificador e uma assinatura calculada com um segredo do servidor. Na
+leitura, recalcula a assinatura e compara. Se alguém trocar o identificador, a assinatura deixa de bater. É
+menos trabalho do que uma tabela e mais seguro do que um valor cru, mas continua sendo um dado visível: o
+conteúdo do cookie nunca é segredo.</p>
+
+<div class="trynext" data-goal="texto:ana-antiga → expirada">
+  <p class="try-task">O laboratório compara duas sessões com o horário atual, que aqui é 12. A função
+  <code>estado</code> só confere se existe valor — por isso a sessão vencida passa. Faça ela comparar o
+  vencimento com o horário atual.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const agora = 12;
+const sessoes = [
+  { valor: "ana-1", expiraEm: 29 },
+  { valor: "ana-antiga", expiraEm: 10 }
+];
+
+function estado(s) {
+  return s.valor ? "válida" : "expirada";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {sessoes.map((s) =&gt; (
+        &lt;li key={s.valor}&gt;sessao {s.valor} → {estado(s)}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;sessao ana-1 → válida&lt;/li&gt;&lt;li&gt;sessao ana-antiga → válida&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const agora = 12;
+const sessoes = [
+  { valor: "ana-1", expiraEm: 29 },
+  { valor: "ana-antiga", expiraEm: 10 }
+];
+
+function estado(s) {
+  if (!s.valor) return "expirada";
+  return s.expiraEm &gt; agora ? "válida" : "expirada";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {sessoes.map((s) =&gt; (
+        &lt;li key={s.valor}&gt;sessao {s.valor} → {estado(s)}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. Server Actions e Route Handlers são portas públicas</h2>
+<p>Uma página protegida dá a sensação de que o sistema está protegido. Não está. Toda Server Action compila para
+um endereço POST que qualquer pessoa pode chamar, com qualquer corpo, de qualquer lugar — sem passar pela
+página, sem passar pelo layout e sem passar pelo middleware, se você não incluir o caminho da ação no matcher.
+O nome da ação aparece no bundle do navegador. Quem quiser chamar, chama.</p>
+<p>Por isso a regra é seca: <strong>toda ação e todo route handler repetem a checagem</strong>. Não importa que
+o botão esteja escondido para quem não é da equipe; o botão é uma conveniência de interface, não um controle de
+acesso. A checagem na ação custa três linhas e é a única que realmente impede a escrita.</p>
+<pre class="term">// app/painel/produtos/actions.js
+"use server";
+
+import { cookies } from "next/headers";
+
+export async function salvarPreco(formData) {
+  const jarro = await cookies();
+  const sessao = jarro.get("sessao")?.value;
+  const pessoa = sessao ? await buscarSessao(sessao) : null;
+
+  if (!pessoa || pessoa.papel !== "dona") {
+    throw new Error("sem permissão");
+  }
+
+  await atualizarPreco(formData.get("id"), formData.get("preco"));
+  return { ok: true };
+}</pre>
+<p>O mesmo vale para o route handler que serve a API interna. Ele não herda proteção de nada: se o endereço é
+<code>/api/produtos</code> e o matcher não o cobre, qualquer requisição entra. Muitos projetos deixam a API de
+fora do matcher de propósito, porque o middleware roda no Edge e não consegue validar sessão no banco — e aí a
+checagem precisa estar dentro do handler, sem exceção.</p>
+
+<h2>9. Os erros que parecem proteção</h2>
+<p>Existe uma família de decisões que dá sensação de segurança e não protege. Vale reconhecer cada uma pelo
+sintoma, porque todas aparecem em projetos reais — e todas passam no teste de “abri logado e funcionou”.</p>
+<div class="cenario">
+<p class="cen-titulo">Esconder o link do menu</p>
+<p>O menu só mostra “Painel” para quem é da equipe, e a página continua em <code>/painel</code> para qualquer
+um que digite o endereço. Esconder o link é cortesia; a proteção é a checagem no servidor. Conserto: manter o
+menu escondido e checar na página, no middleware ou nos dois.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A checagem no cliente</p>
+<p>Um Client Component lê o cookie com <code>document.cookie</code> e decide o que desenhar. Além de o cookie
+ser <code>httpOnly</code> — e portanto invisível para o JavaScript —, o HTML e o JavaScript da página já
+chegaram ao navegador antes da decisão. Quem abrir o código-fonte vê tudo. Conserto: decidir no servidor e
+enviar só o que pode ser visto.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O papel dentro do cookie</p>
+<p>O cookie guarda <code>papel=dona</code> e a página confia nesse valor. Basta editar o cookie para virar dono
+da padaria. Conserto: guardar um identificador opaco e ler o papel no servidor; ou assinar o cookie e validar a
+assinatura antes de acreditar em qualquer campo.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A página que responde “não encontrado” para tudo</p>
+<p>O código trata “não existe” e “não é seu” com a mesma resposta. Parece seguro, mas quem está sondando o
+sistema descobre rapidamente quais ids existem. Conserto: “não existe” pode ser <code>notFound()</code>; “não é
+seu” deve ser uma negação de acesso explícita, e a página de erro não deve mostrar o conteúdo.</p>
+</div>
+
+<h2>10. O checklist e o teste com <code>curl</code></h2>
+<p>Antes de considerar uma rota protegida, passe por seis perguntas. Elas cobrem os buracos que aparecem em
+revisão de código, na ordem em que aparecem.</p>
+<p>Um: o arquivo do middleware está na raiz? Dois: o matcher cobre a área inteira, incluindo subpáginas? Três:
+a checagem de sessão valida o cookie de verdade, com vencimento? Quatro: a página dinâmica compara o dono do
+dado com a sessão? Cinco: as Server Actions e os route handlers repetem a checagem? Seis: o que o servidor envia
+para quem não pode ver é realmente só a negação?</p>
+<pre class="term">$ curl -i http://localhost:3000/painel/pedidos/7
+
+HTTP/1.1 307 Temporary Redirect
+location: /login?proximo=%2Fpainel%2Fpedidos%2F7
+
+$ curl -i -b "sessao=ana-1" http://localhost:3000/painel/pedidos/7
+
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+
+$ curl -i -b "sessao=beto-2" http://localhost:3000/painel/pedidos/7
+
+HTTP/1.1 307 Temporary Redirect
+location: /painel?erro=acesso
+
+$ curl -i -b "sessao=inventada" http://localhost:3000/painel/pedidos/7
+
+HTTP/1.1 307 Temporary Redirect
+location: /login</pre>
+<p>Os quatro comandos contam a história inteira. Sem cookie, o middleware barra. Com a sessão da dona,
+<code>200</code>. Com a sessão do cliente, a página barra o dado — e o <code>307</code> vem da página, não do
+middleware, o que aparece na diferença do destino. Com uma sessão inventada, a validação no servidor recusa e
+manda para o login. Se o terceiro comando devolvesse <code>200</code> com o pedido no corpo, você teria um
+IDOR.</p>
+<p>Faça esse teste toda vez que criar uma rota com parâmetro. Ele é chato, é rápido e é o único que prova o que
+a sua página faz quando alguém tenta o número do vizinho.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a checagem do dono</p>
+<div class="ex-code">const pedido = await buscarPedido(id);
+if (!pedido) notFound();
+if (pedido.donoId !== <input data-answer="sessao">) redirect("/painel?erro=acesso");
+return &lt;h1&gt;Pedido {pedido.<input data-answer="numero">}&lt;/h1&gt;;</div>
+<p class="ex-dica">Dica: o lado esquerdo compara com o identificador que veio do cookie validado — a mesma
+variável lida no começo da função. O segundo campo é o dado do pedido que aparece para o cliente.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o middleware consegue decidir sozinho?</p>
+<label><input type="radio" name="q1"> se o pedido 7 pertence a quem está visitando</label>
+<label><input type="radio" name="q1"> se a requisição tem um cookie de sessão</label>
+<label><input type="radio" name="q1"> se o papel da pessoa está ativo no banco</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Por que a checagem no <code>layout.jsx</code> não basta?</p>
+<label><input type="radio" name="q2"> porque o layout não pode ler cookies</label>
+<label><input type="radio" name="q2"> porque o layout roda só no build</label>
+<label><input type="radio" name="q2"> porque ele não re-renderiza entre páginas irmãs e não roda nas
+ações</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Onde deve ficar o papel da pessoa (dona, balcão, cliente),
+para que ninguém possa trocá-lo?</p>
+<label><input type="radio" name="q3"> no servidor, ligado ao identificador da sessão</label>
+<label><input type="radio" name="q3"> no cookie, junto com o identificador</label>
+<label><input type="radio" name="q3"> no <code>localStorage</code> do navegador</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Proteger rotas são duas perguntas: quem é você (autenticação) e o que pode fazer (autorização). O cookie de
+sessão responde a primeira e precisa ser <code>httpOnly</code>, <code>secure</code>, com <code>sameSite</code> e
+prazo; dentro dele vai um identificador opaco, nunca o papel da pessoa. O middleware faz a triagem grossa,
+porque vê caminho e cookie e não vê banco. O layout não é porteiro: não re-renderiza entre páginas irmãs e não
+participa de ações. A página dinâmica compara o dono do dado com a sessão validada, e distingue “não existe” de
+“não é seu”. Server Actions e Route Handlers são portas públicas e repetem a checagem sempre. Esconder menu,
+checar no cliente e confiar no cookie são ilusões de proteção. Teste com <code>curl</code> usando três sessões
+diferentes — a sua, a de outro cliente e uma inventada. Na próxima aula o assunto muda de sessão para
+renderização: quando o HTML nasce, quanto tempo ele vive e como escolher entre SSR, SSG e ISR.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitoramento | Guia Next.js</title>
+<meta name="description" content="Monitoramento da padaria: health check que não mente, log estruturado com id de requisição, latência p95, alertas que não viram barulho e orçamento de erro.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Monitoramento: saber antes do <span class="hl">cliente</span></h1>
+<p class="intro">A padaria da Ana está no ar e vende sozinha de madrugada. O problema é que a Ana só descobre
+que algo quebrou quando alguém liga reclamando — e quem liga é cliente, não amigo. Nesta aula ela monta o
+painel mínimo de quem opera de verdade: um <em>health check</em> que consulta o banco em vez de sorrir,
+linhas de log com um identificador de requisição, o percentil 95 no lugar da média, três alertas que
+importam e a rotina de olhar tudo isso antes do café.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>As três perguntas que monitoramento responde — e a quarta, que é “quem é avisado”.</li>
+  <li>Os quatro sinais que valem mais que qualquer painel bonito.</li>
+  <li>Como escrever um health check que consulta o banco e não mente.</li>
+  <li>Como ler uma linha de log estruturado e por que ela precisa de um identificador.</li>
+  <li>Por que a média engana e o p95 conta a história que o cliente vive.</li>
+  <li>Como montar alerta por sintoma, com janela e com runbook, sem acordar ninguém à toa.</li>
+</ul>
+</div>
+
+<h2>1. Monitorar é responder três perguntas</h2>
+<p>Monitoramento tem fama de coisa caríssima, com telões e nomes em inglês. Na prática, quem opera um sistema
+pequeno precisa responder três perguntas, várias vezes por dia. Primeira: <strong>está de pé?</strong> — o
+processo responde, o banco responde, o disco tem espaço. Segunda: <strong>está rápido?</strong> — a página
+abre em quanto tempo, para quem está no celular na fila do pão. Terceira: <strong>está correto?</strong> — o
+pedido entrou, o Pix confirmou, o preço mostrado é o preço cobrado.</p>
+<p>Existe uma quarta pergunta que quase ninguém escreve e que decide tudo: <strong>quem fica sabendo?</strong>
+Um painel que ninguém olha é decoração. Um alerta que ninguém recebe é silêncio. A Ana responde assim: o
+painel é dela, o alerta vai para o canal da equipe no celular, e existe um número de telefone do provedor
+para quando a máquina inteira sumir.</p>
+<p>Vale separar duas palavras que o mercado mistura. <strong>Monitoramento</strong> é o que você já decidiu
+medir: quatro números, três alertas, um painel. <strong>Observabilidade</strong> é a capacidade de responder
+pergunta nova sem ter previsto: “por que só os pedidos de Campinas falharam ontem às 19h?”. A segunda nasce
+de log bem estruturado e identificador de requisição, e não de mais um gráfico. Esta aula faz as duas com
+ferramentas que a Ana já tem: o log do próprio Next e uma tabela.</p>
+
+<h2>2. Os quatro sinais que valem mais que o painel</h2>
+<p>Existe uma quantidade enorme de coisa para medir, e é justamente por isso que a maioria dos painéis não
+serve para nada: mostra quarenta gráficos e nenhuma resposta. Quatro sinais cobrem quase todo incidente de
+uma aplicação web pequena, e cada um responde a uma das três perguntas.</p>
+
+<dl class="anatomy">
+<dt>disponibilidade</dt>
+<dd>O serviço responde? Medida de fora, por um monitor que não está na mesma máquina, batendo numa rota que
+toca o banco. É o sinal que responde “está de pé?”.</dd>
+<dt>latência</dt>
+<dd>Quanto tempo a resposta leva, em percentil. É o que o cliente sente na fila do pão com o celular na mão.
+Sozinha, a média esconde a cauda — o p95 é o número do dia a dia.</dd>
+<dt>taxa de erro</dt>
+<dd>Que fração das requisições termina em 5xx, ou em pedido que não fecha. Sem esse número, “está lento” e
+“está quebrado” viram a mesma reclamação.</dd>
+<dt>saturação</dt>
+<dd>Quanto do recurso já foi usado: conexões do banco, memória, disco, tamanho da fila. É o sinal que avisa
+<em>antes</em> do incidente, e o único que dá tempo de agir com calma.</dd>
+<dt>o que não entra na lista</dt>
+<dd>CPU da máquina sozinha, número de visitas, curtidas e qualquer coisa que não mude uma decisão. Se você
+não sabe o que fazer quando o número sobe, não monitore esse número.</dd>
+</dl>
+
+<p>Repare que três dos quatro sinais são sobre a experiência de quem compra, e não sobre a máquina. Isso é
+deliberado. CPU em 90% com a página respondendo em 120 ms é um problema de capacidade para a semana que vem;
+CPU em 30% com a página em 4 segundos é um incidente agora. O painel precisa apontar para o cliente, e não
+para o servidor.</p>
+<p>A padaria mede os quatro com o que tem: o monitor externo bate em <code>/api/health</code> a cada minuto;
+o log de cada requisição guarda o tempo; uma consulta de hora em hora conta os 5xx; e o painel mostra as
+conexões abertas do banco. Nada disso exigiu plataforma nova. O que exigiu foi decidir o que importa — e
+escrever isso em algum lugar, para não mudar de ideia a cada susto.</p>
+
+<h2>3. O health check que mente</h2>
+<p>Quase todo projeto começa com uma rota de saúde que devolve <code>{"ok":true}</code> e mais nada. Ela
+responde à pergunta errada. O que ela prova é que o processo do Next está vivo o suficiente para executar uma
+função que devolve um objeto — e isso ele prova mesmo quando o banco está fora, o disco está cheio e o
+serviço de pagamento não responde. Um health check que sempre diz “estou bem” é pior do que não ter health
+check, porque o balanceador continua mandando pedido para uma instância que não consegue atender.</p>
+<p>O health check útil tem duas camadas. A <strong>rasa</strong> responde rápido e diz só “o processo está de
+pé”; serve para o orquestrador saber se deve reiniciar o container. A <strong>profunda</strong> consulta as
+dependências — uma consulta trivial no banco, uma leitura na fila — com tempo limite curto, e devolve o
+estado de cada uma. Se o banco não responde em 500 ms, a checagem falha; esperar 30 segundos para dizer
+“ok” é o mesmo que dizer “ok”.</p>
+<p>Duas regras práticas. Primeira: a checagem profunda não pode fazer trabalho caro nem escrever nada — ela
+é chamada a cada minuto, por vários monitores, e vira carga. Uma consulta
+<code>select 1</code> basta para provar que a conexão existe. Segunda: nunca devolva 200 quando alguma
+dependência falhou. O código de status é o que o balanceador lê; o corpo é para o humano. Um
+<code>503</code> com o detalhe por dependência é o formato que serve aos dois.</p>
+
+<div class="trynext" data-goal="texto:banco: falhou" data-rota="/status">
+  <p class="try-task">O painel de status tem “banco: ok” escrito à mão e mostra tudo bem mesmo com a checagem
+  do banco falhando há dois segundos e meio. Ele precisa contar o estado real de cada checagem.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/status/page.jsx
+const checagens = [
+  { nome: "banco", ok: false, ms: 2500 },
+  { nome: "fila", ok: true, ms: 12 },
+  { nome: "cdn", ok: true, ms: 40 }
+];
+
+export default function Status() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status geral: ok&lt;/p&gt;
+      &lt;p&gt;banco: ok&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /status
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /status ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;status geral: ok&lt;/p&gt;&lt;p&gt;banco: ok&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/status/page.jsx
+const checagens = [
+  { nome: "banco", ok: false, ms: 2500 },
+  { nome: "fila", ok: true, ms: 12 },
+  { nome: "cdn", ok: true, ms: 40 }
+];
+
+export default function Status() {
+  const falhas = checagens.filter((c) =&gt; !c.ok);
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status geral: {falhas.length === 0 ? "ok" : "degradado"}&lt;/p&gt;
+      {checagens.map((c) =&gt; (
+        &lt;p key={c.nome}&gt;{c.nome}: {c.ok ? "ok" : "falhou"} ({c.ms} ms)&lt;/p&gt;
+      ))}
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O monitor dizia “no ar” e o cliente via erro</p>
+<p>A rota usada pelo monitor era <code>/api/health</code> escrita à mão, que devolvia 200 sem consultar nada.
+O banco ficou fora por quarenta minutos e o monitor marcou 100% de disponibilidade, porque o processo do Next
+estava perfeitamente vivo — só não conseguia ler nada. A correção é a checagem profunda com consulta e tempo
+limite, e o monitor externo apontando para ela.</p>
+</div>
+
+<h2>4. O log como linha do tempo</h2>
+<p>Log não é <code>console.log("passou aqui")</code>. Log útil é uma linha por evento, com campos fixos, em
+formato que a máquina consegue ler e o humano consegue escanear. O formato mais prático é uma linha JSON por
+requisição: data, identificador, rota, método, status e tempo. A Ana começou assim, e é o suficiente para
+responder a maior parte das perguntas do dia a dia.</p>
+
+<pre class="term">ana@notebook:~/padaria$ tail -n 3 logs/app.log
+{"ts":"2026-11-28T10:02:11-03:00","id":"pedido-4821","rota":"/pedidos/7","status":200,"ms":88}
+{"ts":"2026-11-28T10:02:12-03:00","id":"pedido-4821","rota":"/api/pix","status":502,"ms":2400}
+{"ts":"2026-11-28T10:02:13-03:00","id":"pedido-4821","rota":"/erro","status":500,"ms":2412}</pre>
+
+<p>Leia a segunda linha: a mesma requisição do pedido 4821 chamou <code>/api/pix</code> e recebeu
+<code>502</code>, que é “o serviço da frente não conseguiu falar com o de trás”. O tempo, 2400 ms, é o dobro
+do limite que a padaria combinou com o provedor de pagamento. O <code>id</code> repetido nas três linhas é o
+que transforma três registros soltos numa história: chegou pedido, tentou pagar, deu erro.</p>
+<p>O que nunca entra no log: senha, token, número completo de cartão, chave Pix e dado pessoal que não é
+necessário. Log é lido por muita gente e vive em disco por semanas. Se você precisa depurar um payload,
+logue o identificador e o formato, não o conteúdo. E use níveis com critério: <code>info</code> para o
+caminho normal, <code>warn</code> para o que se resolve sozinho, <code>error</code> para o que precisa de
+gente. Tudo em <code>error</code> é o mesmo que nada em <code>error</code>.</p>
+
+<h2>5. Métricas: a média mente, o p95 conta</h2>
+<p>Se você medir o tempo de cem requisições e tirar a média, vai obter um número que não descreve nenhuma
+delas. Noventa e nove pessoas podem ter esperado 200 ms e uma pode ter esperado 12 segundos; a média dirá
+318 ms e ninguém vai entender o cliente que reclamou. Média esconde cauda, e cauda é onde mora a reclamação
+— porque a requisição lenta costuma ser a que tem dinheiro dentro.</p>
+<p>Percentil resolve isso. O <strong>p95</strong> é o valor abaixo do qual estão 95% das requisições: se o
+p95 é 800 ms, uma em cada vinte esperou mais que isso. O <strong>p99</strong> mostra o pior 1% e serve para
+caçar o problema que atinge pouca gente e dói muito. O <strong>p50</strong>, chamado de mediana, é a
+experiência típica. Com esses três números, você sabe o que o cliente comum vive e o que o azarado vive.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sinal</th><th>Como medir</th><th>Quando alertar</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>Disponibilidade</td><td>monitor externo em <code>/api/health</code></td><td>2 falhas seguidas</td><td>é o que tira o cliente da loja</td></tr>
+<tr><td>Latência p95</td><td>tempo da requisição no log</td><td>acima de 800 ms por 5 min</td><td>fila de espera é venda perdida</td></tr>
+<tr><td>Taxa de erro</td><td>5xx por minuto sobre o total</td><td>acima de 1% por 5 min</td><td>separa “lento” de “quebrado”</td></tr>
+<tr><td>Conexões do banco</td><td>painel do PostgreSQL</td><td>acima de 80% do limite</td><td>avisa antes de travar</td></tr>
+<tr><td>Atraso da fila</td><td>tempo do trabalho mais antigo</td><td>acima de 2 min</td><td>pedido para de andar sem erro</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Na caixa abaixo está o cálculo que a Ana faz no próprio painel, e ele mostra a diferença em números
+redondos: dezesseis requisições, média de 367 ms e p95 de 840 ms. Quem olha só a média acha que está tudo
+bem; quem olha o p95 sabe que uma em cada vinte esperas passa de oito décimos de segundo — e, no celular da
+fila, isso é a diferença entre comprar e desistir.</p>
+
+<div class="trynext" data-goal="texto:p95: 840 ms" data-rota="/metricas">
+  <p class="try-task">O painel mostra só a média. Acrescente o p95: ordene os tempos, pegue a posição
+  <code>Math.ceil(n * 0.95) - 1</code> e mostre a linha <code>p95: … ms</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/metricas/page.jsx
+const tempos = [120, 130, 145, 160, 210, 240, 260, 300, 340, 380, 420, 460, 520, 640, 700, 840];
+
+export default function Metricas() {
+  const media = tempos.reduce((soma, t) =&gt; soma + t, 0) / tempos.length;
+  return (
+    &lt;div&gt;
+      &lt;p&gt;requisições: {tempos.length}&lt;/p&gt;
+      &lt;p&gt;média: {Math.round(media)} ms&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /metricas
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /metricas ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;requisições: 16&lt;/p&gt;&lt;p&gt;média: 367 ms&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/metricas/page.jsx
+const tempos = [120, 130, 145, 160, 210, 240, 260, 300, 340, 380, 420, 460, 520, 640, 700, 840];
+
+export default function Metricas() {
+  const media = tempos.reduce((soma, t) =&gt; soma + t, 0) / tempos.length;
+  const ordenados = tempos.slice().sort((a, b) =&gt; a - b);
+  const p95 = ordenados[Math.ceil(ordenados.length * 0.95) - 1];
+  return (
+    &lt;div&gt;
+      &lt;p&gt;requisições: {tempos.length}&lt;/p&gt;
+      &lt;p&gt;média: {Math.round(media)} ms&lt;/p&gt;
+      &lt;p&gt;p95: {p95} ms&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. Alertas que não viram barulho</h2>
+<p>Alerta bom tem quatro partes: uma condição que descreve um sintoma, uma janela de tempo, uma pessoa que é
+avisada e um runbook — três passos do que fazer quando ele toca. Alerta ruim tem só a condição. “CPU acima
+de 80%” é exemplo de alerta ruim: não diz se o cliente está sendo afetado, dispara em toda madrugada por
+causa do backup e ensina a equipe a ignorar. “p95 acima de 800 ms por cinco minutos nas últimas 24
+requisições” é alerta bom: descreve o que o cliente sente e já vem com janela.</p>
+<p>A regra mental é <strong>alerte no sintoma, investigue na causa</strong>. O cliente sente lentidão, erro e
+indisponibilidade; ele não sente CPU. Então o alerta nasce do sinal que o cliente sente, e o painel guarda as
+causas para a hora da investigação. Se o alerta de latência toca, você abre o log, vê quais rotas estão
+lentas, e aí sim olha CPU, conexões e consultas.</p>
+<p>Duas manias que estragam qualquer sistema de alerta. A primeira é avisar de tudo: em duas semanas, ninguém
+lê. A segunda é não ter onde colocar o silêncio: quando o alerta toca, alguém precisa saber que ele já foi
+visto e que a investigação está em curso, senão duas pessoas mexem no mesmo lugar. Um canal simples, com
+“assumido por” escrito à mão, resolve o suficiente.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O alerta das três da manhã</p>
+<p>O backup do banco roda às 3h e usa CPU à vontade. O alerta de CPU acima de 80% tocava toda madrugada e a
+equipe aprendeu a ignorar. Num sábado, um vazamento de memória subiu pela mesma CPU e ninguém olhou. O
+conserto não é silenciar o alerta: é trocar a condição por um sintoma — latência ou erro — e mover a
+evidência de CPU para o painel.</p>
+</div>
+
+<h2>7. O rastro de uma requisição</h2>
+<p>Quando um cliente reclama de um pedido específico, você precisa da história daquele pedido, e não de
+estatística. O fio que costura a história é o identificador: uma string curta criada no começo da requisição
+e repetida em todas as linhas que ela gera — no Next, na consulta ao banco, na chamada ao provedor de
+pagamento. Com ele, três linhas soltas viram uma narrativa; sem ele, você tem um arquivo de dez mil linhas e
+um horário aproximado.</p>
+
+<pre class="term">ana@notebook:~/padaria$ grep pedido-4821 logs/app.log | wc -l
+3
+ana@notebook:~/padaria$ grep pedido-4821 logs/app.log | grep 502
+{"ts":"2026-11-28T10:02:12-03:00","id":"pedido-4821","rota":"/api/pix","status":502,"ms":2400}</pre>
+
+<p>É esse tipo de comando que resolve uma reclamação em dois minutos em vez de duas horas. Repare que o
+identificador não é o número do pedido: ele nasce por requisição, então duas tentativas de pagamento do mesmo
+pedido têm identificadores diferentes — e é exatamente isso que permite ver a segunda tentativa. O número do
+pedido entra como campo, ao lado.</p>
+<p>Para o rastro atravessar o banco, use o comentário de aplicação: no PostgreSQL, um comentário na conexão
+aparece em <code>pg_stat_activity</code> e nos logs lentos, o que permite ligar a consulta travada ao
+identificador que a pediu. Sem isso, você sabe que uma consulta está lenta, mas não de quem ela é.</p>
+
+<div class="trynext" data-goal="texto:id=pedido-4821" data-rota="/logs">
+  <p class="try-task">As linhas do painel não têm o identificador da requisição, então não dá para juntar o
+  pedido, o Pix e o erro. Escreva <code>id=…</code> no começo de cada linha, com o campo
+  <code>id</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/logs/page.jsx
+const eventos = [
+  { id: "pedido-4821", rota: "/pedidos/7", status: 200, ms: 88 },
+  { id: "pedido-4821", rota: "/api/pix", status: 502, ms: 2400 },
+  { id: "pedido-4821", rota: "/erro", status: 500, ms: 2412 }
+];
+
+export default function Logs() {
+  return (
+    &lt;ul&gt;
+      {eventos.map((e, i) =&gt; (
+        &lt;li key={i}&gt;{e.rota} {e.status} {e.ms} ms&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /logs
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /logs ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;/pedidos/7 200 88 ms&lt;/li&gt;&lt;li&gt;/api/pix 502 2400 ms&lt;/li&gt;&lt;li&gt;/erro 500 2412 ms&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/logs/page.jsx
+const eventos = [
+  { id: "pedido-4821", rota: "/pedidos/7", status: 200, ms: 88 },
+  { id: "pedido-4821", rota: "/api/pix", status: 502, ms: 2400 },
+  { id: "pedido-4821", rota: "/erro", status: 500, ms: 2412 }
+];
+
+export default function Logs() {
+  return (
+    &lt;ul&gt;
+      {eventos.map((e, i) =&gt; (
+        &lt;li key={i}&gt;id={e.id} {e.rota} {e.status} {e.ms} ms&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. Disponibilidade e o que o ping não vê</h2>
+<p>Disponibilidade se mede de fora para dentro. Um monitor rodando na mesma máquina que a aplicação não
+consegue contar a verdade: se a máquina cair, o monitor cai junto e o painel mostra “sem dados”, que é
+diferente de “fora do ar”. O monitor tem de ser outro processo, em outro lugar, batendo na URL pública e
+medindo o que qualquer cliente mede.</p>
+<p>E ele tem de bater no lugar certo. Medir <code>/</code> numa página estática é medir a CDN: responde 200
+mesmo com o banco no chão. A rota do monitor precisa atravessar as dependências de verdade — daí a checagem
+profunda da seção 3. Se você quiser dois níveis, use dois monitores: um raso em <code>/</code> para a
+vitrine e um profundo em <code>/api/health</code> para o sistema.</p>
+
+<pre class="term">ana@notebook:~/padaria$ curl -s http://192.0.2.10:3000/api/health
+{"ok":true,"banco":"ok","fila":"ok","versao":"1.4.2"}
+ana@notebook:~/padaria$ curl -s -o /dev/null -w "%{http_code}\n" http://192.0.2.10:3000/api/health
+200</pre>
+
+<p>Duas leituras nessa saída. O corpo diz qual dependência está ruim, quando houver; o código diz ao
+balanceador se a instância deve receber tráfego. Quando o banco falha, o corpo mostra
+<code>"banco":"falhou"</code> e o código vira 503 — e é o 503 que faz a instância sair da rotação, antes que
+o cliente veja erro. Esse é o uso mais valioso do health check: não é para você olhar, é para o sistema
+decidir sozinho.</p>
+
+<div class="cenario">
+<p class="cen-titulo">Uptime de 100% e o cliente reclamando no telefone</p>
+<p>O monitor externo checava a home, que é estática e continuava servida do cache da CDN. O banco estava fora
+havia vinte minutos e o painel mostrava um mês inteiro verde. Quando o número é bonito demais, desconfie do
+que ele está medindo: verde de CDN não é verde de sistema.</p>
+</div>
+
+<h2>9. Orçamento de erro: o quanto pode falhar</h2>
+<p>Sem um número combinado, toda falha vira discussão: para o dono, um minuto fora já é prejuízo; para quem
+opera, uma noite de manutenção é normal. O <strong>SLO</strong> resolve a discussão antes dela acontecer:
+“a padaria fica disponível 99,5% do mês” é uma frase que cabe no contrato e no painel. O que sobra — os 0,5%
+— é o <strong>orçamento de erro</strong>, e ele existe para ser gasto em deploy, em migração e em
+experimento, sem culpa.</p>
+<p>Com o orçamento escrito, a decisão fica fácil. Se o mês está com folga, publique tranquilo e faça o
+experimento. Se o orçamento já queimou, o próximo passo é consertar e não lançar recurso novo. É uma regra
+chata e é a que segura a mão de quem quer tudo para ontem.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>SLO</th><th>O que mede</th><th>Janela</th><th>Orçamento</th></tr></thead>
+<tbody>
+<tr><td>Disponibilidade 99,5%</td><td>requisições que respondem 2xx ou 3xx</td><td>30 dias</td><td>3 h 36 no mês</td></tr>
+<tr><td>Latência p95 até 800 ms</td><td>tempo até o primeiro byte</td><td>7 dias</td><td>5% das requisições</td></tr>
+<tr><td>Pedido sem erro 99,9%</td><td>pedidos que fecham sem 5xx</td><td>30 dias</td><td>4 pedidos em 4.000</td></tr>
+<tr><td>Cardápio fresco em 5 min</td><td>atraso entre o banco e a página</td><td>24 h</td><td>72 min</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>O número escolhido não precisa ser ambicioso: 99,5% é mais honesto do que 99,99% para uma padaria com uma
+máquina e um padeiro. O que não pode é o número existir só no slide. Ele tem de sair de uma consulta
+automática, aparecer no painel e ser revisado a cada mês. Orçamento que ninguém calcula não segura decisão
+nenhuma.</p>
+
+<h2>10. A rotina de quem opera</h2>
+<p>Monitoramento sem rotina vira painel esquecido. A rotina da Ana é curta e cabe em cinco minutos de manhã e
+quinze de sexta-feira, e é o que transforma os números em decisão.</p>
+<ul>
+  <li>De manhã, olhe três coisas: disponibilidade da última noite, p95 das últimas 24 h e os 5xx do dia
+  anterior.</li>
+  <li>Leia o log de erro do dia anterior por cima, mesmo sem alerta. Padrão que ninguém viu vira incidente
+  depois.</li>
+  <li>Confira o espaço em disco e o número de conexões do banco; são os dois que enchem devagar.</li>
+  <li>Na sexta, revise os alertas que tocaram na semana: algum pode ser removido? Algum precisa de janela
+  maior?</li>
+  <li>Mantenha o runbook de cada alerta com três passos e o nome de quem é avisado, atualizado.</li>
+  <li>Anote todo incidente numa linha: data, sintoma, causa, conserto. Cinco incidentes depois, você tem um
+  padrão.</li>
+  <li>Feche o mês conferindo o SLO e o orçamento gasto, e decida com esse número, não com a memória.</li>
+</ul>
+<p>Nada aqui pede ferramenta nova. Pede constância — a mesma que faz o pão sair igual todas as manhãs. E
+pede uma coisa que quase ninguém faz: escrever o que doeu. O caderno de incidentes da Ana hoje tem nove
+linhas, e três delas apontam para o mesmo lugar: a consulta do cardápio sem índice. Foi o caderno que
+mostrou, não o gráfico.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a linha de log e a consulta de percentil</p>
+<div class="ex-code">// a linha de log precisa do tempo em milissegundos
+log.info({ id, rota, status, <input data-answer="ms"> });
+
+// a mediana é o percentil <input data-answer="50">, e a cauda que dói é o 95</div>
+<p class="ex-dica">Dica: o campo do tempo é o mesmo nome que o painel lê — e 50 é o percentil que divide a
+amostra ao meio, chamado de mediana.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. A média de latência está em 300 ms e o p95 em 2.400 ms. O
+que isso quer dizer?</p>
+<label><input type="radio" name="o1"> que o painel está errado: os dois números deviam ser iguais</label>
+<label><input type="radio" name="o1"> que 95% das requisições são rápidas e 5% esperam muito</label>
+<label><input type="radio" name="o1"> que a média é o número que o cliente sente</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual destes é um alerta bom?</p>
+<label><input type="radio" name="o2"> CPU acima de 80%</label>
+<label><input type="radio" name="o2"> disco com mais de 50% de uso</label>
+<label><input type="radio" name="o2"> p95 acima de 800 ms por 5 minutos</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que um health check raso prova?</p>
+<label><input type="radio" name="o3"> que o processo está de pé, e só</label>
+<label><input type="radio" name="o3"> que o banco responde e os pedidos entram</label>
+<label><input type="radio" name="o3"> que a CDN está com o HTML em cache</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Monitorar é responder, com número, se o sistema está de pé, rápido e correto — e saber quem é avisado
+quando não está. Quatro sinais bastam: disponibilidade medida de fora, latência em percentil, taxa de erro e
+saturação dos recursos. O health check só vale se consultar as dependências com tempo limite curto e devolver
+503 quando alguma falhar; a checagem rasa serve ao orquestrador, a profunda serve ao cliente. O log precisa
+ser uma linha por evento, em JSON, com identificador de requisição repetido em todas as linhas da mesma
+história — e sem segredo nenhum dentro. A média engana: o p95 é o número que descreve a espera de quem
+compra. Alerta nasce do sintoma, com janela, responsável e runbook; a causa fica no painel para a hora da
+investigação. E o SLO, com orçamento de erro, é o que transforma discussão em decisão. Na próxima aula, a Ana
+aprende a colocar cache na frente de tudo isso sem servir preço velho.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ícones e SVG | Guia Next.js</title>
+<meta name="description" content="Ícones e SVG no Next.js: por que o vetor vence o PNG, o SVG inline no JSX, viewBox, currentColor, atributos em camelCase, componente de ícone e acessibilidade.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Ícones e <span class="hl">SVG</span></h1>
+<p class="intro">A Ana baixou doze ícones em PNG para a página de produtos: pão, café, carrinho, telefone. Ficou
+bonito no monitor dela e borrado no celular da filha — além de quase meio megabyte só de enfeite. Nesta aula
+ela troca os PNG por SVG escrito dentro do JSX, entende o <code>viewBox</code>, aprende a colorir com
+<code>currentColor</code> e monta um componente de ícone reaproveitável. O cenário é a padaria; o ponto de
+partida, nenhum conhecimento de programação.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que SVG não fica borrado e ainda pesa menos que PNG.</li>
+  <li>Como ler um SVG: <code>svg</code>, <code>viewBox</code>, <code>path</code>, <code>fill</code> e
+  <code>stroke</code>.</li>
+  <li>Por que os atributos mudam de nome no JSX (<code>stroke-width</code> vira <code>strokeWidth</code>).</li>
+  <li>Como fazer o ícone herdar a cor do texto com <code>currentColor</code>.</li>
+  <li>Como transformar um ícone em componente com <code>tamanho</code> e <code>cor</code>.</li>
+  <li>O que um ícone precisa ter para não atrapalhar quem usa leitor de tela.</li>
+</ul>
+</div>
+
+<h2>1. O ícone de 40 KB que ficou borrado</h2>
+<p>Cada ícone PNG que a Ana baixou tinha 512 pixels de lado e uns 40 KB. Doze ícones, quase meio megabyte — só
+de enfeite, antes de qualquer foto de produto. Na tela do computador, que mostra 24 pixels, tudo certo. No
+celular com tela de alta densidade, o navegador precisa de 48 ou 72 pixels para desenhar o mesmo espaço: o PNG
+de 40 KB foi ampliado, e o desenho perdeu a nitidez. O ícone de telefone ficou com a borda “serrilhada” e o do
+carrinho parecia ter duas rodas tortas.</p>
+<p>O problema não é o tamanho do arquivo, é a natureza dele. PNG é <strong>bitmap</strong>: uma grade de pontos
+coloridos. Ampliar um bitmap é inventar pontos que não existiam. SVG é <strong>vetor</strong>: uma descrição
+matemática de formas. “Desenhe uma linha de tal ponto a tal ponto, com dois pixels de espessura e ponta
+arredondada.” O navegador recalcula o desenho no tamanho que precisar, e o resultado é nítido em qualquer tela,
+de 16 pixels a um outdoor.</p>
+<p>Há ainda dois ganhos que a Ana nem esperava. O primeiro é o peso: o mesmo ícone em SVG costuma ter menos de
+1 KB, porque é texto — uma linha de números e letras, que o servidor comprime muito bem. Doze ícones viram uns
+10 KB. O segundo é o controle: como é texto, dá para mudar a cor, a espessura e o tamanho sem abrir editor de
+imagem. É por isso que praticamente todo ícone de interface na web hoje é SVG.</p>
+
+<h2>2. SVG é texto — e por isso cabe no JSX</h2>
+<p>Um arquivo <code>.svg</code> é um arquivo de texto, parecido com HTML. Ele tem uma tag <code>&lt;svg&gt;</code>
+que embrulha tudo, e dentro dela formas: <code>&lt;path&gt;</code> para desenhos livres, <code>&lt;circle&gt;</code>,
+<code>&lt;rect&gt;</code>, <code>&lt;line&gt;</code>, <code>&lt;polygon&gt;</code>. Como o navegador entende
+essas tags, você pode escrevê-las direto no JSX — e aí o ícone passa a ser parte do componente, sem requisição
+extra, sem arquivo separado, sem o navegador pedir nada.</p>
+<p>Essa é a diferença entre três jeitos de usar o mesmo desenho. Você pode guardar o SVG como arquivo e
+apontar uma <code>&lt;img src="/icones/pao.svg"&gt;</code>: funciona, mas a imagem fica isolada e não herda cor
+do texto. Pode importar como componente, com a configuração certa do Next. Ou pode colar a marcação dentro do
+JSX — o caminho que esta aula ensina, porque é o que dá mais controle e o que menos depende de configuração.</p>
+<p>“Colar dentro do JSX” assusta na primeira vez porque o SVG tem muito número. A boa notícia: você quase nunca
+desenha um SVG à mão. Copia de uma biblioteca ou do Figma e ajusta três ou quatro atributos. O que precisa
+entender é o que cada pedaço faz, para não colar um bloco que estica a página inteira.</p>
+
+<h2>3. A anatomia de um ícone</h2>
+<p>Este é o ícone de “pão pronto” da padaria, escrito à mão em uma linha só. Ele desenha um “visto” dentro de um
+quadrado de 24 por 24:</p>
+<pre class="term">&lt;svg width="24" height="24" viewBox="0 0 24 24" fill="none"
+     stroke="currentColor" strokeWidth="2" strokeLinecap="round"&gt;
+  &lt;path d="M4 12l4 4L20 6" /&gt;
+&lt;/svg&gt;
+</pre>
+<p>São cinco atributos na tag <code>svg</code> e um na <code>path</code>. Cada um resolve um problema
+diferente:</p>
+
+<dl class="anatomy">
+<dt>svg</dt>
+<dd>O embrulho do desenho. Tudo que é forma fica dentro dele. No JSX, não precisa de
+<code>xmlns</code>.</dd>
+<dt>width e height</dt>
+<dd>O tamanho na tela, em pixels. Sem eles, o SVG assume 300 por 150 e vira um bloco gigante no meio da
+página.</dd>
+<dt>viewBox</dt>
+<dd>O mapa de coordenadas interno: <code>"0 0 24 24"</code> quer dizer “a área útil vai de 0 a 24 na horizontal
+e de 0 a 24 na vertical”. É o que permite o desenho crescer sem distorcer.</dd>
+<dt>fill="none"</dt>
+<dd>Sem preenchimento. Ícones de linha são feitos só de traço; sem isso, o miolo do desenho fica preto.</dd>
+<dt>stroke</dt>
+<dd>A cor do traço. <code>currentColor</code> significa “a cor do texto deste elemento”, e é o valor que você
+vai usar em 90% dos casos.</dd>
+<dt>strokeWidth</dt>
+<dd>A espessura do traço, no sistema de coordenadas do <code>viewBox</code>. No HTML se escreve
+<code>stroke-width</code>, com hífen.</dd>
+<dt>path e d</dt>
+<dd><code>path</code> é a forma livre; <code>d</code> é a receita do caminho. <code>M</code> move para um ponto,
+<code>l</code> traça linha relativa, <code>Z</code> fecha o desenho.</dd>
+</dl>
+
+<p>O <code>d="M4 12l4 4L20 6"</code> lê-se assim: “mova para o ponto (4, 12); trace uma linha até (8, 16);
+trace uma linha até (20, 6)”. É o visto. Números maiores significam formas maiores dentro do mesmo mapa — e é
+por isso que o <code>viewBox</code> e o <code>path</code> precisam combinar: um desenho feito em 100 por 100
+dentro de um <code>viewBox</code> de 24 por 24 sai cortado.</p>
+
+<h2>4. <code>viewBox</code>: o mapa que faz o ícone caber</h2>
+<p>Quatro números separados por espaço, na ordem mínima X, mínima Y, largura e altura. O caso mais comum é
+<code>"0 0 24 24"</code>, porque quase toda biblioteca de ícones desenha nessa grade. O
+<code>width</code> e o <code>height</code> dizem o tamanho final na tela; o <code>viewBox</code> diz como o
+desenho está distribuído por dentro. Se os dois não conversam, o desenho estica ou é recortado.</p>
+<p>Um exemplo concreto da padaria: o ícone de sacola veio de um arquivo com <code>viewBox="0 0 100 100"</code>
+e a página aplicou <code>width="24"</code>. O resultado é um desenho de 100 por 100 comprimido em 24 pixels —
+tecnicamente correto, visualmente borrado, porque a espessura do traço também foi comprimida. O conserto é
+manter o <code>viewBox</code> original e aumentar o tamanho na tela, ou usar um ícone desenhado na grade 24.
+Nunca “conserte” mudando só um dos dois.</p>
+<div class="cenario">
+<p class="cen-titulo">O ícone virou um borrão preto</p>
+<p>A Ana colou um SVG de linha, sem <code>fill="none"</code>. O <code>path</code> era fechado e o navegador
+preencheu o miolo com preto, transformando o contorno da sacola em uma mancha. Em ícones de traço, o
+<code>fill="none"</code> no <code>&lt;svg&gt;</code> é obrigatório. Ícones de preenchimento (<em>solid</em>)
+fazem o contrário: usam <code>fill</code> e dispensam <code>stroke</code>.</p>
+</div>
+<p>Vale um aviso sobre o papel do CSS. O <code>width</code> e o <code>height</code> do atributo são só o
+padrão: uma classe pode sobrescrever. O par mais flexível é <code>width="24" height="24"</code> com
+<code>className="h-6 w-6"</code> (ou <code>style</code> equivalente) — o atributo garante o tamanho se o CSS
+não carregar, e a classe permite mudar em um lugar só.</p>
+
+<h2>5. Os atributos mudam de nome no JSX</h2>
+<p>Aqui está o primeiro tropeço de quem cola SVG no React. O JSX não aceita hífen em nome de atributo, porque
+hífen é sinal de subtração em JavaScript. Por isso os atributos do SVG escritos com hífen viram camelCase: a
+segunda palavra começa com maiúscula. O navegador recebe de volta o nome com hífen, e o desenho sai certo — mas
+o seu código precisa usar a forma do JSX.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>No arquivo <code>.svg</code></th><th>No JSX</th><th>Para que serve</th></tr></thead>
+<tbody>
+<tr><td><code>stroke-width</code></td><td><code>strokeWidth</code></td><td>espessura do traço</td></tr>
+<tr><td><code>stroke-linecap</code></td><td><code>strokeLinecap</code></td><td>ponta do traço: <code>round</code>, <code>butt</code>, <code>square</code></td></tr>
+<tr><td><code>stroke-linejoin</code></td><td><code>strokeLinejoin</code></td><td>encontro entre segmentos</td></tr>
+<tr><td><code>fill-rule</code></td><td><code>fillRule</code></td><td>como preencher formas com buracos</td></tr>
+<tr><td><code>clip-rule</code></td><td><code>clipRule</code></td><td>recorte de partes do desenho</td></tr>
+<tr><td><code>class</code></td><td><code>className</code></td><td>a classe, igual a qualquer elemento</td></tr>
+</tbody>
+</table>
+</div>
+<p>Se você esquecer, o React avisa no console com a mensagem <em>Invalid DOM property</em> e mostra o nome
+certo. Não é erro fatal: o ícone pode até aparecer, mas o atributo é ignorado — e o traço fica com a espessura
+padrão. Em código colado do Figma, é comum vir também <code>xlink:href</code>; no JSX moderno, use
+<code>href</code>.</p>
+
+<h2>6. <code>currentColor</code>: a cor vem do texto</h2>
+<p>Um ícone precisa combinar com o texto ao lado. Se você fixar <code>stroke="#000"</code>, ele fica preto
+mesmo dentro de um botão branco com letra branca — e no modo escuro do site, então, desaparece. A solução é
+usar <code>currentColor</code>, uma palavra que o SVG entende como “a cor atual do texto”. Aí o ícone herda a
+cor do botão, do link, do título, e muda sozinho quando o tema muda.</p>
+<p>O mesmo vale para <code>fill</code> em ícones sólidos: <code>fill="currentColor"</code>. E existe um
+detalhe que muita gente não percebe: <code>currentColor</code> também funciona para a cor de borda aplicada
+por classe, desde que ela venha por herança de <code>color</code>. Ou seja, o caminho é sempre o CSS do pai
+mandando na cor, e o ícone obedecendo.</p>
+
+<div class="trynext" data-goal="texto:viewBox=&quot;0 0 24 24&quot;;;texto:stroke=&quot;currentColor&quot;">
+  <p class="try-task">O visto está sem <code>viewBox</code>, sem tamanho na tela e com traço preto fixo: ele
+  sai gigante e não acompanha a cor do texto. Acrescente <code>width="24" height="24"</code>,
+  <code>viewBox="0 0 24 24"</code> e troque a cor do traço por <code>currentColor</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;p className="text-amber-800"&gt;
+      &lt;svg fill="none" stroke="#000000" strokeWidth="2" strokeLinecap="round"&gt;
+        &lt;path d="M4 12l4 4L20 6" /&gt;
+      &lt;/svg&gt;
+      Pão pronto
+    &lt;/p&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p class="text-amber-800"&gt;&lt;svg fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round"&gt;&lt;path d="M4 12l4 4L20 6"&gt;&lt;/path&gt;&lt;/svg&gt;Pão pronto&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;p className="text-amber-800"&gt;
+      &lt;svg
+        width="24"
+        height="24"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      &gt;
+        &lt;path d="M4 12l4 4L20 6" /&gt;
+      &lt;/svg&gt;
+      Pão pronto
+    &lt;/p&gt;
+  );
+}</pre>
+</div>
+
+<p>O HTML gerado devolve os nomes com hífen — <code>stroke-width</code>, <code>stroke-linecap</code> — e é isso
+que o navegador entende. Compare os dois: no primeiro, o <code>svg</code> não tem <code>viewBox</code> nem
+tamanho, então o desenho ocupa 300 por 150; no segundo, 24 por 24 e a cor herdada do parágrafo. A diferença
+visual é enorme para uma mudança de três atributos.</p>
+
+<h2>7. Um componente de ícone, com props</h2>
+<p>Quando o mesmo ícone aparece em cinco lugares, copiar o bloco cinco vezes é pedir para uma cópia ficar
+diferente. O caminho é o mesmo de qualquer componente React: uma função que recebe props e devolve o SVG. As
+duas props que importam são <code>tamanho</code> e <code>cor</code>, com valores padrão para você poder usar o
+componente sem passar nada.</p>
+<p><code>function Icone({ tamanho = 24, cor = "currentColor" }) { … }</code> — e dentro do
+<code>return</code>, <code>width={tamanho}</code>, <code>height={tamanho}</code> e
+<code>stroke={cor}</code>. As chaves significam “valor de JavaScript”, e o <code>= 24</code> na
+desestruturação significa “se não vier, use 24”. Essa é a única sintaxe nova aqui; o resto é o SVG da seção 3
+com variáveis no lugar dos números.</p>
+
+<div class="trynext" data-goal="texto:width=&quot;32&quot;;;texto:stroke=&quot;#b45309&quot;">
+  <p class="try-task">O componente <code>Icone</code> já recebe <code>tamanho</code> e <code>cor</code>, mas
+  ignora as duas: todo ícone sai com 24 e preto. Ligue as props aos atributos do <code>svg</code> e use
+  <code>&lt;Icone tamanho={32} cor="#b45309" /&gt;</code> na página.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function Icone({ tamanho = 24, cor = "currentColor" }) {
+  return (
+    &lt;svg width="24" height="24" viewBox="0 0 24 24" fill="none"
+      stroke="#000000" strokeWidth="2" strokeLinecap="round"&gt;
+      &lt;path d="M4 12l4 4L20 6" /&gt;
+    &lt;/svg&gt;
+  );
+}
+
+export default function Home() {
+  return (
+    &lt;p&gt;
+      &lt;Icone tamanho={32} cor="#b45309" /&gt;
+      Pão pronto
+    &lt;/p&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;&lt;svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round"&gt;&lt;path d="M4 12l4 4L20 6"&gt;&lt;/path&gt;&lt;/svg&gt;Pão pronto&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function Icone({ tamanho = 24, cor = "currentColor" }) {
+  return (
+    &lt;svg width={tamanho} height={tamanho} viewBox="0 0 24 24" fill="none"
+      stroke={cor} strokeWidth="2" strokeLinecap="round"&gt;
+      &lt;path d="M4 12l4 4L20 6" /&gt;
+    &lt;/svg&gt;
+  );
+}
+
+export default function Home() {
+  return (
+    &lt;p&gt;
+      &lt;Icone tamanho={32} cor="#b45309" /&gt;
+      Pão pronto
+    &lt;/p&gt;
+  );
+}</pre>
+</div>
+
+<p>Duas observações sobre o resultado. O <code>width</code> e o <code>height</code> saem como atributos de
+string (<code>"32"</code>) porque o React converte números em atributos normalmente — não se assuste com a
+falta de chaves no HTML final. E o <code>viewBox</code> continua 24 por 24 mesmo com o desenho em 32 pixels: é
+o mapa interno que faz o desenho crescer sem perder a proporção. Se você mudasse o <code>viewBox</code> junto,
+o traço afinaria.</p>
+
+<h2>8. Ícone decorativo e ícone com significado</h2>
+<p>Para quem usa leitor de tela, um SVG é um elemento como outro qualquer: se não tem texto, ele pode ser
+anunciado como “gráfico” ou ficar mudo no meio de uma frase. A regra é separar dois casos. Se o ícone só
+acompanha um texto que já diz tudo — o visto ao lado de “Pão pronto” —, ele é <strong>decorativo</strong> e
+precisa sair do caminho: <code>aria-hidden="true"</code>. Se o ícone é a única informação — um botão de fechar,
+um aviso de esgotado sem palavra —, então ele precisa de nome acessível:
+<code>role="img" aria-label="Esgotado"</code>.</p>
+<p>No caso de botão, é melhor ainda deixar o nome no próprio botão: um
+<code>&lt;button aria-label="Fechar"&gt;</code> com o SVG dentro marcado como <code>aria-hidden</code>. Assim o
+leitor de tela anuncia “botão Fechar”, e não “gráfico”. O ícone nunca substitui a palavra para quem não vê: ele
+substitui o espaço, não o significado.</p>
+<div class="cenario">
+<p class="cen-titulo">O leitor de tela lê “gráfico, gráfico, gráfico”</p>
+<p>A lista de produtos da Ana tinha doze itens, cada um com um ícone de visto e o nome do pão ao lado. Sem
+<code>aria-hidden</code>, o leitor de tela anunciava um “gráfico” antes de cada nome — doze vezes. Com
+<code>aria-hidden="true"</code> no <code>&lt;svg&gt;</code>, ele passa a ler só “Pão francês”, “Sonho”,
+“Café”. O ícone continua visível; ele só deixa de ser anunciado, porque é redundante.</p>
+</div>
+
+<div class="trynext" data-goal="texto:aria-hidden=&quot;true&quot;">
+  <p class="try-task">A lista anuncia um gráfico antes de cada item, porque os ícones não estão marcados como
+  decorativos. Acrescente <code>aria-hidden="true"</code> ao <code>&lt;svg&gt;</code> de cada item — o ícone
+  continua na tela, mas sai da leitura do leitor de tela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const paes = ["Pão francês", "Sonho", "Pão de queijo"];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {paes.map((pao) =&gt; (
+        &lt;li key={pao}&gt;
+          &lt;svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" strokeWidth="2" strokeLinecap="round"&gt;
+            &lt;path d="M4 12l4 4L20 6" /&gt;
+          &lt;/svg&gt;
+          {pao}
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;&lt;svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"&gt;&lt;path d="M4 12l4 4L20 6"&gt;&lt;/path&gt;&lt;/svg&gt;Pão francês&lt;/li&gt;&lt;li&gt;&lt;svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"&gt;&lt;path d="M4 12l4 4L20 6"&gt;&lt;/path&gt;&lt;/svg&gt;Sonho&lt;/li&gt;&lt;li&gt;&lt;svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"&gt;&lt;path d="M4 12l4 4L20 6"&gt;&lt;/path&gt;&lt;/svg&gt;Pão de queijo&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const paes = ["Pão francês", "Sonho", "Pão de queijo"];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {paes.map((pao) =&gt; (
+        &lt;li key={pao}&gt;
+          &lt;svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+            aria-hidden="true"&gt;
+            &lt;path d="M4 12l4 4L20 6" /&gt;
+          &lt;/svg&gt;
+          {pao}
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Note que a caixa repete o SVG três vezes, porque a lista é montada com <code>map</code>. Em um projeto de
+verdade, esse é justamente o motivo para extrair o componente da seção 7: o ícone fica em um lugar só e o
+<code>aria-hidden</code> também. Componente não é enfeite de organização; é a garantia de que a correção vale
+para todos.</p>
+
+<h2>9. De onde vêm os ícones</h2>
+<p>Desenhar ícone é trabalho de designer. Programador usa biblioteca. As três mais comuns no ecossistema React
+são <code>lucide-react</code>, <code>react-icons</code> e <code>@heroicons/react</code>. Todas funcionam do
+mesmo jeito: instalar, importar o ícone pelo nome e usar como componente, com <code>size</code> ou
+<code>className</code>. O SVG já vem como componente — você não cola marcação nenhuma.</p>
+<pre class="term">$ npm install lucide-react
+
+added 1 package in 2s
+
+// app/page.jsx
+import { Croissant } from "lucide-react";
+
+export default function Home() {
+  return &lt;Croissant size={32} color="currentColor" aria-hidden="true" /&gt;;
+}
+</pre>
+<p>Quando você copia do Figma ou de um banco de ícones, vem o código SVG cru. Aí vale um cuidado de segurança:
+SVG é executável — pode ter <code>&lt;script&gt;</code> e eventos dentro. Ícone de fonte confiável, tudo bem;
+ícone que veio de um comentário de fórum, não. Para arquivo grande, passe no SVGO, que remove metadados do
+editor e reduz o texto sem mudar o desenho. E apague o que não serve: <code>id</code>, <code>data-name</code>,
+comentários e gradientes que você não usa.</p>
+<div class="cenario">
+<p class="cen-titulo">O SVG colado do Figma esticou a página</p>
+<p>O bloco vinha com <code>width="120" height="120"</code> e <code>viewBox="0 0 120 120"</code>, e a Ana
+precisava de 24. Ela mudou só o <code>width</code> para 24 e esqueceu o <code>height</code>: o ícone saiu
+achatado. Conserto: mudar os dois, ou remover os dois e controlar o tamanho por classe
+(<code>className="h-6 w-6"</code>). E, se o desenho for usado em vários tamanhos, mantenha o
+<code>viewBox</code> original — ele é o mapa, não o tamanho.</p>
+</div>
+
+<h2>10. Ícone, imagem ou fonte de ícone?</h2>
+<p>Existem quatro caminhos para colocar um desenho na página, e cada um serve a um caso. A tabela compara o que
+importa: peso, cor, acessibilidade e quando usar.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Caminho</th><th>Peso</th><th>Herda a cor do texto</th><th>Melhor para</th></tr></thead>
+<tbody>
+<tr><td>SVG inline no JSX</td><td>menos de 1 KB por ícone</td><td>sim, com <code>currentColor</code></td><td>ícones de interface, poucos e repetidos</td></tr>
+<tr><td><code>&lt;img src="…svg"&gt;</code></td><td>1 requisição por ícone</td><td>não</td><td>ícone usado em um lugar só</td></tr>
+<tr><td><code>&lt;Image&gt;</code> com PNG</td><td>mais pesado</td><td>não</td><td>foto, ilustração com detalhe</td></tr>
+<tr><td>Fonte de ícone</td><td>um arquivo para todos</td><td>sim</td><td>legado; evite em projeto novo</td></tr>
+</tbody>
+</table>
+</div>
+<p>A recomendação para a padaria: um arquivo <code>icones.jsx</code> com os oito ícones que o site usa, cada um
+como componente pequeno, todos com <code>aria-hidden</code> por padrão e um <code>aria-label</code> opcional
+para quando o ícone carrega significado. O resto do projeto importa <code>IconeCarrinho</code>,
+<code>IconeTelefone</code> e segue. Nada de doze PNG, nada de colar o mesmo <code>path</code> em cinco
+arquivos.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Problema</th><th>Sintoma</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>Falta <code>fill="none"</code></td><td>mancha preta no lugar do traço</td><td>declarar no <code>&lt;svg&gt;</code></td></tr>
+<tr><td>Falta <code>viewBox</code></td><td>ícone gigante ou cortado</td><td><code>viewBox="0 0 24 24"</code></td></tr>
+<tr><td><code>stroke-width</code> no JSX</td><td>traço grosso, aviso no console</td><td><code>strokeWidth</code></td></tr>
+<tr><td>Cor fixa em vez de <code>currentColor</code></td><td>ícone invisível no tema escuro</td><td><code>stroke="currentColor"</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o ícone acessível</p>
+<div class="ex-code">function Icone({ tamanho = 24 }) {
+  return (
+    &lt;svg
+      width={<input data-answer="tamanho">}
+      height={tamanho}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      <input data-answer="aria-hidden">="true"
+    &gt;
+      &lt;path d="M4 12l4 4L20 6" /&gt;
+    &lt;/svg&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: o primeiro buraco é a prop do componente que define o tamanho dos dois lados; o
+segundo é o atributo que tira o ícone decorativo da leitura do leitor de tela. Sem ele, o leitor anuncia
+“gráfico” antes de cada item da lista.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Para que serve o <code>viewBox</code> de um SVG?</p>
+<label><input type="radio" name="q1"> para definir o tamanho final na tela, em pixels</label>
+<label><input type="radio" name="q1"> para definir o mapa de coordenadas em que o desenho foi feito</label>
+<label><input type="radio" name="q1"> para guardar a cor do traço</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O ícone aparece preto mesmo dentro de um botão de letra
+branca. Qual é o conserto?</p>
+<label><input type="radio" name="q2"> trocar <code>stroke</code> por <code>fill</code></label>
+<label><input type="radio" name="q2"> aumentar o <code>viewBox</code></label>
+<label><input type="radio" name="q2"> usar <code>stroke="currentColor"</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O ícone acompanha um texto que já diz tudo. O que ele
+precisa ter?</p>
+<label><input type="radio" name="q3"> <code>aria-hidden="true"</code>, porque é decorativo</label>
+<label><input type="radio" name="q3"> <code>aria-label</code> com a descrição do desenho</label>
+<label><input type="radio" name="q3"> um <code>&lt;title&gt;</code> dentro do SVG</label>
+</div>
+
+<h2>Resumo</h2>
+<p>PNG é grade de pontos; SVG é descrição de formas. Por isso o vetor fica nítido em qualquer tela e costuma
+pesar menos de 1 KB. No JSX, o SVG entra como marcação normal — <code>&lt;svg&gt;</code> com
+<code>width</code>, <code>height</code> e <code>viewBox</code>, e dentro dele <code>&lt;path d="…"&gt;</code>.
+O <code>viewBox</code> é o mapa de coordenadas (quase sempre <code>0 0 24 24</code>); o
+<code>width</code>/<code>height</code> é o tamanho na tela. Ícone de traço pede <code>fill="none"</code>;
+ícone sólido usa <code>fill</code>. No JSX, os atributos com hífen viram camelCase:
+<code>strokeWidth</code>, <code>strokeLinecap</code>, <code>fillRule</code>. Para herdar a cor do texto, use
+<code>currentColor</code> — é isso que faz o ícone funcionar no modo escuro. Ícone decorativo leva
+<code>aria-hidden="true"</code>; ícone que carrega significado leva <code>aria-label</code> no botão ou no
+próprio SVG. E o hábito que resume a aula: extraia um componente <code>Icone</code>, porque correção repetida em
+doze lugares é correção que vai esquecer um. Na próxima aula, um estado especial do Next: o arquivo
+<code>loading.jsx</code>, que aparece enquanto a página carrega.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

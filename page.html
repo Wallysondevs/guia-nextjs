@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>page.jsx | Guia Next.js</title>
+<meta name="description" content="page.jsx no App Router: export default, o return que desenha a tela, o nome reservado, um arquivo por endereço, params com await e os erros comuns na padaria da Ana.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>O arquivo <span class="hl">page.jsx</span></h1>
+<p class="intro">Se o layout é a fachada da padaria, o <code>page.jsx</code> é a vitrine: o que muda de
+endereço para endereço e o que o cliente veio ver. É o arquivo mais simples do App Router e o que mais
+aparece — um por rota, sempre com o mesmo nome, sempre exportando uma função que devolve a tela. Nesta aula
+a Ana aprende as duas obrigações do arquivo, o que acontece quando falta uma delas, como um endereço com
+parâmetro vira dado dentro do componente e por que a página nunca escreve o documento.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que a pasta dá o endereço e o <code>page.jsx</code> dá a tela.</li>
+  <li>As duas obrigações do arquivo: <code>export default</code> e o <code>return</code> com JSX.</li>
+  <li>O que acontece quando o nome do arquivo sai errado — e o endereço não existe.</li>
+  <li>Como criar a página de uma pasta nova, como <code>app/produtos</code>.</li>
+  <li>Como ler <code>params</code> numa rota dinâmica, com <code>await</code>.</li>
+  <li>O que não pertence à página, porque é trabalho do layout.</li>
+</ul>
+</div>
+
+<h2>1. Uma pasta, uma tela</h2>
+<p>O App Router funciona com duas peças que se completam: a pasta vira endereço e o arquivo reservado vira
+conteúdo. A pasta <code>app/produtos</code> responde pelo endereço <code>/produtos</code>, mas só responde de
+verdade quando existe dentro dela um arquivo chamado <code>page.jsx</code>. Sem ele, a pasta é um endereço
+vazio: aparece no editor, não aparece no site.</p>
+<p>É por isso que a pergunta “onde eu crio a página X?” tem uma resposta mecânica: encontre o endereço,
+monte a pasta com o mesmo nome, crie o <code>page.jsx</code>. <code>/produtos</code> vira
+<code>app/produtos/page.jsx</code>; <code>/produtos/promocoes</code> vira
+<code>app/produtos/promocoes/page.jsx</code>. O nome da pasta é o nome do endereço, e o nome do arquivo é
+sempre o mesmo.</p>
+<p>O conteúdo do arquivo é o miolo da tela: títulos, listas, preços, botões. O documento — a moldura com
+cabeçalho, rodapé e menu — vem do layout, que está na aula anterior. Essa divisão é o que permite ter dez
+páginas com a mesma fachada sem repetir uma linha de cabeçalho.</p>
+<p>Guarde também a consequência de projeto: página é conteúdo, e conteúdo tem dono. Se o texto muda com o
+endereço, ele pertence à página; se é igual em todas, pertence ao layout.</p>
+
+<h2>2. As duas obrigações do arquivo</h2>
+<p>Um <code>page.jsx</code> precisa fazer exatamente duas coisas: <strong>exportar como padrão</strong> um
+componente e <strong>devolver</strong> a tela que esse componente representa. Nada além disso é exigido.
+Você pode ter funções auxiliares, constantes, importações — mas o contrato com o Next é esse par.</p>
+<p>O <code>export default</code> é o que permite ao Next importar o seu arquivo e usar o componente. Sem ele,
+o arquivo pode até ter uma função bonita, mas o Next não tem como saber que aquela é a função da página, e a
+validação para com uma mensagem que fala em <em>export a default React component</em>.</p>
+<p>O <code>return</code> é o que entrega a tela. Uma função que calcula o título, guarda numa variável e
+termina sem <code>return</code> devolve <code>undefined</code>, e o React desenha nada. A página abre, o
+endereço responde 200, e não há conteúdo. É o tropeço mais silencioso desta aula — e o mais comum em quem vem
+de uma linguagem em que “criar” e “devolver” se confundem.</p>
+
+<dl class="anatomy">
+<dt>app/…/page.jsx</dt>
+<dd>O caminho. Cada pasta vira um pedaço do endereço, e <code>page.jsx</code> é o nome reservado que diz
+“neste endereço há uma tela”.</dd>
+<dt>export default</dt>
+<dd>Obrigatório. É o que permite ao Next importar o componente do arquivo sem precisar do nome que você
+escolheu para ele.</dd>
+<dt>function Home()</dt>
+<dd>O componente da página. O nome é livre — por convenção com maiúscula — e o Next não o usa para
+nada.</dd>
+<dt>return</dt>
+<dd>A palavra que entrega a tela. Sem ela, a função devolve <code>undefined</code> e o corpo da página sai
+vazio, sem erro.</dd>
+<dt>({ params })</dt>
+<dd>A prop das rotas dinâmicas. Nas versões novas chega como promessa e se lê com <code>await</code> dentro
+de uma função <code>async</code>.</dd>
+</dl>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria">
+  <p class="try-task">A página monta o título numa variável e esquece de devolver: o painel mostra o
+  <code>&lt;body&gt;</code> vazio. Acrescente o <code>return</code> antes do JSX e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  const titulo = "Bem-vindo à padaria";
+
+  &lt;h1&gt;{titulo}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  const titulo = "Bem-vindo à padaria";
+
+  return &lt;h1&gt;{titulo}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Olhe o painel do código inicial com atenção: o HTML existe, com <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>, e o corpo está vazio. Nenhum erro, nenhum aviso vermelho. Quem olha só o terminal
+conclui que está tudo bem. Essa é a diferença entre “a página respondeu” e “a página mostrou”: o
+<code>200</code> não garante conteúdo.</p>
+<p>Existe uma variação do mesmo problema que confunde ainda mais: a função devolve <code>null</code>. O React
+aceita <code>null</code> como “nada” e a tela fica vazia do mesmo jeito — em algumas versões o Next ainda
+avisa que a página não devolveu um elemento. Nos dois casos, o conserto é o mesmo: garantir que o caminho
+normal da função termine num <code>return</code> com JSX.</p>
+
+<h2>3. O nome é reservado</h2>
+<p>O Next não varre a pasta procurando arquivos bonitos: ele procura nomes exatos. <code>page.jsx</code>,
+tudo em minúsculas, sem acento, sem número. <code>Page.jsx</code> não vale, <code>pagina.jsx</code> não vale,
+<code>page-1.jsx</code> não vale. Também vale a extensão: <code>page.tsx</code> para TypeScript,
+<code>page.js</code> quando você não usa JSX no arquivo.</p>
+<p>Esse rigor é o que dispensa configuração. Você não escreve uma tabela de rotas em nenhum lugar: a
+existência do arquivo, com o nome certo, no lugar certo, é a rota. Trocar <code>page.jsx</code> por
+<code>Pagina.jsx</code> é o mesmo que apagar a página — o endereço deixa de existir, e o terminal passa a
+responder <code>404</code>.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Ready in 1.2s
+ GET / 200 in 61ms
+ GET /produtos 404 in 12ms
+</pre>
+<p>Leia a segunda linha com calma: <code>404</code> quer dizer “não existe endereço aqui”. A pasta
+<code>app/produtos</code> pode estar lá, com o arquivo <code>Pagina.jsx</code> dentro, cheia de conteúdo. Para
+o Next, não há página. O conserto é renomear, não reescrever.</p>
+<p>Essa é uma das poucas situações em que o erro não é do código: é do contrato de nomes. Antes de investigar
+o JSX, liste a pasta e confira o nome do arquivo — é o equivalente a conferir se a chave está na fechadura
+antes de trocar a fechadura.</p>
+
+<h2>4. Cada endereço tem o seu arquivo</h2>
+<p>A página de uma pasta nova nasce copiando a estrutura do que você já sabe: exportar por padrão uma função
+que devolve JSX. O que muda é o caminho e o conteúdo. Na padaria, a lista de produtos mora em
+<code>app/produtos/page.jsx</code>, e a página inicial continua onde estava.</p>
+<p>Dois detalhes merecem atenção quando você cria a segunda página. O primeiro é o <code>export default</code>:
+com pressa, é comum escrever só <code>export function</code>, e aí o Next recusa o arquivo inteiro. O segundo
+é a lista: se ela vem de um <code>map</code>, cada item precisa da sua <code>key</code>, como você já viu na
+aula de listas.</p>
+
+<div class="trynext" data-goal="rota:/produtos;;texto:Padaria da Ana">
+  <p class="try-task">Existe uma pasta <code>app/produtos</code> com o arquivo, mas ele exporta a função sem
+  <code>default</code> e o Next recusa. Corrija o <code>export</code> e rode: a tabela de rotas precisa
+  listar <code>/produtos</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export function Produtos() {
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;Pão francês&lt;/li&gt;
+      &lt;li&gt;Pão de queijo&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+⨯ The page file must export a default React component: app/produtos/page.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;Pão francês&lt;/li&gt;
+      &lt;li&gt;Pão de queijo&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Na solução, a tabela de rotas lista <code>/</code> e <code>/produtos</code>, e o HTML mostrado é o do
+endereço aberto — a página inicial, porque a caixa abre em <code>/</code>. Para ver a lista, mude a rota da
+caixa para <code>/produtos</code>: é assim que se confere cada endereço.</p>
+<p>Repare que o erro atinge o projeto inteiro, não só a pasta nova: enquanto o arquivo de
+<code>/produtos</code> não exporta o padrão, o Next não monta site nenhum. Uma palavra a menos no <code>export</code>
+derruba a loja inteira — motivo suficiente para criar página sempre a partir do mesmo modelo.</p>
+
+<h2>5. O endereço vira dado: <code>params</code></h2>
+<p>Quando o endereço tem uma parte variável, a pasta ganha colchetes: <code>app/produtos/[id]/page.jsx</code>
+responde por <code>/produtos/7</code>, <code>/produtos/8</code> e assim por diante. O nome dentro dos
+colchetes é o nome do parâmetro, e o Next entrega esse valor ao componente numa prop chamada
+<code>params</code>.</p>
+<p>Aqui mora uma mudança recente que pegou muita gente de surpresa: nas versões novas do Next,
+<code>params</code> chega como uma <strong>promessa</strong>, e não como um objeto pronto. Você precisa
+esperar por ela com <code>await</code>, e para isso o componente precisa ser <code>async</code>. Ler
+<code>params.id</code> direto devolve <code>undefined</code>, sem erro — a página mostra “Produto” e segue
+como se o dado não existisse.</p>
+<p>O formato é sempre o mesmo: transforme a função em <code>async</code>, escreva
+<code>const { id } = await params</code> e use o valor dali para a frente. Um detalhe importante: o
+<code>params</code> é somente leitura. Para mudar o estado do componente, você usa
+<code>useState</code>; para mudar a URL, usa <code>Link</code> ou <code>router</code>.</p>
+
+<div class="trynext" data-goal="texto:Produto 7" data-rota="/produtos/7">
+  <p class="try-task">A caixa abre em <code>/produtos/7</code> e o título sai “Produto” sem número, porque
+  <code>params</code> foi lido sem <code>await</code>. Torne o componente <code>async</code> e espere a
+  promessa para mostrar <code>Produto 7</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+export default function Produto({ params }) {
+  const { id } = params;
+  return &lt;h1&gt;Produto {id}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Produto &lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Produto {id}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>No painel do código inicial, o título sai “Produto” e um espaço em branco onde o número deveria estar: o
+React pula <code>undefined</code>. Nenhum erro, nenhum aviso. No painel da solução, sai “Produto 7” — e a
+tabela mostra <code>/produtos/[id]</code> como rota dinâmica, com o símbolo <code>ƒ</code>, porque o HTML
+depende do pedido.</p>
+<p>Vale conhecer o vizinho do <code>params</code>, que é o <code>searchParams</code>: a parte da URL depois da
+interrogação, como <code>?ordem=preco</code>. Ele também chega como promessa, também precisa de
+<code>await</code> e também é somente leitura. A diferença é que ele muda com o filtro, sem trocar de
+endereço — assunto de uma aula própria.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Endereço</th><th>Tipo</th></tr></thead>
+<tbody>
+<tr><td><code>app/page.jsx</code></td><td><code>/</code></td><td>estática</td></tr>
+<tr><td><code>app/produtos/page.jsx</code></td><td><code>/produtos</code></td><td>estática</td></tr>
+<tr><td><code>app/produtos/[id]/page.jsx</code></td><td><code>/produtos/7</code></td><td>dinâmica</td></tr>
+<tr><td><code>app/painel/page.jsx</code></td><td><code>/painel</code></td><td>estática</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. A página não escreve o documento</h2>
+<p>Uma página devolve o miolo. Ela não devolve <code>&lt;html&gt;</code>, não devolve
+<code>&lt;body&gt;</code>, não escreve <code>&lt;head&gt;</code> e não carrega a folha de estilo global — isso
+é papel do layout raiz. Se você puser um <code>&lt;html&gt;</code> dentro de uma página, o resultado é um
+documento dentro de outro, e o navegador faz o que pode com isso, que é quase sempre errado.</p>
+<p>O título da aba é um caso interessante. A página precisa de um título próprio, mas não escreve
+<code>&lt;title&gt;</code>. Ela exporta um objeto <code>metadata</code>, e o Next monta a tag no lugar certo.
+É o mesmo princípio do layout: camadas que se sobrepõem, com o de dentro vencendo.</p>
+<p>Se a página precisa de um pedaço de interface — um botão, um contador — ela pode importar um componente de
+cliente e usá-lo como qualquer etiqueta. A página continua sendo de servidor; só o pedacinho importado vira
+código de navegador. Essa mistura é o que permite ter dados do banco e interação na mesma tela.</p>
+<p>E o que a página nunca deve fazer? Escrever o documento, como já foi dito; guardar estado global; e
+depender de um navegador que ainda não existe. Tudo isso tem lugar próprio — layout, contexto, componente de
+cliente.</p>
+
+<p>E os outros arquivos da pasta? Um arquivo com nome fora da lista reservada é um módulo comum:
+<code>app/produtos/botao.jsx</code> não vira rota nenhuma, apenas pode ser importado pela página. É assim que
+a Ana guarda os pedaços da tela sem poluir o mapa de endereços. A regra fica clara: nomes reservados criam
+comportamento; qualquer outro nome é só código à disposição.</p>
+<p>Uma última combinação útil: a página exporta <code>metadata</code> e desenha o miolo. As duas coisas no
+mesmo arquivo, sem conflito, porque uma é informação sobre a página e a outra é a página. Quando o título
+depende de dados — o nome do produto, por exemplo — existe uma função própria,
+<code>generateMetadata</code>, que busca o dado e devolve o objeto. É o mesmo padrão de <code>async</code> que
+a seção 7 mostra, aplicado ao cabeçalho.</p>
+
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que você quer</th><th>Arquivo</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>documento com <code>&lt;html&gt;</code></td><td><code>app/layout.jsx</code></td><td>envolve todas as páginas uma vez</td></tr>
+<tr><td>título da aba</td><td><code>metadata</code> na página ou no layout</td><td>o Next monta a tag no <code>&lt;head&gt;</code></td></tr>
+<tr><td>texto e lista da tela</td><td><code>app/…/page.jsx</code></td><td>é o miolo daquele endereço</td></tr>
+<tr><td>botão com clique</td><td>componente com <code>"use client"</code></td><td>evento só existe no navegador</td></tr>
+<tr><td>dado do banco</td><td>o próprio <code>page.jsx</code>, com <code>await</code></td><td>a página roda no servidor</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>7. Página assíncrona: buscar antes de desenhar</h2>
+<p>Como a página roda no servidor, ela pode ser uma função <code>async</code> e esperar dados antes de
+devolver o JSX. Esse é um dos grandes presentes do App Router: nada de efeito, nada de estado de
+carregamento, nada de “pisca”. O HTML sai com os dados dentro.</p>
+<p>A regra é a mesma do <code>params</code>: se você usa <code>await</code>, a função precisa ser
+<code>async</code>. E se a busca falhar, é melhor tratar o erro do que deixar a página quebrar — você viu
+<code>if</code> com saída antecipada na aula de condicionais, e ele serve aqui também.</p>
+<p>Para a padaria, a página de produtos poderia buscar a lista num banco e desenhar direto. Enquanto o dado
+não chega, o Next pode mostrar o <code>loading.jsx</code> da pasta; quando o dado chega, o HTML é entregue.
+Essa conversa fica para as aulas de busca de dados, mas o desenho do arquivo já é o de hoje: uma função
+<code>async</code> que devolve JSX.</p>
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully in 1685ms
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /produtos
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>A tabela lista uma linha por <code>page.jsx</code>. O <code>/_not-found</code> não foi escrito por você:
+é o 404 que o Next cria sozinho. E o símbolo na frente de cada rota diz como aquela página é entregue —
+estático para quem não depende do pedido, dinâmico para quem depende.</p>
+
+<h2>8. Endereço que não existe</h2>
+<p>O que acontece quando alguém digita <code>/produtos/999</code> e não há produto com esse id? Duas coisas
+diferentes, e vale não confundir. Se a pasta <code>[id]</code> existe, a rota existe: a página é chamada, e o
+problema é o dado. Cabe a ela responder “não encontrado”, como você fez com o <code>if</code>.</p>
+<p>Se a pasta não existe, o Next nem chama o seu código: ele devolve o 404 padrão, que aparece na tabela de
+rotas como <code>/_not-found</code>. Você pode personalizar essa tela criando
+<code>app/not-found.jsx</code>, e é isso que a padaria vai querer para não mostrar a página cinza do
+navegador.</p>
+<p>Existe ainda um terceiro caso, mais sutil: a rota existe, a página roda, mas o dado pedido não veio. A
+decisão de responder com um “não encontrado” de verdade — o código 404 — é do servidor, e o guia mostra a
+função <code>notFound()</code> na aula de <code>not-found.jsx</code>. Por ora, basta saber que a página é o
+lugar dessa decisão.</p>
+
+<h2>9. Os tropeços da página</h2>
+<p>Três sintomas, três consertos. Repare que nenhum deles envolve CSS.</p>
+<div class="cenario">
+<p class="cen-titulo">“O endereço dá 404 e o arquivo está lá”</p>
+<p>O arquivo se chamava <code>Pagina.jsx</code>, ou estava em <code>app/produto</code> enquanto o link apontava
+para <code>/produtos</code>. O nome do arquivo e o nome da pasta são o contrato. Liste a pasta e compare com a
+URL, letra por letra.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“O build para com 'must export a default React component'”</p>
+<p>Algum <code>page.jsx</code> exportou a função sem <code>default</code>. A mensagem diz o arquivo. Conserte
+acrescentando <code>default</code> — ou trocando <code>export function</code> por
+<code>export default function</code> — e rode de novo.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“A página abre em branco”</p>
+<p>A função monta tudo e esquece o <code>return</code>, ou devolve <code>null</code> em algum caminho. Não há
+erro no terminal. Abra o HTML no painel do navegador e veja se o <code>&lt;body&gt;</code> tem conteúdo: se
+não tem, o problema é o retorno, não o CSS.</p>
+</div>
+
+<h2>10. Checklist da página</h2>
+<p>Antes de criar a próxima página, responda: a pasta tem o nome exato do endereço? O arquivo se chama
+<code>page.jsx</code>? A função está exportada como padrão? O caminho normal dela termina num
+<code>return</code> com JSX? Se a rota é dinâmica, o componente é <code>async</code> e faz
+<code>await params</code>? E o conteúdo que se repete ficou no layout?</p>
+<p>Depois, o teste de sempre: abra o endereço pelo navegador, confira a tabela de rotas no terminal e olhe o
+HTML. São três conferências de dez segundos que evitam a maior parte dos “não aparece nada”.</p>
+<p>Com layout e página dominados, falta um terceiro arquivo que parece com o layout e tem um comportamento
+diferente: o <code>template.jsx</code>. É o próximo assunto — e a diferença entre os dois é justamente o que
+faz a página ser remontada ou não.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a página do produto</p>
+<div class="ex-code">export default <input data-answer="async"> function Produto({ params }) {
+  const { <input data-answer="id"> } = await params;
+  return &lt;h1&gt;Produto {id}&lt;/h1&gt;;
+}</div>
+<p class="ex-dica">Dica: o primeiro campo é a palavra que permite usar <code>await</code> dentro da função; o
+segundo é o nome do parâmetro escrito entre colchetes no nome da pasta.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O arquivo <code>app/produtos/Pagina.jsx</code> existe e o
+endereço <code>/produtos</code> dá 404. Por quê?</p>
+<label><input type="radio" name="q1"> porque falta um <code>layout.jsx</code> na pasta</label>
+<label><input type="radio" name="q1"> porque o nome reservado é <code>page.jsx</code>, em minúsculas</label>
+<label><input type="radio" name="q1"> porque produtos precisam de uma rota dinâmica</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O que a página devolve?</p>
+<label><input type="radio" name="q2"> o documento completo, com <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code></label>
+<label><input type="radio" name="q2"> uma configuração de rotas em JSON</label>
+<label><input type="radio" name="q2"> só o miolo da tela; o documento é do layout raiz</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Por que <code>const { id } = params</code> devolve
+<code>undefined</code> nas versões novas do Next?</p>
+<label><input type="radio" name="q3"> porque <code>params</code> é uma promessa e precisa de
+<code>await</code></label>
+<label><input type="radio" name="q3"> porque o id só existe no navegador</label>
+<label><input type="radio" name="q3"> porque colchetes não podem aparecer no nome do parâmetro</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>page.jsx</code> é o arquivo que dá tela a um endereço: a pasta define a rota, o nome reservado
+define que ali há página. Ele tem duas obrigações — <code>export default</code> de um componente e
+<code>return</code> com o JSX — e nenhuma terceira. O nome é exato e minúsculo: <code>Pagina.jsx</code> é o
+mesmo que página nenhuma. Rotas dinâmicas usam colchetes na pasta e recebem <code>params</code>, que nas
+versões novas chega como promessa e exige <code>await</code> e uma função <code>async</code>. A página não
+escreve o documento, não carrega o CSS global e não guarda estado global: isso é do layout. Página em branco
+quase sempre é <code>return</code> faltando. Na próxima aula, o <code>template.jsx</code> fecha o trio.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+<script src="assets/site.js"></script>
+</body>
+</html>

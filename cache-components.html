@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cache Components | Guia Next.js</title>
+<meta name="description" content="Cache Components no Next.js 16: a chave cacheComponents, a diretiva use cache, cacheLife, cacheTag e as regras de chave, validade e dados de pessoa na padaria da Ana.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Cache <span class="hl">Components</span></h1>
+<p class="intro">Na aula anterior a Ana entregou o shell da padaria na hora e deixou o pão do dia chegar
+depois. Agora ela quer o contrário de um jeito controlado: guardar o catálogo, que quase não muda, para não
+consultar o banco a cada visita. No Next.js 16 isso deixou de ser um efeito colateral do
+<code>fetch</code> e virou uma decisão explícita, tomada com uma palavra — <code>'use cache'</code> — dentro
+da função que você quer guardar. Nesta aula ela liga os <strong>Cache Components</strong>, entende o que
+entra na chave do cache, por quanto tempo o valor vale e por que guardar o nome do cliente ali dentro é o
+jeito mais rápido de vazar dados de uma pessoa para outra.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que muda no Next quando você liga <code>cacheComponents</code>.</li>
+  <li>Como e onde escrever <code>'use cache'</code>.</li>
+  <li>O que forma a chave do cache — e o que acontece quando você esquece um pedaço dela.</li>
+  <li>Como dar validade ao valor com <code>cacheLife</code> e nome a ele com <code>cacheTag</code>.</li>
+  <li>O que nunca pode ser cacheado: sessão, cookie e dado de uma pessoa só.</li>
+  <li>Como não deixar um componente estragar o valor guardado para os outros.</li>
+</ul>
+</div>
+
+<h2>1. O que mudou: cachear virou escolha explícita</h2>
+<p>Durante muito tempo o <code>fetch</code> do Next guardava a resposta por padrão. Quem não sabia disso
+descobria da pior forma: mudava o preço no banco e a página continuava mostrando o preço antigo por horas.
+O Next.js 16 virou a mesa: com os Cache Components ligados, <strong>buscar dados é dinâmico por
+padrão</strong>. Nada é guardado sem você pedir. O pensamento deixa de ser “o que eu preciso desligar?” e
+passa a ser “o que eu quero guardar, com que nome, por quanto tempo e para quem?”.</p>
+<p>Essa inversão é o coração do recurso. Ela combina com o Partial Prerendering da aula passada: o Next só
+consegue montar um shell estático se souber exatamente o que é fixo. Se tudo fosse cacheado por padrão,
+“fixo” e “cacheado” se confundiriam. Com o padrão dinâmico, o que é cacheado é cacheado porque alguém
+escreveu <code>'use cache'</code> naquela função — e o build mostra isso.</p>
+<p>O nome do recurso é <em>Cache Components</em> porque ele cacheia tanto <strong>dados</strong> (uma
+função que consulta o banco) quanto <strong>componentes</strong> (um bloco de interface inteiro). É a mesma
+diretiva nos dois casos; o que muda é o que você está guardando.</p>
+
+<h2>2. Ligando: <code>cacheComponents: true</code></h2>
+<p>A chave fica no <code>next.config.ts</code>, na raiz da padaria. Ligar é fácil; o difícil é o que vem
+depois, porque o build começa a reclamar de tudo o que não consegue pré-renderizar. Não é castigo: é o Next
+pedindo que você decida, em cada ponto, se aquilo é fixo ou se depende do pedido.</p>
+<pre class="term">// next.config.ts
+import type { NextConfig } from "next";
+
+const nextConfig: NextConfig = {
+  cacheComponents: true,
+  partialPrefetching: true,
+};
+
+export default nextConfig;
+</pre>
+<p>Depois de salvar, reinicie o <code>npm run dev</code> — mudança em configuração não é aplicada a quente.
+No primeiro <code>npm run build</code> você vai ver a lista de rotas com símbolos novos e alguns erros
+apontando linha por linha. Vá de rota em rota: conserte uma, rode de novo, siga. E anote uma coisa que
+economiza uma tarde: com essa chave ligada, <code>export const dynamic</code>,
+<code>export const revalidate</code>, <code>export const fetchCache</code> e
+<code>export const dynamicParams</code> deixam de existir como jeito de configurar a rota, e usar qualquer
+um deles quebra o build.</p>
+
+<h2>3. <code>'use cache'</code>: a diretiva que guarda o resultado</h2>
+<p><code>'use cache'</code> não é função, não é importação: é uma <strong>diretiva</strong>, uma frase
+entre aspas, sozinha, na primeira linha do corpo de uma função <code>async</code>. O que ela faz é simples
+de dizer e cheia de consequências: o valor devolvido por essa função é guardado, e as próximas chamadas com
+os mesmos argumentos recebem o valor guardado em vez de executar o corpo outra vez.</p>
+<p>Duas condições que iniciante esquece. Primeira: a função precisa ser <code>async</code>, mesmo que não
+tenha <code>await</code> dentro. Segunda: a diretiva tem de ser a primeira instrução do corpo — se você
+colocar um <code>console.log</code> antes dela, ela vira uma string qualquer e não faz nada. O build não
+avisa, e você perde uma tarde achando que o cache não funciona.</p>
+<p>O lugar natural da diretiva é a camada de dados: a função da padaria que lê o catálogo do banco. Escreva
+uma vez, marque uma vez, e todos os componentes que precisam do catálogo passam por ela. Cachear em cada
+componente é repetir a decisão em dez arquivos — e garantir que um deles vai ficar diferente.</p>
+
+<div class="trynext" data-goal="texto:&lt;li&gt;Café&lt;/li&gt;;;rota:/produtos">
+  <p class="try-task">O catálogo mostra dois produtos, mas os dois cartões saem com o pão: a função de
+  busca guardou o primeiro resultado e o devolve para qualquer id. Faça cada id ter seu lugar no cache (ou
+  seja, ponha o <code>id</code> na chave).</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/page.jsx
+const banco = [
+  { id: 1, nome: "Pão francês", preco: 1.2 },
+  { id: 2, nome: "Café", preco: 3 }
+];
+
+let guardado = null;
+
+async function buscarProduto(id) {
+  if (guardado) return guardado;
+  guardado = banco.find((p) =&gt; p.id === id);
+  return guardado;
+}
+
+async function Cartao({ id }) {
+  const p = await buscarProduto(id);
+  return &lt;li&gt;{p.nome}&lt;/li&gt;;
+}
+
+export default function Produtos() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;ul&gt;
+        &lt;Cartao id={1} /&gt;
+        &lt;Cartao id={2} /&gt;
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Catálogo&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/page.jsx
+const banco = [
+  { id: 1, nome: "Pão francês", preco: 1.2 },
+  { id: 2, nome: "Café", preco: 3 }
+];
+
+const guardado = new Map();
+
+async function buscarProduto(id) {
+  if (guardado.has(id)) return guardado.get(id);
+  const achado = banco.find((p) =&gt; p.id === id);
+  guardado.set(id, achado);
+  return achado;
+}
+
+async function Cartao({ id }) {
+  const p = await buscarProduto(id);
+  return &lt;li&gt;{p.nome}&lt;/li&gt;;
+}
+
+export default function Produtos() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;ul&gt;
+        &lt;Cartao id={1} /&gt;
+        &lt;Cartao id={2} /&gt;
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Na caixa, o cache é um <code>Map</code> que você mesmo escreveu, para o efeito ficar visível; no Next de
+verdade quem faz esse trabalho é o motor de cache, e a sua versão do arquivo teria só
+<code>'use cache'</code> na primeira linha de <code>buscarProduto</code>. O raciocínio é idêntico: cada
+argumento diferente precisa de um lugar diferente guardado. Esquecer um argumento é o erro de cache mais
+comum que existe, em qualquer linguagem, em qualquer framework.</p>
+
+<h2>4. A chave do cache: argumentos, props e mais nada</h2>
+<p>A chave é o endereço do valor guardado. No modelo dos Cache Components, a chave nasce dos
+<strong>argumentos</strong> da função cacheada (e das props, quando o que você cacheia é um componente) mais
+a identidade da própria função. Nada mais. Não entra o usuário logado, não entra o horário do pedido, não
+entra o resultado de um <code>fetch</code> anterior. Tudo o que muda o resultado precisa estar na chave, ou
+o resultado errado será servido.</p>
+<dl class="anatomy">
+<dt>chave</dt>
+<dd>O endereço do valor guardado. Nasce dos argumentos da função e das props do componente. Dois ids
+diferentes são duas chaves diferentes.</dd>
+<dt>valor</dt>
+<dd>O que a função devolveu: a lista, o objeto, o HTML. Precisa ser serializável, ou o cache não consegue
+guardar.</dd>
+<dt>validade</dt>
+<dd>Quanto tempo o valor pode ser servido antes de o Next buscar de novo. Quem define é o
+<code>cacheLife</code>.</dd>
+<dt>tag</dt>
+<dd>O nome dado ao valor com <code>cacheTag</code>, usado depois por <code>revalidateTag</code> para
+derrubar tudo o que carrega aquela etiqueta.</dd>
+</dl>
+<p>É por isso que a recomendação de arquitetura é: <em>tire os dados de pessoa de dentro da função
+cacheada</em>. Se a padaria precisa mostrar “olá, Ana”, leia a sessão no componente (que não é cacheado) e
+passe o nome como prop para o componente cacheado. Aí o nome vira parte da chave automaticamente e cada
+cliente recebe a própria saudação. O contrário — ler a sessão lá dentro — é o que produz o clássico “o
+cliente viu o nome de outra pessoa”.</p>
+<p>Outra consequência: os argumentos e o retorno precisam ser <strong>serializáveis</strong>. Objetos
+simples, arrays, strings, números e datas vão bem. Funções, classes, conexões de banco e instâncias de
+biblioteca não: o cache não sabe guardá-los e o build reclama. Se a sua função precisa devolver isso, o
+cache não é o lugar dela.</p>
+
+<h2>5. <code>cacheLife</code>: por quanto tempo o valor vale</h2>
+<p>Cache sem validade é uma bomba com o pavio comprido. <code>cacheLife</code> é a função que diz por
+quanto tempo o valor guardado vale. Ela é chamada <em>dentro</em> da função cacheada, junto da diretiva, e
+recebe um perfil com nome — <code>'seconds'</code>, <code>'minutes'</code>, <code>'hours'</code>,
+<code>'days'</code>, <code>'weeks'</code>, <code>'max'</code> — ou um objeto com os seus próprios números.</p>
+<p>Cada perfil tem três números por dentro, e vale conhecer os três. <code>stale</code> é por quanto tempo o
+valor pode ser servido sem conferir nada (a resposta é instantânea, mas pode estar velha).
+<code>revalidate</code> é quando o Next começa a buscar de novo em segundo plano. <code>expire</code> é o
+limite absoluto: passou disso, o valor é descartado e o próximo pedido espera pela consulta nova. Na
+prática, <code>'hours'</code> serve para catálogo; <code>'seconds'</code>, para o contador de fornadas;
+<code>'max'</code>, para o que quase nunca muda, como a lista de categorias.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Perfil</th><th>Quanto tempo costuma valer</th><th>Bom para</th></tr></thead>
+<tbody>
+<tr><td><code>'seconds'</code></td><td>poucos segundos</td><td>contador de fornadas, “atualizado agora”</td></tr>
+<tr><td><code>'minutes'</code></td><td>poucos minutos</td><td>catálogo e preços do dia a dia</td></tr>
+<tr><td><code>'hours'</code></td><td>algumas horas</td><td>textos de página, avisos da semana</td></tr>
+<tr><td><code>'days'</code></td><td>dias</td><td>categorias, receitas, conteúdo editorial</td></tr>
+<tr><td><code>'max'</code></td><td>o máximo que o Next permitir</td><td>quase nunca muda; invalidação por tag cuida do resto</td></tr>
+<tr><td><code>{ stale, revalidate, expire }</code></td><td>os números que você escolher</td><td>quando o negócio exige um prazo exato</td></tr>
+</tbody>
+</table>
+</div>
+<div class="trynext" data-goal="texto:Pedido aos 45 min: catálogo versão 1 · leituras no banco: 1">
+  <p class="try-task">O catálogo foi cacheado com validade zero, então todo pedido volta ao banco: três
+  pedidos, três leituras. Dê ao cache uma validade de 60 minutos (o relógio aqui é de mentira, em minutos)
+  e veja os três pedidos caberem em uma leitura só.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/catalogo/page.jsx
+let relogio = 0;
+let leituras = 0;
+const validade = 0;
+
+let guardado = null;
+let guardadoEm = 0;
+
+async function lerCatalogo() {
+  if (guardado &amp;&amp; relogio - guardadoEm &lt; validade) return guardado;
+  leituras = leituras + 1;
+  guardado = { versao: leituras, itens: ["Pão francês", "Café"] };
+  guardadoEm = relogio;
+  return guardado;
+}
+
+async function Pedido({ em }) {
+  relogio = em;
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Pedido aos {em} min: catálogo versão {dados.versao} · leituras no banco: {leituras}&lt;/p&gt;;
+}
+
+export default function Catalogo() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Pedido em={0} /&gt;
+      &lt;Pedido em={30} /&gt;
+      &lt;Pedido em={45} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /catalogo
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /catalogo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Catálogo&lt;/h1&gt;&lt;p&gt;Pedido aos 0 min: catálogo versão 1 · leituras no banco: 1&lt;/p&gt;&lt;p&gt;Pedido aos 30 min: catálogo versão 2 · leituras no banco: 2&lt;/p&gt;&lt;p&gt;Pedido aos 45 min: catálogo versão 3 · leituras no banco: 3&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/catalogo/page.jsx
+let relogio = 0;
+let leituras = 0;
+const validade = 60;
+
+let guardado = null;
+let guardadoEm = 0;
+
+async function lerCatalogo() {
+  if (guardado &amp;&amp; relogio - guardadoEm &lt; validade) return guardado;
+  leituras = leituras + 1;
+  guardado = { versao: leituras, itens: ["Pão francês", "Café"] };
+  guardadoEm = relogio;
+  return guardado;
+}
+
+async function Pedido({ em }) {
+  relogio = em;
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Pedido aos {em} min: catálogo versão {dados.versao} · leituras no banco: {leituras}&lt;/p&gt;;
+}
+
+export default function Catalogo() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Pedido em={0} /&gt;
+      &lt;Pedido em={30} /&gt;
+      &lt;Pedido em={45} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Com validade zero, cada pedido conta como vencido e a padaria consulta o banco três vezes. Com validade
+de 60 minutos, o valor do primeiro pedido atende os outros dois e a leitura é uma só. No Next real a mesma
+ideia se escreve <code>cacheLife('hours')</code> dentro da função cacheada — ou um objeto com
+<code>stale</code>, <code>revalidate</code> e <code>expire</code> quando você quer números seus.</p>
+
+<h2>6. <code>cacheTag</code>: dando nome ao que você guarda</h2>
+<p>Validade resolve o “quando”. O problema que a validade não resolve é o “agora”: o padeiro mudou o preço
+e o cliente não pode esperar uma hora. A solução é dar um <strong>nome</strong> ao que está guardado e
+depois pedir a invalidação por esse nome. O nome é a <em>tag</em>, escrita com
+<code>cacheTag('catalogo')</code> dentro da função cacheada. Uma função pode ter várias tags, e uma
+invalidação de tag derruba todos os valores que a carregam.</p>
+<p>Tags se pensam como etiquetas de prateleira, não como nomes de arquivo: use o conceito
+(<code>catalogo</code>, <code>precos</code>, <code>fornadas</code>), não o detalhe
+(<code>catalogo-id-7</code>). Quem invalida é uma Server Action ou um Route Handler, chamando
+<code>revalidateTag('catalogo')</code>. A próxima visita à página revalida; ninguém é avisado em tempo real
+— esse detalhe é a aula de revalidação por tag, logo depois desta.</p>
+
+<h2>7. Cachear o dado ou cachear o componente?</h2>
+<p>As duas coisas funcionam e a diferença importa. Cachear o <strong>dado</strong> é marcar a função que lê
+o banco: o resultado é reaproveitado por qualquer componente que peça os mesmos argumentos, e cada
+componente continua livre para desenhar como quiser. Cachear o <strong>componente</strong> é marcar a
+função que devolve JSX: o HTML inteiro é guardado e reaproveitado, o que é ótimo para blocos caros e
+estáveis, como a lista de categorias do rodapé.</p>
+<p>A regra prática da padaria: comece cacheando o dado. Só cacheie o componente quando o desenho também for
+caro (muitos elementos, cálculos, imagens) e quando ele depender apenas de props simples. Cachear o
+componente cedo demais prende você a uma árvore de JSX que talvez precise mudar por cliente.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Ferramenta</th><th>O que guarda</th><th>Vale por</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>React.cache</code></td><td>o retorno de uma função</td><td>um pedido só</td><td>evitar consulta repetida na mesma renderização</td></tr>
+<tr><td><code>'use cache'</code></td><td>dado ou componente</td><td>o que o <code>cacheLife</code> disser</td><td>catálogo, listas, blocos estáveis</td></tr>
+<tr><td><code>'use cache: remote'</code></td><td>dado</td><td>o mesmo, mas em cache durável</td><td>quando há várias instâncias do servidor</td></tr>
+<tr><td><code>'use cache: private'</code></td><td>dado de uma pessoa</td><td>no navegador daquela pessoa</td><td>conteúdo pessoal que pode ser cacheado no cliente</td></tr>
+</tbody>
+</table>
+</div>
+<p>Repare na diferença entre <code>React.cache</code> e <code>'use cache'</code>, que confunde muita gente:
+o primeiro guarda o valor <em>durante um pedido</em> e desaparece; o segundo guarda <em>entre
+pedidos</em>, por minutos ou horas. Deduplicar dentro do pedido é higiene; cachear entre pedidos é
+decisão de produto.</p>
+
+<h2>8. O que nunca pode ser cacheado</h2>
+<p>Existe uma lista curta de coisas que não podem viver dentro de uma função com <code>'use cache'</code>:
+<code>cookies()</code>, <code>headers()</code>, <code>searchParams</code> e qualquer leitura de sessão.
+Todas são <strong>dados de execução</strong>: só existem quando alguém faz o pedido, e o cache acontece
+antes disso. Tentar usá-las ali dá erro de build — e o erro é um favor, porque a alternativa seria servir
+o cookie de uma pessoa para outra.</p>
+<p>A saída é sempre a mesma: leia o dado de execução no componente que <em>não</em> é cacheado, e passe o
+valor como argumento. Isso transforma o dado em chave. Para conteúdo pessoal que pode ficar guardado no
+navegador da própria pessoa existe <code>'use cache: private'</code>, mas ele é um recurso específico e não
+substitui a regra: sessão não entra em cache compartilhado.</p>
+<p>Também não entram coisas que mudam sozinhas a cada execução, como <code>new Date()</code> e
+<code>Math.random()</code>. O Next reclama porque o resultado nunca seria o mesmo e a pré-renderização
+perde o sentido. Se você precisa da hora, leia a hora fora e passe como argumento — ou aceite que aquilo é
+buraco, não shell.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O cache que virou fofoca</p>
+<p>Numa padaria de verdade, alguém marcou a função de saudação com <code>'use cache'</code> e leu a sessão
+lá dentro. Na primeira visita do dia, o cache guardou “Olá, Ana”. Nas visitas seguintes, todo cliente
+recebeu “Olá, Ana” — inclusive o que nunca tinha entrado na loja. Não foi vazamento de senha, foi pior:
+um dado pessoal associado à pessoa errada. A regra “sessão não entra em cache compartilhado” existe por
+causa desse tipo de acidente.</p>
+</div>
+
+<div class="trynext" data-goal="texto:Olá, Bia">
+  <p class="try-task">Dois clientes pedem a saudação, e os dois recebem o nome da Ana: a função cacheada leu
+  a sessão de fora, então o nome nunca entrou na chave. Passe o nome como argumento, para cada cliente ter
+  a própria chave.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/conta/page.jsx
+const clientes = [
+  { pedido: 1, nome: "Ana" },
+  { pedido: 2, nome: "Bia" }
+];
+
+let guardado = null;
+let quemPediu = "";
+
+async function saudacaoCacheada() {
+  if (guardado) return guardado;
+  guardado = "Olá, " + quemPediu + "! Seu pão está no forno.";
+  return guardado;
+}
+
+async function Saudacao({ pedido }) {
+  quemPediu = clientes.find((c) =&gt; c.pedido === pedido).nome;
+  const texto = await saudacaoCacheada();
+  return &lt;p&gt;Pedido {pedido}: {texto}&lt;/p&gt;;
+}
+
+export default function Conta() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Minha conta&lt;/h1&gt;
+      &lt;Saudacao pedido={1} /&gt;
+      &lt;Saudacao pedido={2} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /conta
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /conta ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Minha conta&lt;/h1&gt;&lt;p&gt;Pedido 1: Olá, Ana! Seu pão está no forno.&lt;/p&gt;&lt;p&gt;Pedido 2: Olá, Ana! Seu pão está no forno.&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/conta/page.jsx
+const clientes = [
+  { pedido: 1, nome: "Ana" },
+  { pedido: 2, nome: "Bia" }
+];
+
+const guardado = new Map();
+
+async function saudacaoCacheada(nome) {
+  if (guardado.has(nome)) return guardado.get(nome);
+  const texto = "Olá, " + nome + "! Seu pão está no forno.";
+  guardado.set(nome, texto);
+  return texto;
+}
+
+async function Saudacao({ pedido }) {
+  const nome = clientes.find((c) =&gt; c.pedido === pedido).nome;
+  const texto = await saudacaoCacheada(nome);
+  return &lt;p&gt;Pedido {pedido}: {texto}&lt;/p&gt;;
+}
+
+export default function Conta() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Minha conta&lt;/h1&gt;
+      &lt;Saudacao pedido={1} /&gt;
+      &lt;Saudacao pedido={2} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>9. Os erros comuns ao ligar os Cache Components</h2>
+<p>O primeiro é o build reclamar de dado fora do <code>&lt;Suspense&gt;</code>. Você ligou a chave, a home
+consulta o banco e o build para com a mensagem de dado não cacheado. O conserto é uma das duas escolhas que
+o recurso existe para forçar: cacheie a consulta com <code>'use cache'</code>, ou envolva o componente que
+consulta num <code>&lt;Suspense&gt;</code>. Não existe terceira opção, e é isso que torna o modelo
+previsível.</p>
+<p>O segundo é o <code>'use cache'</code> que não pega. Quase sempre porque a função não é
+<code>async</code>, porque a diretiva não é a primeira linha ou porque está escrita com aspas duplas em um
+lugar onde o compilador espera a string exata. O sintoma é sempre o mesmo: o banco recebe a consulta em
+todo pedido e você jura que marcou.</p>
+<p>O terceiro é o cache velho apresentado como bug do Next. O padeiro mudou o preço, a página continua com
+o antigo e a conclusão é “o cache não funciona”. Quase sempre falta a invalidação: o valor foi marcado com
+<code>cacheLife('hours')</code> e ninguém chamou <code>revalidateTag</code> depois de gravar. A quarta
+família, mais rara e mais grave, é a chave incompleta — o cache devolve o produto errado porque o
+<code>id</code>, o tamanho ou a loja não entrou na chave.</p>
+
+<p>Vale ter na cabeça o mapa dos quatro sintomas. Catálogo velho com o
+preço de anteontem: falta invalidação por tag, ou a validade é longa demais. Produto errado no cartão: falta
+um pedaço na chave. Banco consultado em toda visita: a diretiva não está na primeira linha, ou a função não
+é <code>async</code>. Nome de outra pessoa na tela: alguma leitura de sessão entrou na função cacheada. Os
+quatro se diagnosticam em minutos quando você sabe onde olhar — e é exatamente o que a aula de depuração de
+cache faz, duas aulas depois desta.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O objeto do cache é de todos</p>
+<p>Um componente da padaria pegou a lista de preços do cache e aplicou um desconto “na mão”, alterando o
+objeto recebido. Como o cache devolve o <em>mesmo</em> objeto para todo mundo, o desconto passou a valer
+para todos os clientes, inclusive os que chegaram depois. Valor cacheado se trata como congelado: para
+mudar, copie primeiro — e nunca escreva nele.</p>
+</div>
+
+<div class="trynext" data-goal="texto:Carrinho: R$ 4.20">
+  <p class="try-task">A promoção altera o preço direto no objeto que veio do cache, e o carrinho passa a
+  cobrar o valor promocional de quem não pediu promoção. Faça a promoção trabalhar sobre uma cópia e deixe
+  o carrinho fechar em <strong>R$ 4.20</strong> — o JavaScript escreve decimal com ponto.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/precos/page.jsx
+let guardado = null;
+
+async function lerPrecos() {
+  if (!guardado) {
+    guardado = [
+      { id: 1, nome: "Pão francês", preco: 1.2 },
+      { id: 2, nome: "Café", preco: 3 }
+    ];
+  }
+  return guardado;
+}
+
+async function Vitrine() {
+  const itens = await lerPrecos();
+  return (
+    &lt;ul&gt;
+      {itens.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}: R$ {p.preco.toFixed(2)}&lt;/li&gt;)}
+    &lt;/ul&gt;
+  );
+}
+
+async function Promocao() {
+  const itens = await lerPrecos();
+  itens[0].preco = 0.99;
+  return &lt;p&gt;Promoção do dia: {itens[0].nome} por R$ {itens[0].preco.toFixed(2)}&lt;/p&gt;;
+}
+
+async function Carrinho() {
+  const itens = await lerPrecos();
+  const total = itens.reduce((soma, p) =&gt; soma + p.preco, 0);
+  return &lt;p&gt;Carrinho: R$ {total.toFixed(2)}&lt;/p&gt;;
+}
+
+export default function Precos() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Preços&lt;/h1&gt;
+      &lt;Vitrine /&gt;
+      &lt;Promocao /&gt;
+      &lt;Carrinho /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /precos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /precos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Preços&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Pão francês: R$ 1.20&lt;/li&gt;&lt;li&gt;Café: R$ 3.00&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Promoção do dia: Pão francês por R$ 0.99&lt;/p&gt;&lt;p&gt;Carrinho: R$ 3.99&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/precos/page.jsx
+let guardado = null;
+
+async function lerPrecos() {
+  if (!guardado) {
+    guardado = [
+      { id: 1, nome: "Pão francês", preco: 1.2 },
+      { id: 2, nome: "Café", preco: 3 }
+    ];
+  }
+  return guardado;
+}
+
+async function Vitrine() {
+  const itens = await lerPrecos();
+  return (
+    &lt;ul&gt;
+      {itens.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}: R$ {p.preco.toFixed(2)}&lt;/li&gt;)}
+    &lt;/ul&gt;
+  );
+}
+
+async function Promocao() {
+  const itens = await lerPrecos();
+  const comDesconto = itens.map((p) =&gt; ({ ...p }));
+  comDesconto[0].preco = 0.99;
+  return &lt;p&gt;Promoção do dia: {comDesconto[0].nome} por R$ {comDesconto[0].preco.toFixed(2)}&lt;/p&gt;;
+}
+
+async function Carrinho() {
+  const itens = await lerPrecos();
+  const total = itens.reduce((soma, p) =&gt; soma + p.preco, 0);
+  return &lt;p&gt;Carrinho: R$ {total.toFixed(2)}&lt;/p&gt;;
+}
+
+export default function Precos() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Preços&lt;/h1&gt;
+      &lt;Vitrine /&gt;
+      &lt;Promocao /&gt;
+      &lt;Carrinho /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>10. Como saber se está funcionando</h2>
+<p>Não confie na sensação. Três sinais concretos mostram que o cache está agindo. O primeiro é o build: a
+rota que era <code>ƒ</code> passa a <code>◐</code> ou <code>○</code> quando o dado entra no shell. O segundo
+é o tempo: <code>curl -w "%{time_starttransfer}\n" -o /dev/null -s http://localhost:3000/produtos</code>
+batido duas vezes seguidas deve dar números bem diferentes na primeira e na segunda. O terceiro é o log do
+banco: se a consulta aparece uma vez a cada cinco minutos e não a cada visita, o <code>cacheLife</code> está
+valendo.</p>
+<pre class="term">$ curl -w "%{time_starttransfer}\n" -o /dev/null -s http://localhost:3000/produtos
+0.842
+$ curl -w "%{time_starttransfer}\n" -o /dev/null -s http://localhost:3000/produtos
+0.021
+</pre>
+<p>Para investigar de perto, coloque um contador visível na página — como nas caixas desta aula — e um
+<code>console.log</code> com uma marca única dentro da função cacheada. Se a marca aparece em todo pedido,
+o cache não está pegando: confira a diretiva, o <code>async</code> e se a chave está mudando sem você
+perceber. Se aparece uma vez e depois some, está guardado. E se aparece de vez em quando, você acertou a
+validade.</p>
+<p>Por fim, desconfie de cache em ambiente de desenvolvimento. O <code>next dev</code> recompila e reinicia
+por qualquer motivo, o que apaga cache em memória e faz o contador voltar a zero. Meça no
+<code>next build</code> + <code>next start</code>, que é onde o comportamento de produção aparece.</p>
+
+<div class="cenario">
+<p class="cen-titulo">Cada instância tem o seu cache</p>
+<p>Quando a padaria passou a rodar em três servidores, a Ana notou que o catálogo às vezes mudava e às vezes
+não, dependendo de qual servidor respondia. O <code>'use cache'</code> simples guarda o valor na memória
+daquela instância: três servidores, três caches. Para valer para todas, o caminho é
+<code>'use cache: remote'</code>, com um cache compartilhado configurado. Em desenvolvimento isso nunca
+aparece, porque existe um servidor só.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Marque a função de dados</p>
+<div class="ex-code">import { cacheTag } from "next/cache";
+
+async function buscarCatalogo() {
+  "<input data-answer="use cache|use-cache">";
+  cacheTag("catalogo");
+  return await db.produtos.findMany();
+}</div>
+<p class="ex-dica">Dica: é a diretiva que guarda o retorno da função e precisa ser a primeira linha do
+corpo. Sem ela, o <code>cacheTag</code> não tem o que etiquetar e a consulta roda em todo pedido.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que forma a chave de um valor guardado com
+<code>'use cache'</code>?</p>
+<label><input type="radio" name="q1"> o nome do arquivo e o horário da última consulta</label>
+<label><input type="radio" name="q1"> os argumentos da função (e as props do componente)</label>
+<label><input type="radio" name="q1"> o cookie de quem fez o pedido</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual destes valores <em>não</em> pode ser lido dentro de
+uma função com <code>'use cache'</code>?</p>
+<label><input type="radio" name="q2"> o resultado de uma consulta ao banco</label>
+<label><input type="radio" name="q2"> uma lista fixa de categorias</label>
+<label><input type="radio" name="q2"> <code>cookies()</code>, a sessão de quem pediu</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O padeiro mudou o preço e a página continua com o
+antigo. O que faltou?</p>
+<label><input type="radio" name="q3"> invalidar a tag do catálogo com <code>revalidateTag</code></label>
+<label><input type="radio" name="q3"> reiniciar o computador</label>
+<label><input type="radio" name="q3"> trocar <code>'use cache'</code> por <code>useState</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>No Next.js 16, cachear é escolha explícita: com <code>cacheComponents: true</code> no
+<code>next.config.ts</code>, buscar dados é dinâmico por padrão e só fica guardado o que você marcar com
+<code>'use cache'</code> — sempre em uma função <code>async</code>, sempre na primeira linha do corpo. A
+chave nasce dos argumentos (e das props), então tudo o que muda o resultado precisa ser argumento: é assim
+que o <code>id</code> deixa de ser esquecido e que o nome do cliente deixa de vazar. <code>cacheLife</code>
+define a validade (<code>seconds</code>, <code>minutes</code>, <code>hours</code>, <code>days</code>,
+<code>weeks</code>, <code>max</code>) e <code>cacheTag</code> dá o nome que a invalidação vai usar.
+<code>cookies()</code>, <code>headers()</code>, <code>searchParams</code> e sessão não entram: leia fora e
+passe como argumento. E trate o valor cacheado como congelado — copie antes de alterar. Na próxima aula você
+aprende a derrubar esse cache na hora certa, por tag.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

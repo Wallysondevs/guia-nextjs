@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atualização otimista | Guia Next.js</title>
+<meta name="description" content="Atualização otimista com useOptimistic: mostrar o item antes da confirmação, desfazer quando o servidor recusa e não duplicar quando ele confirma.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Atualização <span class="hl">otimista</span></h1>
+<p class="intro">A Ana adiciona o pão de queijo ao pedido e espera meio segundo olhando para a lista parada. É
+pouco tempo e é tempo demais: a mão dela já está no próximo botão. Atualização otimista é a resposta — a tela
+mostra o item <em>antes</em> de o servidor confirmar, como se já tivesse dado certo, e desfaz o enfeite se algo
+der errado no caminho. Nesta aula ela aprende o <code>useOptimistic</code>, a regra da lista nova e o que fazer
+quando a resposta chega.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que mostrar o resultado antes da confirmação do servidor.</li>
+  <li>A anatomia do <code>useOptimistic</code>: estado real, função de junção e valor otimista.</li>
+  <li>Por que a função precisa devolver uma lista nova em vez de alterar a antiga.</li>
+  <li>Como desfazer quando a action recusa.</li>
+  <li>Como evitar o item duplicado quando a confirmação chega.</li>
+  <li>Onde a atualização otimista não deve ser usada.</li>
+</ul>
+</div>
+
+<h2>1. Os dois segundos que a Ana não vê</h2>
+<p>Clique no botão “Adicionar ao pedido”. A action viaja, o servidor grava, a resposta volta, e só então o React
+redesenha a lista com o item novo. O caminho inteiro leva entre trezentos milissegundos e dois segundos — pouco
+para um computador, muito para quem está decidindo o que comprar.</p>
+<p>Nesse intervalo acontece o de sempre: a pessoa clica de novo. Ou clica em outra coisa, porque nada na tela
+respondeu. Ou desiste e fecha a página. O problema não é a lentidão do servidor: é a falta de sinal. E a solução
+mais elegante não é acelerar o banco — é fingir, com honestidade, que já deu certo.</p>
+<p>“Fingir com honestidade” é a definição de atualização otimista. A tela mostra o resultado provável na hora,
+marca esse resultado como provisório e, quando o servidor responde, troca o provisório pelo definitivo. Se o
+servidor recusar, a tela volta atrás e avisa. O ganho é a percepção de instantaneidade; o custo é o código de
+desfazer, que precisa existir.</p>
+
+<h2>2. O que significa “otimista”</h2>
+<p>O nome vem de otimismo no sentido de aposta: você aposta que a action vai dar certo. A aposta é boa porque a
+maioria das ações dá certo — a conexão existe, os campos estão preenchidos, o servidor está de pé. Em troca de
+uma aposta razoável, a interface fica instantânea.</p>
+<p>O que a tela mostra durante a aposta não é o estado real: é o estado real mais a previsão. Essa distinção é a
+chave do assunto e a origem de quase todo bug. O estado real continua sendo o que veio do servidor; o otimista é
+um enfeite em cima dele, que se desfaz sozinho quando o enfeite não é mais necessário.</p>
+<p>E o que não pode ser otimista? Tudo o que envolve dinheiro, estoque e exclusão. Mostrar “pagamento aprovado”
+antes da confirmação da operadora é um erro grave; mostrar “pedido adicionado” antes de gravar é uma gentileza.
+A regra prática: se o erro custa dinheiro ou apaga dado, espere; se o erro custa um “ops”, otimize.</p>
+
+<h2>3. A anatomia do <code>useOptimistic</code></h2>
+<p>O hook é curto de ler: você passa o estado de verdade, uma função que junta a previsão ao estado e recebe de
+volta a lista que a tela deve desenhar. Não há estado paralelo para sincronizar, nem <code>useEffect</code> para
+limpar depois: o React guarda a previsão enquanto a action está em andamento e a descarta quando ela termina.</p>
+
+<dl class="anatomy">
+<dt>useOptimistic(pedidos, juntar)</dt>
+<dd>O primeiro argumento é o estado real, o que veio do servidor. O segundo é a função de junção. O retorno é
+uma lista que pode ser igual à real (fora do envio) ou maior que ela (durante o envio).</dd>
+<dt>pedidos</dt>
+<dd>A lista confirmada. Quem lê do banco é o Server Component; ela chega como prop ou como resultado de um
+<code>await</code> e não muda enquanto o enfeite está no ar.</dd>
+<dt>juntar(atual, novo)</dt>
+<dd>Recebe a lista atual e o valor que você passou na hora do envio. Precisa <strong>devolver</strong> uma lista
+nova, sem alterar a que recebeu — o React compara referências para saber o que mudou.</dd>
+<dt>[otimistas, adicionar]</dt>
+<dd>O par devolvido: a lista para desenhar e a função que registra a previsão. Essa função só pode ser chamada
+dentro de uma action ou de uma transição, nunca solta no corpo do componente.</dd>
+</dl>
+
+<p>O último ponto é o mais importante e o mais esquecido: a função <code>adicionar</code> existe apenas dentro do
+envio. Chamar no clique de um botão comum, fora de uma transição, produz o erro <em>An optimistic state update
+occurred outside a transition or action</em>. Não é limitação: é o que garante que o React saiba quando começar
+e quando terminar a previsão.</p>
+
+<h2>4. A função devolve lista nova</h2>
+<p>O erro clássico do iniciante é usar <code>push</code> dentro da função de junção. O código parece funcionar —
+o item aparece na tela — e cria um estrago silencioso: a lista do servidor, que deveria continuar sendo a
+verdade, também ganha o item. O React compara referências; quando você altera a lista original, as duas listas
+passam a ser a mesma, e a previsão deixa de ser previsão.</p>
+<p>A forma correta é a mesma que você usa em qualquer atualização de estado no React: criar uma lista nova com
+espalhamento, <code>[...atual, novo]</code>. Assim, a lista confirmada continua com dois itens enquanto a lista
+da tela tem três, e o React sabe exatamente qual é qual.</p>
+
+<div class="trynext" data-goal="texto:No servidor: 1">
+  <p class="try-task">A função de junção usa <code>push</code> e contamina a lista do servidor: as duas contagens
+  mostram dois. Faça a previsão viver só na tela — a lista do servidor tem de continuar com um pedido.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedidos/page.jsx
+const confirmados = [{ id: 1, nome: "Pão francês" }];
+
+function juntar(lista, novo) {
+  lista.push(novo);
+  return lista;
+}
+
+export default function Pedidos() {
+  const naTela = juntar(confirmados, { id: 2, nome: "Pão de queijo" });
+
+  return (
+    &lt;div&gt;
+      &lt;p&gt;No servidor: {confirmados.length}&lt;/p&gt;
+      &lt;p&gt;Na tela: {naTela.length}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /pedidos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedidos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;No servidor: 2&lt;/p&gt;&lt;p&gt;Na tela: 2&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedidos/page.jsx
+const confirmados = [{ id: 1, nome: "Pão francês" }];
+
+function juntar(lista, novo) {
+  return [...lista, novo];
+}
+
+export default function Pedidos() {
+  const naTela = juntar(confirmados, { id: 2, nome: "Pão de queijo" });
+
+  return (
+    &lt;div&gt;
+      &lt;p&gt;No servidor: {confirmados.length}&lt;/p&gt;
+      &lt;p&gt;Na tela: {naTela.length}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. O item provisório na tela</h2>
+<p>Com a lista junta, falta contar ao usuário que aquele item é provisório. Existem três sinais que funcionam
+juntos: um marcador textual (“enviando…”), uma aparência mais apagada e um <code>aria-live</code> que anuncia a
+mudança. O item provisório também precisa de um <code>id</code> próprio, porque ele ainda não tem o
+identificador que o banco vai gerar.</p>
+<p>Esse <code>id</code> provisório costuma ser uma string com prefixo, como <code>"tmp-2"</code>. O prefixo
+facilita a limpeza depois: quando a resposta chega, tudo que começa com <code>tmp-</code> sai da lista. E evita
+colisão com os <code>id</code> numéricos que vêm do banco, que é o que quebraria a <code>key</code> do
+<code>map</code>.</p>
+
+<pre class="file" data-file="app/pedidos/lista-otimista.jsx">"use client";
+
+import { useOptimistic } from "react";
+
+export function ListaOtimista({ pedidos, adicionarPedido }) {
+  const [naTela, adicionar] = useOptimistic(pedidos, (atual, novo) =&gt; [
+    ...atual,
+    { ...novo, id: "tmp-" + novo.nome, enviando: true }
+  ]);
+
+  async function enviar(formData) {
+    adicionar({ nome: String(formData.get("nome")) });
+    await adicionarPedido(formData);
+  }
+
+  return (
+    &lt;div&gt;
+      &lt;ul&gt;
+        {naTela.map((pedido) =&gt; (
+          &lt;li key={pedido.id} className={pedido.enviando ? "pendente" : ""}&gt;
+            {pedido.nome}
+            {pedido.enviando ? &lt;small&gt; (enviando…)&lt;/small&gt; : null}
+          &lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+      &lt;form action={enviar}&gt;
+        &lt;input name="nome" /&gt;
+        &lt;button type="submit"&gt;Adicionar&lt;/button&gt;
+      &lt;/form&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+
+<p>Repare na ordem das duas linhas de dentro de <code>enviar</code>: primeiro <code>adicionar</code>, que registra
+a previsão, depois <code>await adicionarPedido</code>, que conversa com o servidor. Se a ordem se inverter, a
+previsão chega tarde — depois de a resposta já ter voltado — e o item pisca sem necessidade.</p>
+
+<div class="trynext" data-goal="texto:Pão de queijo">
+  <p class="try-task">A função de junção devolve a lista como está, então nada aparece antes da resposta. Faça o
+  pão de queijo entrar na tela com o marcador de envio.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedidos/page.jsx
+const confirmados = [{ id: 1, nome: "Pão francês", enviando: false }];
+
+function juntar(lista, nome) {
+  return lista;
+}
+
+export default function Pedidos() {
+  const naTela = juntar(confirmados, "Pão de queijo");
+
+  return (
+    &lt;ul&gt;
+      {naTela.map((pedido) =&gt; (
+        &lt;li key={pedido.id}&gt;
+          {pedido.nome}
+          {pedido.enviando ? &lt;small&gt; (enviando…)&lt;/small&gt; : null}
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /pedidos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedidos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedidos/page.jsx
+const confirmados = [{ id: 1, nome: "Pão francês", enviando: false }];
+
+function juntar(lista, nome) {
+  return [...lista, { id: "tmp-" + nome, nome, enviando: true }];
+}
+
+export default function Pedidos() {
+  const naTela = juntar(confirmados, "Pão de queijo");
+
+  return (
+    &lt;ul&gt;
+      {naTela.map((pedido) =&gt; (
+        &lt;li key={pedido.id}&gt;
+          {pedido.nome}
+          {pedido.enviando ? &lt;small&gt; (enviando…)&lt;/small&gt; : null}
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. Quando o servidor recusa, a tela volta atrás</h2>
+<p>A previsão vive enquanto a action está em andamento. Quando ela termina com erro, o React descarta a previsão
+e redesenha a lista com o estado real — e é por isso que o item provisório desaparece sozinho. O que não
+desaparece sozinho é a mensagem: alguém precisa contar à Ana que o pão de queijo não entrou, e por quê.</p>
+<p>Esse é o momento em que a atualização otimista deixa de ser um truque e vira uma promessa cumprida ou
+desfeita. Se você não avisa, a pessoa vê o item sumir e conclui que a interface é instável. Se avisa, ela
+entende: “não deu, tente de novo”.</p>
+
+<div class="trynext" data-goal="texto:A lista voltou ao que era">
+  <p class="try-task">O pão de queijo foi recusado pelo servidor, mas a função de desfazer não tira nada e o item
+  continua na tela. Faça o item provisório sair e a mensagem de retorno aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedidos/page.jsx
+const confirmados = [{ id: 1, nome: "Pão francês" }];
+const provisorio = { id: "tmp-2", nome: "Pão de queijo" };
+
+function desfazer(lista) {
+  return lista;
+}
+
+export default function Pedidos() {
+  const naTela = desfazer([...confirmados, provisorio]);
+
+  return (
+    &lt;div&gt;
+      {naTela.length &gt; 1
+        ? &lt;p&gt;O pão de queijo continua na tela.&lt;/p&gt;
+        : &lt;p&gt;A lista voltou ao que era.&lt;/p&gt;}
+      &lt;p&gt;{naTela.length} pedido(s)&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /pedidos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedidos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;O pão de queijo continua na tela.&lt;/p&gt;&lt;p&gt;2 pedido(s)&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedidos/page.jsx
+const confirmados = [{ id: 1, nome: "Pão francês" }];
+const provisorio = { id: "tmp-2", nome: "Pão de queijo" };
+
+function desfazer(lista) {
+  return lista.filter((pedido) =&gt; !String(pedido.id).startsWith("tmp-"));
+}
+
+export default function Pedidos() {
+  const naTela = desfazer([...confirmados, provisorio]);
+
+  return (
+    &lt;div&gt;
+      {naTela.length &gt; 1
+        ? &lt;p&gt;O pão de queijo continua na tela.&lt;/p&gt;
+        : &lt;p&gt;A lista voltou ao que era.&lt;/p&gt;}
+      &lt;p&gt;{naTela.length} pedido(s)&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O item sumiu sem explicação</p>
+<p>A previsão foi descartada quando a action falhou, e nada foi dito. A Ana viu o pão de queijo aparecer e
+desaparecer em meio segundo e concluiu que o site era instável. Mensagem de erro é parte da atualização
+otimista: sem ela, o recurso vira defeito.</p>
+</div>
+
+<h2>7. Quando o servidor confirma, o item não pode duplicar</h2>
+<p>O outro lado da mesma moeda. Quando a action dá certo, o React descarta a previsão e a lista real — agora com
+o item gravado — assume o lugar. Se o seu código somar as duas listas na tela, o item aparece duas vezes: uma com
+o <code>id</code> provisório e outra com o <code>id</code> do banco. É o bug mais comum do recurso.</p>
+<p>A causa é sempre a mesma: a previsão não sabe que já foi confirmada. Quem sabe é a action. Por isso a regra é
+simples: enquanto a action está em andamento, desenhe real + previsão; quando ela termina, desenhe só o real. O
+<code>useOptimistic</code> faz isso por você; se você implementou o controle na mão, precisa fazer o mesmo.</p>
+
+<div class="trynext" data-goal="texto:2 pedidos na tela">
+  <p class="try-task">O servidor confirmou o pedido e a tela conta três: o item real e o provisório do mesmo pão.
+  Faça a contagem ficar certa quando a confirmação já chegou.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedidos/page.jsx
+const confirmados = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Pão de queijo" }
+];
+const provisorios = [{ id: "tmp-2", nome: "Pão de queijo" }];
+
+function juntar(reais, previstos, jaConfirmado) {
+  return [...reais, ...previstos];
+}
+
+export default function Pedidos() {
+  const naTela = juntar(confirmados, provisorios, true);
+  return &lt;p&gt;{naTela.length} pedidos na tela&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /pedidos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedidos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;3 pedidos na tela&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedidos/page.jsx
+const confirmados = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Pão de queijo" }
+];
+const provisorios = [{ id: "tmp-2", nome: "Pão de queijo" }];
+
+function juntar(reais, previstos, jaConfirmado) {
+  return jaConfirmado ? reais : [...reais, ...previstos];
+}
+
+export default function Pedidos() {
+  const naTela = juntar(confirmados, provisorios, true);
+  return &lt;p&gt;{naTela.length} pedidos na tela&lt;/p&gt;;
+}</pre>
+</div>
+
+<h2>8. A otimista não substitui o <code>pending</code></h2>
+<p>Parece que, com o item já na tela, o botão pode ficar liberado. Pode, mas não deve: durante o envio, clicar de
+novo dispara outra previsão e, provavelmente, outro pedido. A atualização otimista resolve a <em>espera
+visual</em>; o botão desabilitado resolve o <em>clique repetido</em>. São dois problemas e duas soluções.</p>
+<p>Na prática você combina as duas ferramentas da mesma família: <code>useOptimistic</code> para a lista,
+<code>useFormStatus</code> ou o <code>pending</code> do <code>useActionState</code> para o botão. A tela mostra o
+item na hora e o botão diz “Adicionando…”, desabilitado, até a resposta chegar.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Momento</th><th>Lista na tela</th><th>Botão</th><th>Mensagem</th></tr></thead>
+<tbody>
+<tr><td>antes do clique</td><td>só os confirmados</td><td>habilitado</td><td>nenhuma</td></tr>
+<tr><td>enviando</td><td>confirmados + provisório com marcador</td><td>desabilitado, “Adicionando…”</td><td>“enviando…” no item</td></tr>
+<tr><td>o servidor confirmou</td><td>só os confirmados, agora com o item real</td><td>habilitado</td><td>“pedido adicionado”</td></tr>
+<tr><td>o servidor recusou</td><td>só os confirmados, sem o provisório</td><td>habilitado</td><td>“não foi possível adicionar”</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>9. Onde não usar</h2>
+<p>Existe uma família de ações em que a aposta não vale a pena. Pagamento é o exemplo óbvio: mostrar “aprovado”
+antes da confirmação da operadora é mentir sobre dinheiro. Exclusão é o segundo: o item some da tela e, se o
+servidor recusar, ele volta — e a pessoa já tinha se despedido dele. Estoque é o terceiro: dois clientes podem
+ver “disponível” ao mesmo tempo e brigar pela última broa.</p>
+<p>Nesses casos, o certo é esperar com um sinal claro de espera: botão desabilitado, texto “processando” e, no
+caso de pagamento, uma tela de confirmação. A lentidão honesta é melhor que a velocidade mentirosa.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O comprovante de pagamento saiu antes da hora</p>
+<p>A tela mostrou “Pagamento aprovado” assim que a Ana clicou, usando a mesma receita da lista de pedidos. A
+operadora demorou quatro segundos e recusou o cartão. A mensagem de erro chegou depois do comprovante, e a Ana
+ficou com a impressão de que a padaria havia cobrado duas vezes. Dinheiro não entra na lista do otimismo.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A previsão foi chamada fora da action</p>
+<p>Você chamou a função de adicionar no <code>onClick</code> de um botão comum, sem <code>startTransition</code> e
+sem action. O React responde com <em>An optimistic state update occurred outside a transition or action</em> e
+nada aparece. A previsão precisa de um começo e de um fim que o React possa medir: use a função de dentro de uma
+action de formulário, ou envolva a chamada em <code>startTransition</code>.</p>
+</div>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Causa</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>o item aparece duas vezes</td><td>a tela soma real e previsão depois da confirmação</td><td>desenhar só o real quando a action termina</td></tr>
+<tr><td>a lista real ganhou o item provisório</td><td><code>push</code> dentro da função de junção</td><td>devolver <code>[...lista, novo]</code></td></tr>
+<tr><td>erro de “outside a transition”</td><td>previsão chamada fora de action</td><td>chamar dentro da action ou de <code>startTransition</code></td></tr>
+<tr><td>o botão dispara dois pedidos</td><td>falta o estado pendente no botão</td><td>desabilitar com <code>useFormStatus</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. O que muda no terminal</h2>
+<p>A atualização otimista não muda nada no servidor: a action continua sendo uma só, com uma requisição por
+clique. O que muda é o tempo que a pessoa espera antes de clicar de novo — e isso aparece no terminal como uma
+linha a menos. Antes, dois cliques viravam dois <code>POST</code>; depois, um só.</p>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.1s
+ ✓ Compiled /pedidos in 344ms
+
+ POST /pedidos 200 in 612ms
+ POST /pedidos 200 in 587ms
+</pre>
+
+<p>Duas linhas, dois pedidos de pão de queijo. Com o item aparecendo na hora e o botão desabilitado, o segundo
+clique não acontece e sobra uma linha. Já o caminho de erro mostra o mesmo <code>POST</code> com a resposta de
+recusa — e é essa resposta que faz a previsão ser descartada.</p>
+
+<pre class="term"> POST /pedidos 200 in 598ms
+Erro na action: produto fora de estoque
+ POST /pedidos 200 in 22ms
+</pre>
+
+<p>A primeira linha foi o envio que parecia ter dado certo (por isso o item apareceu). A segunda foi outro
+envio, recusado rápido, com o erro impresso no terminal do servidor e a previsão descartada na tela. Repare que
+o status continua <code>200</code>: recusar um pedido por regra de negócio é uma resposta normal, não uma falha
+de servidor — a mesma lição da aula de validação.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a junção otimista</p>
+<div class="ex-code">const [naTela, adicionar] = useOptimistic(
+  pedidos,
+  (atual, novo) =&gt; <input data-answer="[...atual, novo]|[ ...atual, novo ]"> 
+);
+
+async function enviar(formData) {
+  <input data-answer="adicionar">({ nome: String(formData.get("nome")) });
+  await adicionarPedido(formData);
+}</div>
+<p class="ex-dica">Dica: a função de junção devolve uma lista nova com o item no fim — sem <code>push</code> —, e
+a primeira linha de dentro de <code>enviar</code> registra a previsão antes de conversar com o servidor.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que a tela mostra enquanto a action está em andamento?</p>
+<label><input type="radio" name="q1"> só o estado real, como antes</label>
+<label><input type="radio" name="q1"> o estado real somado à previsão</label>
+<label><input type="radio" name="q1"> uma cópia do banco de dados</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Por que não usar <code>push</code> na função de junção?</p>
+<label><input type="radio" name="q2"> porque <code>push</code> é lento em listas grandes</label>
+<label><input type="radio" name="q2"> porque o React proíbe arrays dentro de hooks</label>
+<label><input type="radio" name="q2"> porque altera a lista real, que deveria continuar intacta</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Quando o servidor recusa, o que acontece com a previsão?</p>
+<label><input type="radio" name="q3"> é descartada e a lista real volta a valer</label>
+<label><input type="radio" name="q3"> fica na tela para sempre, como histórico</label>
+<label><input type="radio" name="q3"> é gravada no banco como pedido pendente</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Atualização otimista é mostrar o resultado provável antes da confirmação, com um marcador de que ele é
+provisório. No React, o <code>useOptimistic</code> recebe o estado real e uma função de junção que devolve uma
+lista nova — nunca altera a que recebeu —, e devolve o par <code>[naTela, adicionar]</code>, usado dentro de
+uma action ou de uma transição. Enquanto a action roda, a tela mostra real + previsão; quando ela confirma, a
+previsão é descartada e o item real assume o lugar, sem duplicar; quando recusa, a previsão some e a mensagem de
+erro precisa aparecer. O botão continua dependendo do <code>pending</code>, porque previsão não impede clique
+repetido. E há lugares onde otimizar é mentir: pagamento, exclusão e estoque esperam a confirmação. Na próxima
+aula o assunto muda de lado: em vez de formulário, você escreve a API da padaria com Route Handlers.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

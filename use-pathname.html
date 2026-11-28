@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>usePathname | Guia Next.js</title>
+<meta name="description" content="O usePathname do App Router na padaria da Ana: use client, o caminho sem query, menu com item ativo, comparação com startsWith, trilha de navegação e os erros do primeiro dia.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>O <span class="hl">usePathname</span></h1>
+<p class="intro">O menu da padaria está lá, bonito, com os três links — e nenhum deles diz ao cliente onde
+ele está agora. A Ana quer o item da página atual pintado de outra cor, e para isso precisa de uma
+informação que o HTML não carrega: o caminho que o navegador está visitando. Nesta aula ela conhece o
+<code>usePathname</code>, o gancho que devolve essa string, aprende o que vem e o que não vem nela, marca
+o item ativo sem enganar o “Início”, monta uma trilha de navegação e reconhece as comparações que parecem
+certas e não são.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que o <code>usePathname</code> devolve — e o que ele não devolve.</li>
+  <li>De onde ele vem e por que exige <code>"use client"</code>.</li>
+  <li>Como marcar o item ativo de um menu sem marcar todos.</li>
+  <li>Por que <code>startsWith("/")</code> é sempre verdadeiro.</li>
+  <li>Como montar uma trilha de navegação quebrando o caminho em pedaços.</li>
+  <li>Quando a resposta é <code>useSearchParams</code> ou <code>useParams</code>, não ele.</li>
+</ul>
+</div>
+
+<h2>1. O menu que precisa dizer onde o cliente está</h2>
+<p>Toda loja tem o mesmo problema de orientação: o cliente entra no catálogo, clica em pão, clica em
+café, e em algum momento se pergunta onde está. Um menu que destaca o item da página atual resolve isso
+sem uma palavra. É o detalhe que separa um site que parece pronto de um site que parece cuidado.</p>
+<p>O obstáculo é que o HTML não carrega essa informação. O servidor monta a página e manda o mesmo menu
+para todo mundo: ele não sabe — ou não deveria precisar saber — qual endereço o navegador está
+mostrando. Quem sabe é o navegador, no instante do clique. Para pintar o item certo, o componente
+precisa perguntar ao Next “qual é o caminho agora?” — e a resposta vem de um gancho.</p>
+<p>Esse gancho é o <code>usePathname</code>, do módulo <code>next/navigation</code>. Ele devolve uma
+string com o caminho da rota atual, do jeito que aparece na barra de endereços — sem o domínio, sem a
+query string e sem o <code>#</code>. Com essa string na mão, comparar é fácil; o difícil é comparar do
+jeito certo, e é aí que a aula fica interessante.</p>
+
+<h2>2. O que o gancho devolve, exatamente</h2>
+<p>Em <code>http://localhost:3000/produtos/7?cupom=PAO10</code>, o <code>usePathname</code> devolve
+<code>"/produtos/7"</code>. Em <code>http://localhost:3000/</code>, devolve <code>"/"</code>. Em
+<code>/cafe</code>, devolve <code>"/cafe"</code>. Repare em três coisas: sempre começa com barra, nunca
+termina com barra (a não ser que o caminho seja só a barra) e nunca traz o domínio.</p>
+<p>A query string fica de fora, e isso é uma decisão de desenho: o caminho identifica a página, a query
+identifica um estado dentro dela. O cupom, o filtro, a página da lista são assunto do
+<code>useSearchParams</code>. Se você comparar caminho achando que está comparando endereço completo, o
+menu vai marcar o item certo e o filtro vai parecer inexistente.</p>
+<p>O valor também é o caminho concreto, não o padrão da pasta. Numa rota dinâmica
+<code>app/produtos/[id]/page.jsx</code>, visitada em <code>/produtos/7</code>, o gancho devolve
+<code>"/produtos/7"</code> — não <code>"/produtos/[id]"</code>. Quem precisa do valor cru do parâmetro
+usa <code>useParams</code>, que devolve um objeto. São perguntas diferentes, com ganchos diferentes.</p>
+<p>Uma boa notícia para quem se preocupa com o primeiro segundo: o Next já conhece o caminho no momento
+em que monta a resposta. O menu chega ao navegador com a classe certa no HTML, e não há aquele pisca de
+“acende depois”. O gancho não é uma consulta que espera o JavaScript carregar; é um valor que o
+componente recebe no desenho, como uma prop.</p>
+<p>E o que fazer quando o caminho é a raiz? Em <code>/</code> o gancho devolve uma string de um caractere,
+<code>"/"</code>, e não uma string vazia. Isso importa nas comparações: quem testa
+<code>if (caminho)</code> achando que a raiz é falsa vai marcar o Início como “fora da vitrine” justo na
+vitrine. Compare com <code>"/"</code>, nunca com vazio.</p>
+
+<h2>3. A anatomia do <code>usePathname</code></h2>
+<p>O uso é curto: importar de <code>next/navigation</code>, marcar o arquivo como cliente e chamar o
+gancho dentro do componente. O valor volta como string e pode ser usado direto no JSX ou em qualquer
+comparação.</p>
+<pre class="term">"use client";
+
+import { usePathname } from "next/navigation";
+
+export default function Menu() {
+  const caminho = usePathname();
+
+  return (
+    &lt;nav aria-label="Seções da padaria"&gt;
+      &lt;a href="/" className={caminho === "/" ? "ativo" : ""}&gt;Início&lt;/a&gt;
+      &lt;a href="/pao" className={caminho === "/pao" ? "ativo" : ""}&gt;Pão&lt;/a&gt;
+      &lt;a href="/cafe" className={caminho === "/cafe" ? "ativo" : ""}&gt;Café&lt;/a&gt;
+    &lt;/nav&gt;
+  );
+}
+</pre>
+<p>Não há estado, não há efeito, não há <code>useEffect</code> para “escutar a mudança de rota”. O
+componente lê o valor na renderização e o Next o renderiza de novo quando o caminho muda. Guardar o
+caminho em <code>useState</code> é o erro mais comum de quem vem de outra biblioteca: o estado
+envelhece, o caminho não.</p>
+
+<dl class="anatomy">
+<dt>import &#123; usePathname &#125; from "next/navigation"</dt>
+<dd>Export nomeado, com chaves. O módulo é o mesmo do <code>useRouter</code>; o antigo
+<code>next/router</code> é do Pages Router e não serve aqui.</dd>
+<dt>"use client"</dt>
+<dd>Primeira linha do arquivo. Sem ela, o gancho derruba a renderização com a mensagem de Client
+Component.</dd>
+<dt>usePathname()</dt>
+<dd>Devolve o caminho atual como string: <code>"/"</code>, <code>"/pao"</code>,
+<code>"/produtos/7"</code>. Sem domínio, sem query, sem <code>#</code>.</dd>
+<dt>caminho === "/pao"</dt>
+<dd>A comparação do dia a dia. Igualdade exata evita que <code>/pao</code> case com
+<code>/pao-de-queijo</code>.</dd>
+<dt>caminho.startsWith("/produtos")</dt>
+<dd>Útil para seções com subpáginas. Precisa de cuidado com a barra: <code>"/"</code> é prefixo de
+tudo.</dd>
+</dl>
+
+<h2>4. O item ativo do menu</h2>
+<p>Com o caminho em mãos, o menu vira uma conta simples: para cada item, o <code>className</code> recebe
+<code>"ativo"</code> quando o <code>href</code> daquele item é igual ao caminho. O CSS global cuida do
+resto — cor, peso da fonte, a barrinha embaixo. O HTML final mostra a classe no lugar certo, e é isso que
+a caixa abaixo confere.</p>
+<p>Repare que o menu é o mesmo componente para todas as páginas. Ele não recebe o caminho por prop nem
+consulta o servidor: ele lê o caminho do próprio Next. É por isso que um menu escrito no layout
+funciona em qualquer rota sem nenhuma fiação extra.</p>
+
+<p>Só a cor não basta. Quem usa leitor de tela não vê a barrinha embaixo do item: ouve o nome do link.
+O jeito correto de dizer “este é a página atual” é o atributo <code>aria-current="page"</code>, que vai
+junto com a classe. O CSS continua fazendo o trabalho visual; o atributo faz o trabalho de quem não vê.
+Na padaria, o menu com os dois é o que passa numa auditoria de acessibilidade sem uma nota de
+correção.</p>
+
+<div class="trynext" data-goal="texto:href=&quot;/pao&quot; class=&quot;ativo&quot;">
+  <p class="try-task">O caminho atual é <code>/pao</code>, mas a classe está presa no “Início”: o item
+  errado aparece destacado. Troque a comparação fixa por uma que use o caminho e rode até a classe
+  <code>ativo</code> cair no link do pão.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+"use client";
+
+// No seu projeto: const caminho = usePathname();
+const caminho = "/pao";
+
+const itens = [
+  { href: "/", nome: "Início" },
+  { href: "/pao", nome: "Pão" },
+  { href: "/cafe", nome: "Café" }
+];
+
+export default function Home() {
+  return (
+    &lt;nav&gt;
+      {itens.map((i) =&gt; (
+        &lt;a key={i.href} href={i.href} className={i.href === "/" ? "ativo" : ""}&gt;{i.nome}&lt;/a&gt;
+      ))}
+    &lt;/nav&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;nav&gt;&lt;a href="/" class="ativo"&gt;Início&lt;/a&gt;&lt;a href="/pao" class=""&gt;Pão&lt;/a&gt;&lt;a href="/cafe" class=""&gt;Café&lt;/a&gt;&lt;/nav&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+"use client";
+
+// No seu projeto: const caminho = usePathname();
+const caminho = "/pao";
+
+const itens = [
+  { href: "/", nome: "Início" },
+  { href: "/pao", nome: "Pão" },
+  { href: "/cafe", nome: "Café" }
+];
+
+export default function Home() {
+  return (
+    &lt;nav&gt;
+      {itens.map((i) =&gt; (
+        &lt;a key={i.href} href={i.href} className={i.href === caminho ? "ativo" : ""}&gt;{i.nome}&lt;/a&gt;
+      ))}
+    &lt;/nav&gt;
+  );
+}</pre>
+</div>
+
+<p>Como nas outras caixas deste guia, o motor não roda ganchos: os componentes são chamados como função
+pura e <code>usePathname()</code> derrubaria o render. Por isso o valor que o gancho devolveria aparece
+como uma constante comentada — e a missão é sobre o que você faz com ele. No seu projeto, em
+<code>/home/ana/padaria</code>, a linha é <code>const caminho = usePathname();</code>.</p>
+
+<h2>5. Igualdade, <code>startsWith</code> e a barra que engana</h2>
+<p>Comparar caminho parece trivial até o menu marcar dois itens ao mesmo tempo. O culpado costuma ser o
+<code>startsWith</code>. A barra é prefixo de todos os endereços: <code>"/pao".startsWith("/")</code> é
+verdadeiro, <code>"/cafe".startsWith("/")</code> também. Se o item “Início” usa <code>"/"</code> e você
+pergunta “o caminho começa com o href deste item?”, a resposta é sempre sim — e o Início fica aceso em
+toda página.</p>
+<p>O mesmo problema aparece com itens que compartilham começo: <code>"/produtos"</code> é prefixo de
+<code>"/produtos/pao"</code> e de <code>"/produtos-de-limpeza"</code>. Para uma seção com subpáginas, o
+teste honesto é <code>caminho === href || caminho.startsWith(href + "/")</code>: igual, ou o href seguido
+de barra. O sinal de mais é o que impede o casamento com o vizinho de nome parecido.</p>
+<p>Para o Início, não há atalho: ele só está ativo quando o caminho é exatamente <code>"/"</code>. Um
+caso especial de uma linha, e o menu inteiro para de mentir.</p>
+
+<div class="trynext" data-goal="texto:href=&quot;/&quot; class=&quot;&quot;">
+  <p class="try-task">O caminho atual é <code>/pao</code>, mas o Início também aparece destacado: a
+  comparação usa prefixo e a barra casa com tudo. Faça o Início perder a classe quando não for a página
+  atual e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+"use client";
+
+// No seu projeto: const caminho = usePathname();
+const caminho = "/pao";
+
+const itens = [
+  { href: "/", nome: "Início" },
+  { href: "/pao", nome: "Pão" },
+  { href: "/cafe", nome: "Café" }
+];
+
+const ativo = (href) =&gt; caminho.startsWith(href);
+
+export default function Home() {
+  return (
+    &lt;nav&gt;
+      {itens.map((i) =&gt; (
+        &lt;a key={i.href} href={i.href} className={ativo(i.href) ? "ativo" : ""}&gt;{i.nome}&lt;/a&gt;
+      ))}
+    &lt;/nav&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;nav&gt;&lt;a href="/" class="ativo"&gt;Início&lt;/a&gt;&lt;a href="/pao" class="ativo"&gt;Pão&lt;/a&gt;&lt;a href="/cafe" class=""&gt;Café&lt;/a&gt;&lt;/nav&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+"use client";
+
+// No seu projeto: const caminho = usePathname();
+const caminho = "/pao";
+
+const itens = [
+  { href: "/", nome: "Início" },
+  { href: "/pao", nome: "Pão" },
+  { href: "/cafe", nome: "Café" }
+];
+
+const ativo = (href) =&gt; href === "/" ? caminho === "/" : caminho === href || caminho.startsWith(href + "/");
+
+export default function Home() {
+  return (
+    &lt;nav&gt;
+      {itens.map((i) =&gt; (
+        &lt;a key={i.href} href={i.href} className={ativo(i.href) ? "ativo" : ""}&gt;{i.nome}&lt;/a&gt;
+      ))}
+    &lt;/nav&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. Trilha de navegação: quebrando o caminho</h2>
+<p>A trilha — aquele “Início / Produtos / Pão” no alto da página — é a mesma informação do menu, contada
+em ordem. Com o caminho em string, a conta é direta: tirar a barra inicial, separar por barra e ir
+acumulando os pedaços. Cada pedaço vira um link para o endereço parcial.</p>
+<p>Em <code>/produtos/pao</code>, os pedaços são <code>produtos</code> e <code>pao</code>. O primeiro
+link aponta para <code>/produtos</code>, o segundo para <code>/produtos/pao</code> — este último é a
+página atual e, por convenção, não é link: é só texto. Trilha que repete o endereço que você já está
+vendo confunde o leitor, e leitor de tela anuncia um link para lugar nenhum.</p>
+<p>O cuidado é com o caminho raiz: <code>"/"</code> não tem pedaços. Uma trilha na vitrine ou não
+aparece, ou aparece só com “Início”. Sem esse caso especial, o código gera uma lista vazia e um separador
+solto na tela.</p>
+
+<div class="trynext" data-goal="texto:href=&quot;/produtos&quot;">
+  <p class="try-task">A página está em <code>/produtos/pao</code> e a trilha mostra só o caminho inteiro.
+  Monte a trilha de verdade, com um link para o nível anterior, e rode até o painel mostrar
+  <code>href="/produtos"</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+"use client";
+
+// No seu projeto: const caminho = usePathname();
+const caminho = "/produtos/pao";
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;p&gt;Trilha: {caminho}&lt;/p&gt;
+      &lt;h1&gt;Pão francês&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;p&gt;Trilha: /produtos/pao&lt;/p&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+"use client";
+
+// No seu projeto: const caminho = usePathname();
+const caminho = "/produtos/pao";
+
+const pedacos = caminho.split("/").filter(Boolean);
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;nav aria-label="Trilha"&gt;
+        &lt;a href="/"&gt;Início&lt;/a&gt;
+        {pedacos.map((pedaco, i) =&gt; {
+          const href = "/" + pedacos.slice(0, i + 1).join("/");
+          return (
+            &lt;span key={href}&gt; / {i === pedacos.length - 1 ? pedaco : &lt;a href={href}&gt;{pedaco}&lt;/a&gt;}&lt;/span&gt;
+          );
+        })}
+      &lt;/nav&gt;
+      &lt;h1&gt;Pão francês&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. Três ganchos, três perguntas</h2>
+<p>O <code>next/navigation</code> entrega três ganchos parecidos e a confusão entre eles custa tarde de
+depuração. O <code>usePathname</code> responde “qual caminho”; o <code>useSearchParams</code> responde
+“quais valores vêm depois do ponto de interrogação”; o <code>useParams</code> responde “quais são os
+pedaços dinâmicos desta rota”. Cada um devolve um tipo diferente.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Gancho</th><th>Devolve</th><th>Em <code>/produtos/7?cupom=PAO10</code></th></tr></thead>
+<tbody>
+<tr><td><code>usePathname()</code></td><td>string</td><td><code>"/produtos/7"</code></td></tr>
+<tr><td><code>useSearchParams()</code></td><td>objeto de busca</td><td><code>cupom=PAO10</code></td></tr>
+<tr><td><code>useParams()</code></td><td>objeto</td><td><code>&#123; id: "7" &#125;</code></td></tr>
+<tr><td><code>useRouter()</code></td><td>objeto com métodos</td><td>não lê nada; navega</td></tr>
+</tbody>
+</table>
+</div>
+<p>Usar o gancho errado costuma dar <code>undefined</code> ou um objeto onde você esperava texto. Se o
+que você quer é o número do produto, <code>useParams</code> é o caminho; se quer o endereço inteiro para
+comparar com um <code>href</code>, <code>usePathname</code>.</p>
+<p>Há um caso em que a diferença aparece na tela: o filtro. O cliente escolhe “só pães” e a URL vira
+<code>/produtos?categoria=pao</code>. O caminho continua <code>/produtos</code> e o menu do catálogo
+continua aceso — correto. Se você tentasse carregar o filtro pelo <code>usePathname</code>, não veria
+mudança nenhuma na string e concluiria, errado, que o filtro não foi aplicado. São duas informações com
+dois donos.</p>
+<p>Já o <code>useParams</code> serve ao pedaço variável do caminho. Em <code>/produtos/7</code>, ele
+devolve <code>&#123; id: "7" &#125;</code> — sempre como texto, mesmo que o número pareça número. Quem
+precisa somar ou comparar com <code>===</code> contra um inteiro converte antes. O caminho, esse, já vem
+montado com o valor dentro.</p>
+
+<h2>8. O que muda quando o caminho muda</h2>
+<p>O gancho não é um valor congelado: quando o cliente navega, o Next renderiza o componente de novo e o
+<code>usePathname</code> devolve o caminho novo. Por isso a regra prática é <em>derivar, não guardar</em>.
+Se você copiar o caminho para um <code>useState</code> na primeira renderização, ele fica velho no
+primeiro clique e o menu passa a mentir — e o sintoma é confuso, porque o resto da página está certo.</p>
+<p>O segundo cuidado é com efeitos. É tentador escrever <code>useEffect</code> para “fazer algo quando a
+rota muda”. Muitas vezes não é preciso: o componente já renderiza com o valor novo, e a conta cabe no
+corpo. Quando o efeito for realmente necessário — fechar o menu do celular, por exemplo — a dependência é
+o próprio caminho.</p>
+<p>Em terceiro lugar, lembre que só o componente marcado como cliente reage. Se o menu com o item ativo
+está dentro de um arquivo de servidor, ele não pode chamar o gancho; a solução é extrair o menu para um
+arquivo pequeno com <code>"use client"</code> e importá-lo no layout.</p>
+<p>Uma consequência prática: cada navegação redesenha o menu. É barato — são três comparações de string
+—, mas significa que qualquer conta pesada dentro do componente se repete a cada clique. Se o menu
+calcula uma lista enorme a partir do caminho, extraia a parte estática para fora do componente, para ela
+ser montada uma vez só.</p>
+
+<h2>9. Server Component e o caminho</h2>
+<p>Vale entender por que o gancho é de cliente. Um Server Component é executado no servidor, antes de o
+navegador existir. O caminho da requisição até está disponível no servidor, mas ele vem por outro
+caminho: <code>headers()</code> e <code>params</code>. O <code>usePathname</code> existe para o
+componente que vai reagir a cliques no navegador — e reagir a clique só faz sentido lá.</p>
+<p>Isso não significa que todo menu precisa ser cliente. A estrutura do menu pode ser de servidor; só o
+pedaço que pinta o item ativo precisa da marca. E há casos em que nem isso: se um layout já recebe
+<code>params</code> de uma rota dinâmica, ele sabe o pedaço variável sem gancho nenhum.</p>
+<p>Na prática da padaria, o menu com três itens e um destaque é um arquivo de cliente pequeno,
+importado pelo layout. O layout continua de servidor, o cabeçalho continua estático e a página continua
+podendo buscar dados no servidor sem virar JavaScript de navegador.</p>
+<p>Existe ainda o caminho de quem quer evitar o gancho por completo: receber o dado pronto. Um layout
+aninhado de rota dinâmica recebe <code>params</code> e pode repassar o identificador ao menu como prop.
+Para uma trilha de navegação de três níveis fixos, isso resolve sem uma linha de cliente. O gancho entra
+quando o valor só existe no navegador — o menu que acompanha qualquer clique, em qualquer página, sem
+alguém passar nada.</p>
+
+<h2>10. Os erros do primeiro dia</h2>
+<p>O primeiro é chamar o gancho sem <code>"use client"</code>. A mensagem é a mesma do
+<code>useRouter</code>: “usePathname only works in Client Components”. O conserto é a diretiva na primeira
+linha do arquivo do menu, não da página que o importa.</p>
+<p>O segundo é o menu todo aceso. Nove entre dez vezes é <code>startsWith("/")</code>, e o décimo é a
+comparação com uma string que inclui a query. O terceiro é o destaque que desaparece ao abrir uma
+subpágina: o item compara igualdade exata e o caminho tem um pedaço a mais. Cada um tem conserto de uma
+linha, e todos aparecem no HTML — o painel das caixas mostra a classe em cada link.</p>
+<pre class="term">$ npm run dev
+
+⨯ Error: usePathname only works in Client Components.
+  Add the "use client" directive at the top of the file to use it.
+
+  Import trace:
+    app/menu.jsx:4  const caminho = usePathname();
+</pre>
+<div class="cenario">
+<p class="cen-titulo">O item ativo funciona na vitrine e não no pão</p>
+<p>Na vitrine o caminho é <code>"/"</code> e a comparação com <code>"/"</code> funciona. Em
+<code>/pao</code> o mesmo código não marca nada porque o <code>href</code> do item foi escrito com barra
+no fim, <code>"/pao/"</code>, e o gancho devolve <code>"/pao"</code>. Barra no fim é a diferença mais
+comum entre duas strings que parecem iguais.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O destaque fica no item errado depois de clicar</p>
+<p>O caminho foi guardado em <code>useState</code> na primeira renderização e nunca mais atualizado. O
+componente não reage à navegação porque ninguém avisou o estado. Apague o estado e leia o gancho direto
+no corpo: ele já entrega o valor novo a cada renderização.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A comparação nunca é verdadeira</p>
+<p>Você comparou <code>caminho === "/produtos?cupom=PAO10"</code>. O gancho devolve só o caminho, sem
+query. Quem carrega a query é <code>useSearchParams</code>; misturar os dois na mesma string é uma
+comparação que nunca fecha.</p>
+</div>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Causa provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>todos os itens acesos</td><td><code>startsWith("/")</code></td><td>igualdade exata para o Início</td></tr>
+<tr><td>nada aceso</td><td>barra no fim do <code>href</code></td><td>comparar sem a barra final</td></tr>
+<tr><td>destaque velho após navegar</td><td>caminho guardado em estado</td><td>ler o gancho no corpo</td></tr>
+<tr><td>usePathname only works in Client Components</td><td>falta <code>"use client"</code></td><td>diretiva na primeira linha</td></tr>
+<tr><td>valor <code>undefined</code> na comparação</td><td>gancho importado de <code>next/router</code></td><td><code>next/navigation</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o destaque do menu</p>
+<div class="ex-code">"use client";
+
+import { <input data-answer="usePathname"> } from "next/navigation";
+
+export default function Menu() {
+  const caminho = <input data-answer="usePathname">();
+
+  return &lt;a href="/pao" className={caminho === "/pao" ? "<input data-answer="ativo">" : ""}&gt;Pão&lt;/a&gt;;
+}</div>
+<p class="ex-dica">Dica: o nome do gancho é o mesmo do módulo importado, e a classe é a palavra que o CSS
+global usa para pintar o item da página atual.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Em <code>/produtos/7?cupom=PAO10</code>, o que o
+<code>usePathname</code> devolve?</p>
+<label><input type="radio" name="q1"> <code>/produtos/7?cupom=PAO10</code></label>
+<label><input type="radio" name="q1"> <code>/produtos/7</code></label>
+<label><input type="radio" name="q1"> <code>&#123; id: "7" &#125;</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O menu acende o “Início” em todas as páginas. Qual é
+a causa?</p>
+<label><input type="radio" name="q2"> o gancho está sendo chamado duas vezes</label>
+<label><input type="radio" name="q2"> o <code>href</code> do Início está sem barra</label>
+<label><input type="radio" name="q2"> a comparação usa prefixo, e <code>"/"</code> é prefixo de tudo</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Onde o <code>usePathname</code> pode ser chamado?</p>
+<label><input type="radio" name="q3"> em um componente de cliente, com <code>"use client"</code></label>
+<label><input type="radio" name="q3"> em qualquer componente, inclusive de servidor</label>
+<label><input type="radio" name="q3"> só dentro de um <code>useEffect</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>usePathname</code> devolve o caminho atual como string — começa com barra, não tem domínio, não
+tem query nem <code>#</code>, e numa rota dinâmica vem o valor concreto (<code>/produtos/7</code>). Vem
+de <code>next/navigation</code>, com chaves, e o arquivo precisa de <code>"use client"</code> na primeira
+linha. Com ele o menu marca o item certo: igualdade exata para o Início, e
+<code>caminho === href || caminho.startsWith(href + "/")</code> para seções com subpáginas — nunca
+<code>startsWith("/")</code>. A trilha de navegação sai do mesmo valor, quebrado por barra e acumulado.
+Derive o caminho a cada renderização em vez de guardá-lo em estado, e escolha o gancho certo: caminho,
+query e parâmetros são três perguntas diferentes. Na próxima aula, as pastas entre parênteses que
+organizam o projeto sem aparecer na URL.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

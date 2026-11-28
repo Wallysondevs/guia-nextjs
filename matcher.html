@@ -53,6 +53,10 @@ ambiente leve, feito para responder rápido e espalhado por vários servidores. 
 <code>URL</code>, <code>Request</code> e <code>Response</code>, mas não tem <code>fs</code>, não abre conexão
 com banco e não importa qualquer biblioteca de Node. Quem precisa consultar o banco é a página; o middleware
 só decide se aquela requisição pode chegar até ela.</p>
+<p>Um aviso de versão, porque ele aparece em qualquer projeto real: no Next 16 esse mesmo arquivo ganhou o nome
+<code>proxy.js</code> e a função passou a se chamar <code>proxy</code>, rodando no runtime do Node em vez do
+Edge. O <code>middleware.js</code> continua funcionando, com aviso de descontinuado. As duas formas são a mesma
+peça, e o <code>config.matcher</code> é idêntico — só o nome do arquivo muda.</p>
 
 <dl class="anatomy">
 <dt>middleware.js</dt>
@@ -496,9 +500,10 @@ alguém adiciona uma área pública nova e esquece de incluí-la na lista. A qui
 protege uma página só e dá a sensação de que o resto do painel está protegido.</p>
 <p>Se a padaria tem um webhook do fornecedor de farinha, ele também entra na conversa, mas do lado oposto: o
 webhook <em>precisa</em> ficar fora do matcher. Um middleware que exige sessão em <code>/api/:path*</code>
-derruba a chamada da máquina do fornecedor, que não tem navegador nem cookie. Nesse caso, a lista ganha uma
-exceção explícita: <code>["/api/((?!revalidar).*)"]</code> — e a página de revalidação segue aberta, protegida
-por outro mecanismo, que é o assunto de uma aula mais adiante.</p>
+derruba a chamada da máquina do fornecedor, que não tem navegador nem cookie. Nesse caso, é melhor entrar com os
+caminhos de API um a um do que vigiar a família inteira: duas linhas explícitas são mais fáceis de ler do que uma
+expressão negativa. O endereço da revalidação fica aberto, protegido por outro mecanismo, que é o assunto de uma
+aula mais adiante.</p>
 
 <h2>9. Os erros de matcher que o build denuncia</h2>
 <p>Nem tudo é silêncio. Alguns erros de matcher param o build na hora, e reconhecê-los economiza um bom tempo.
@@ -515,8 +520,6 @@ expectativa: achar que o matcher protege. Ele não protege. Ele escolhe onde a s
 <pre class="term">$ npx next build
 
  ⨯ Invalid middleware matcher configuration
-   The matcher must be an array of strings starting with "/".
-
    matcher: ["admin/:path*"]
 
 $ npx next build
@@ -555,10 +558,8 @@ função e observe o terminal enquanto navega. Cada caminho que aparece ali é u
 passar. Se um endereço que você esperava vigiar não aparece, o problema está no padrão — não na função. Se
 aparece um endereço que você não esperava, o padrão está largo. Depois de conferir, apague o
 <code>console.log</code>: em produção ele escreve no log de cada requisição e ninguém merece isso.</p>
-<p>Por fim, o laboratório desta página serve para o mesmo fim, com uma vantagem: você muda o padrão e vê a
-decisão de todos os caminhos de uma vez, sem reiniciar servidor. Ele não substitui o <code>curl</code> — o
-laboratório testa o padrão, o <code>curl</code> testa o arquivo —, mas resolve a dúvida mais comum (“meu padrão
-cobre essa subpasta?”) em dois segundos.</p>
+<p>Por fim, o laboratório desta página resolve a dúvida mais comum — “meu padrão cobre esta subpasta?” — em
+dois segundos, sem reiniciar servidor. Ele testa o padrão; o <code>curl</code> testa o arquivo.</p>
 
 <div class="exercise">
 <p class="ex-titulo">Complete o matcher do painel</p>

@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fontes (next/font) | Guia Next.js</title>
+<meta name="description" content="Fontes no Next.js com next/font: por que o link do Google Fonts atrapalha, o objeto que o loader devolve, className e variable no layout raiz, fontes locais e os erros comuns.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Fontes <span class="hl">(next/font)</span></h1>
+<p class="intro">A Ana escolheu a fonte da padaria no site do Google Fonts, copiou o <code>&lt;link&gt;</code>,
+colou no <code>layout.jsx</code> e ficou satisfeita — até abrir a página no celular da filha, na rua, e ver o
+título aparecer com uma fonte, trocar de forma e só então virar a fonte bonita. Nesta aula ela conhece o
+<code>next/font</code>: o jeito do Next baixar a fonte no build, servir do próprio site e aplicar a classe no
+lugar certo. Mesmo cenário, mesmos arquivos, e nenhuma linha exige experiência anterior.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o <code>&lt;link&gt;</code> do Google Fonts faz o texto “piscar” ao carregar.</li>
+  <li>O que o <code>next/font</code> faz de diferente: baixa, guarda e serve do seu domínio.</li>
+  <li>Como ler a linha <code>const inter = Inter({ subsets: ["latin"] })</code>.</li>
+  <li>Para que servem <code>className</code> e <code>variable</code>, e onde aplicá-los.</li>
+  <li>Como usar uma fonte local com <code>next/font/local</code>.</li>
+  <li>Os erros que deixam a fonte invisível — e como descobrir qual é o seu.</li>
+</ul>
+</div>
+
+<h2>1. A fonte que aparece, some e volta</h2>
+<p>O caminho mais comum de quem começa é este: abrir o Google Fonts, escolher uma fonte bonita, copiar o bloco
+de três linhas e colar no <code>&lt;head&gt;</code>. A página fica linda no computador da Ana, que tem internet
+rápida e já visitou aquele site antes. No celular da filha, na rua, a história é outra: o navegador pede o HTML
+ao servidor da padaria, recebe, desenha a página com a fonte padrão do sistema, pede a fonte para o
+<code>fonts.googleapis.com</code>, pede de novo para o <code>fonts.gstatic.com</code>, e só então troca o texto
+pela fonte certa.</p>
+<p>Essa troca tem nome técnico — <em>flash of unstyled text</em>, ou FOUT — e um efeito colateral pior: quando
+a fonte nova chega, as letras têm outra largura, o título ocupa outra altura e tudo que estava abaixo pula para
+cima ou para baixo. Esse pulo é o <strong>CLS</strong>, uma das métricas que o Google usa para medir a
+qualidade de uma página. Para quem lê, é a impressão de site mal feito; para o dono da padaria, é cliente
+fechando a aba antes de ver o preço.</p>
+<p>Há ainda duas questões menos visíveis. A primeira é de rede: cada visita faz o navegador conversar com dois
+domínios de terceiros, o que custa tempo de conexão e pode falhar. A segunda é de privacidade: ao pedir a
+fonte, o navegador do cliente entrega o IP dele para o Google. Em projetos sérios, isso vira conversa com
+advogado — e a solução técnica é sempre a mesma: hospedar a fonte no próprio site.</p>
+
+<h2>2. O que o <code>next/font</code> faz de diferente</h2>
+<p>O <code>next/font</code> é o carregador de fontes que já vem dentro do Next. Quando o projeto compila, ele
+baixa os arquivos da fonte, guarda na pasta de saída e gera o CSS com <code>@font-face</code> apontando para o
+seu próprio domínio. O visitante nunca fala com o Google: pede a página e recebe HTML, CSS e a fonte de
+<code>padaria.test</code> ou de <code>loja.test</code>, o que for. O ganho aparece em três frentes: menos
+conexões, nenhum dado do cliente saindo do site e o build falhando se a fonte não puder ser baixada — o que
+transforma um problema de produção em um erro de compilação.</p>
+<p>O detalhe mais importante é o que o Next faz com as métricas da fonte. Ele mede a altura das letras, o
+espaço entre linhas e a largura média e gera uma fonte de reserva ajustada para o mesmo tamanho. Resultado: a
+troca da reserva para a fonte real quase não move nada na tela. É esse cálculo que o <code>&lt;link&gt;</code>
+copiado do Google não faz por você.</p>
+<p>Existe também o encaixe com o resto do projeto: em vez de um arquivo CSS global com
+<code>@font-face</code> escrito à mão, você importa uma função, chama com as opções e recebe um objeto. O
+objeto tem classes prontas para aplicar no <code>className</code>. Quem já sofreu com caminho de fonte errado
+reconhece o valor disso: não há caminho para errar, porque o build resolve.</p>
+
+<h2>3. A anatomia do loader</h2>
+<p>A chamada do <code>next/font</code> é sempre a mesma forma: um import, uma constante e as opções. No
+exemplo da padaria, com a fonte Inter:</p>
+<p><code>import { Inter } from "next/font/google";</code><br>
+<code>const inter = Inter({ subsets: ["latin"] });</code></p>
+<p>Essas duas linhas ficam <strong>no topo do arquivo</strong>, fora de qualquer componente. O motivo é que o
+trabalho acontece no build, não a cada visita: o Next transforma a chamada em CSS estático. Se você colocar a
+chamada dentro do componente, ela passa a ser avaliada em outro momento e o Next reclama — a mensagem fala de
+<code>module scope</code>, ou seja, “escopo de módulo”, o lugar onde ficam os imports.</p>
+
+<dl class="anatomy">
+<dt>import { Inter }</dt>
+<dd>O nome da fonte, exatamente como está escrito no catálogo do <code>next/font/google</code>. É uma função,
+não uma string.</dd>
+<dt>const inter</dt>
+<dd>O objeto que a função devolve. O nome é seu; o guia usa minúsculo e o mesmo nome da fonte para não
+confundir.</dd>
+<dt>Inter({ … })</dt>
+<dd>A chamada. Sempre com parênteses, mesmo sem opção nenhuma — é ela que dispara o download no build.</dd>
+<dt>subsets</dt>
+<dd>Quais pedaços do alfabeto baixar. <code>["latin"]</code> inclui letras acentuadas usadas no português;
+<code>latin-ext</code> acrescenta alfabetos vizinhos.</dd>
+<dt>className</dt>
+<dd>Uma das propriedades do objeto devolvido. É o nome de uma classe gerada que aplica a família e as métricas
+da fonte ao elemento.</dd>
+<dt>variable</dt>
+<dd>A outra propriedade útil. É uma classe que define uma variável CSS (por exemplo
+<code>--fonte-inter</code>) quando aplicada a um elemento.</dd>
+<dt>display</dt>
+<dd>O que o navegador faz enquanto a fonte não chegou. O padrão é <code>"swap"</code>: mostra com a reserva e
+troca depois.</dd>
+</dl>
+
+<p>Repare que o objeto devolvido não é a fonte nem o arquivo: é um conjunto de <strong>classes</strong> e
+nomes prontos. É por isso que você nunca escreve o caminho do arquivo de fonte no JSX. Uma
+<code>console.log(inter)</code> temporária no terminal mostra algo como
+<code>{ className: "__className_8f2c1a", variable: "__variable_8f2c1a", style: {…} }</code>. Os nomes mudam a
+cada build; o que importa é como usá-los.</p>
+
+<h2>4. Onde aplicar: o layout raiz</h2>
+<p>A fonte é do site inteiro, então ela mora no <code>app/layout.jsx</code>, aplicada no <code>&lt;body&gt;</code>.
+Uma vez ali, todas as páginas herdam a família por cascata — do corpo para os títulos, parágrafos, listas e
+formulários. Se você aplicar em uma página só, a outra continua com a fonte padrão, e o site fica com duas
+tipografias sem ninguém ter decidido isso.</p>
+<p>O motivo de ir no <code>&lt;body&gt;</code> e não no <code>&lt;html&gt;</code> é que o Next monta as classes
+de fonte em volta do conteúdo; o <code>&lt;body&gt;</code> é o elemento que envolve a página e continua lá na
+navegação entre rotas. É o mesmo raciocínio do layout que embrulha: escreve-se uma vez, aparece em tudo.</p>
+<p>Na caixa abaixo, o objeto está escrito à mão porque o motor desta caixa não baixa fontes — ele mostra o HTML
+que o seu componente entrega. Os valores são os que o <code>Inter()</code> devolveria. Coloque a classe no
+elemento certo e confira o HTML gerado.</p>
+
+<div class="trynext" data-goal="texto:class=&quot;__className_8f2c1a&quot;">
+  <p class="try-task">A fonte foi carregada, mas não está aplicada em lugar nenhum: o <code>className</code> do
+  <code>&lt;body&gt;</code> está vazio. Aplique <code>inter.className</code> ao corpo da página e rode.</p>
+<pre class="jsx">// app/layout.jsx
+// No projeto real, estas duas linhas vêm do next/font/google:
+//   import { Inter } from "next/font/google";
+//   const inter = Inter({ subsets: ["latin"] });
+// Abaixo, o objeto que o Inter() devolve:
+const inter = { className: "__className_8f2c1a", variable: "__variable_8f2c1a" };
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+const inter = { className: "__className_8f2c1a", variable: "__variable_8f2c1a" };
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body className={inter.className}&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Se o HTML sai com a classe e a fonte ainda não aparece no navegador de verdade, o problema está no CSS
+global interferindo: uma regra <code>font-family</code> em <code>body</code> ou em <code>h1</code> no
+<code>globals.css</code> vence a herança. Nesse caso, a fonte do Next está sendo carregada e descartada — e o
+conserto é remover a regra, não trocar de fonte.</p>
+
+<h2>5. <code>variable</code>: a fonte como variável CSS</h2>
+<p>Existe um segundo jeito de usar o objeto, mais flexível. Em vez de aplicar a família direto no
+<code>&lt;body&gt;</code>, você pede ao loader uma variável CSS:
+<code>Inter({ subsets: ["latin"], variable: "--fonte-inter" })</code>. A classe devolvida em
+<code>inter.variable</code> não pinta letra nenhuma: ela só <em>declara</em> a variável
+<code>--fonte-inter</code> no elemento onde é aplicada. Quem usa a variável é o seu CSS.</p>
+<p>Por que alguém escolheria esse caminho? Porque ele separa “carregar a fonte” de “usar a fonte”. O CSS do
+projeto pode dizer <code>font-family: var(--fonte-inter), system-ui, sans-serif</code> no
+<code>body</code> e <code>var(--fonte-titulo)</code> nos títulos, e você troca a fonte de cada papel sem tocar
+no JSX. Também é o único jeito prático de ter duas famílias com papéis diferentes, como na seção 10.</p>
+<p>O erro clássico aqui é aplicar <code>inter.variable</code> e esquecer de usar a variável no CSS. A página
+carrega, o build não reclama, e nada muda — porque uma classe que só declara variável não pinta nada sozinha.
+Se a fonte não aparece, procure o <code>var(--fonte-inter)</code> no CSS antes de acusar o Next.</p>
+
+<div class="trynext" data-goal="texto:class=&quot;__variable_8f2c1a&quot;;;texto:font-family:var(--fonte-inter)">
+  <p class="try-task">Use o modo variável: aplique <code>inter.variable</code> ao <code>&lt;body&gt;</code> e
+  faça o <code>&lt;h1&gt;</code> buscar a família com <code>style={{ fontFamily: "var(--fonte-inter)" }}</code>.
+  Clique em Verificar quando os dois aparecerem no HTML.</p>
+<pre class="jsx">// app/layout.jsx
+// const inter = Inter({ subsets: ["latin"], variable: "--fonte-inter" });
+const inter = { className: "__className_8f2c1a", variable: "__variable_8f2c1a" };
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+const inter = { className: "__className_8f2c1a", variable: "__variable_8f2c1a" };
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body className={inter.variable}&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;h1 style={{ fontFamily: "var(--fonte-inter)" }}&gt;Padaria da Ana&lt;/h1&gt;
+  );
+}</pre>
+</div>
+
+<p>O HTML final mostra as duas metades: <code>&lt;body class="__variable_8f2c1a"&gt;</code> declarando a
+variável e <code>&lt;h1 style="font-family:var(--fonte-inter)"&gt;</code> consumindo. No projeto real, esse
+<code>var()</code> fica no <code>globals.css</code>, não no <code>style</code> — mas o mecanismo é exatamente
+este, e ver as duas pontas no HTML é o que tira a névoa.</p>
+
+<h2>6. As opções que importam</h2>
+<p>A função aceita um objeto de opções. Existem dezenas, mas cinco resolvem quase tudo. A tabela abaixo usa a
+Inter como exemplo; outras fontes têm as mesmas opções, com valores diferentes conforme o que o fabricante
+publicou.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Opção</th><th>Para que serve</th><th>Valor comum</th></tr></thead>
+<tbody>
+<tr><td><code>subsets</code></td><td>quais alfabetos baixar</td><td><code>["latin"]</code></td></tr>
+<tr><td><code>weight</code></td><td>quais pesos (só fontes não variáveis)</td><td><code>["400", "700"]</code></td></tr>
+<tr><td><code>style</code></td><td>normal ou itálico</td><td><code>["normal"]</code></td></tr>
+<tr><td><code>display</code></td><td>o que mostrar enquanto carrega</td><td><code>"swap"</code></td></tr>
+<tr><td><code>variable</code></td><td>nome da variável CSS a declarar</td><td><code>"--fonte-inter"</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Três avisos sobre a tabela. Primeiro: <code>subsets</code> é obrigatório nas fontes do Google — sem ele o
+build para, porque o Next não sabe quais arquivos baixar. Segundo: se a fonte é variável (a maioria das
+modernas), você não escolhe peso; a própria fonte interpola de 100 a 900 e o navegador escolhe.
+Terceiro: <code>display: "swap"</code> é o padrão e quase sempre o melhor; <code>"optional"</code> é para
+quando você prefere a reserva a uma troca tardia.</p>
+
+<h2>7. Fonte local com <code>next/font/local</code></h2>
+<p>Quando a fonte não está no Google — a padaria da Ana encomendou uma letra desenhada por uma amiga
+designer —, o caminho é o <code>next/font/local</code>. Você coloca o arquivo dentro do projeto e aponta para
+ele. O build copia, gera o CSS e aplica as mesmas métricas de reserva.</p>
+<pre class="term">// app/layout.jsx
+import localFont from "next/font/local";
+
+const padaria = localFont({
+  src: "./fontes/ana-script.woff2",
+  display: "swap",
+  variable: "--fonte-padaria",
+});
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body className={padaria.variable}&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+</pre>
+<p>Com mais de um arquivo — um por peso —, o <code>src</code> vira lista, cada item com
+<code>path</code>, <code>weight</code> e <code>style</code>. O formato ideal é <code>.woff2</code>: menor que
+<code>.woff</code>, aceito por todos os navegadores atuais. Se o arquivo estiver fora da pasta do layout, o
+caminho relativo muda junto — é o erro número um de quem copia o exemplo sem olhar onde está.</p>
+<p>Uma vantagem discreta do <code>local</code>: nenhuma chamada de rede no build. Em máquina sem internet ou
+em integração contínua fechada, o <code>next/font/google</code> falha ao baixar e o build para; o
+<code>local</code> não depende de ninguém.</p>
+
+<h2>8. Erros que deixam a fonte invisível</h2>
+<p>Quando a fonte não aparece, quase sempre é um destes três. Repare que nenhum deles gera uma tela de erro
+vermelha: o site funciona, só não fica como você queria — o que torna o diagnóstico mais lento se você não
+souber onde olhar.</p>
+<div class="cenario">
+<p class="cen-titulo">A chamada foi feita dentro do componente</p>
+<p><code>export default function RootLayout({ children }) { const inter = Inter({ subsets: ["latin"] }); … }</code>
+parece inofensivo, mas o loader tem de ser chamado no escopo do módulo. Dentro da função, o Next não consegue
+transformar a chamada em CSS no build e avisa que o loader precisa estar no topo do arquivo. Mova a constante
+para fora da função, junto dos imports.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A variável foi aplicada e o CSS não usa <code>var()</code></p>
+<p><code>&lt;body className={inter.variable}&gt;</code> só declara <code>--fonte-inter</code>. Se nenhum lugar
+do CSS escreve <code>font-family: var(--fonte-inter)</code>, nada muda na tela. O sintoma é uma classe no HTML
+e a fonte padrão no texto. Conserto: uma regra no <code>globals.css</code> para o <code>body</code> ou para o
+seletor que deve usar a fonte.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O <code>&lt;link&gt;</code> do Google ficou para trás</p>
+<p>Depois de migrar para o <code>next/font</code>, sobrou o <code>&lt;link&gt;</code> antigo no
+<code>layout.jsx</code>. Agora o navegador baixa a mesma fonte duas vezes, de dois lugares, e o console avisa
+que um preload não foi usado. Procure por <code>fonts.googleapis.com</code> no projeto e apague; a fonte do
+Next já está no seu domínio.</p>
+</div>
+<p>Existe um quarto caso, mais raro e mais chato: uma regra de <code>font-family</code> em um componente
+específico vence a herança do <code>&lt;body&gt;</code>. Antes de trocar de fonte, escreva “fonte” no campo de
+filtro do painel de estilos do DevTools: se aparecer uma regra local vencendo, o problema é de cascata, não de
+carregamento.</p>
+
+<h2>9. Duas fontes, dois papéis</h2>
+<p>A padaria usa uma fonte com personalidade no nome e uma discreta no texto. É o caso em que o modo
+<code>variable</code> brilha: cada fonte declara a própria variável, e o CSS decide onde usar cada uma. No
+layout, as duas classes entram no <code>&lt;body&gt;</code>; no CSS, o <code>body</code> usa a variável de
+texto e os títulos usam a de display.</p>
+<pre class="term">/* app/globals.css */
+body {
+  font-family: var(--fonte-texto), system-ui, sans-serif;
+}
+
+h1, h2 {
+  font-family: var(--fonte-titulo), Georgia, serif;
+}
+</pre>
+<p>Duas regras de bom senso economizam banda e paciência. Primeira: cada família custa um download; duas já
+bastam para quase todo site, e três é sinal de que alguém não decidiu. Segunda: use os pesos que existem no
+projeto. Pedir seis pesos de uma fonte para usar dois baixa arquivos que ninguém vê — e o visitante paga a
+conta em segundos de carregamento.</p>
+
+<div class="trynext" data-goal="texto:class=&quot;__className_2b7d4e&quot;;;texto:class=&quot;__className_8f2c1a&quot;">
+  <p class="try-task">As duas fontes estão carregadas, mas as duas classes apontam para a mesma família: o
+  título do cabeçalho está usando a fonte de texto. Ponha <code>titulo.className</code> no
+  <code>&lt;h1&gt;</code>, deixando <code>texto.className</code> no <code>&lt;body&gt;</code>.</p>
+<pre class="jsx">// app/layout.jsx
+// const titulo = Playfair_Display({ subsets: ["latin"] });
+// const texto = Inter({ subsets: ["latin"] });
+const titulo = { className: "__className_2b7d4e" };
+const texto = { className: "__className_8f2c1a" };
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body className={texto.className}&gt;
+        &lt;header&gt;
+          &lt;h1 className={texto.className}&gt;Padaria da Ana&lt;/h1&gt;
+        &lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;p&gt;Pão quentinho todos os dias&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body class="__className_8f2c1a"&gt;&lt;header&gt;&lt;h1 class="__className_8f2c1a"&gt;Padaria da Ana&lt;/h1&gt;&lt;/header&gt;&lt;p&gt;Pão quentinho todos os dias&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+const titulo = { className: "__className_2b7d4e" };
+const texto = { className: "__className_8f2c1a" };
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body className={texto.className}&gt;
+        &lt;header&gt;
+          &lt;h1 className={titulo.className}&gt;Padaria da Ana&lt;/h1&gt;
+        &lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;p&gt;Pão quentinho todos os dias&lt;/p&gt;;
+}</pre>
+</div>
+
+<p>Leia o HTML com atenção: o <code>&lt;body&gt;</code> fica com a classe do texto e o <code>&lt;h1&gt;</code>
+com a do título. Como o título está dentro do corpo, as duas famílias convivem — a regra mais específica no
+<code>h1</code> vence a herança do corpo, que é exatamente o que se quer.</p>
+
+<h2>10. Quando vale usar o <code>next/font</code></h2>
+<p>O carregador do Next não é obrigatório, mas quase sempre compensa. A tabela compara os três caminhos
+possíveis para colocar uma fonte em um site Next, para você reconhecer o que já viu em outros projetos.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Abordagem</th><th>Onde a fonte fica</th><th>Ajuste de métricas</th><th>Privacidade</th></tr></thead>
+<tbody>
+<tr><td><code>next/font/google</code></td><td>no seu domínio, copiada no build</td><td>automático</td><td>nada sai do site</td></tr>
+<tr><td><code>&lt;link&gt;</code> do Google</td><td>nos servidores do Google</td><td>manual e difícil</td><td>IP do visitante vai para o Google</td></tr>
+<tr><td><code>next/font/local</code></td><td>no seu domínio, arquivo do projeto</td><td>automático</td><td>nada sai do site</td></tr>
+</tbody>
+</table>
+</div>
+<p>Para a padaria da Ana, o resumo prático: se a fonte está no Google, use <code>next/font/google</code>; se é
+uma fonte encomendada ou da marca, use <code>next/font/local</code>; e em nenhum dos casos volte ao
+<code>&lt;link&gt;</code> que você copiou no primeiro dia. O carregador resolve download, caminho, formato e
+métrica de uma vez — e transforma um problema de produção em uma linha de código.</p>
+<p>Um último cuidado que vale para qualquer projeto: fonte é decisão de design, não de programador. Antes de
+adicionar a terceira família, pergunte se a diferença aparece na tela de 375 px. Na maioria dos sites, a
+resposta é não, e menos fonte é mais velocidade.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o carregamento da fonte</p>
+<div class="ex-code">import { Inter } from "next/font/<input data-answer="google">";
+
+const inter = Inter({ <input data-answer="subsets">: ["latin"] });
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body className={inter.<input data-answer="className">}&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: o primeiro buraco é o catálogo de onde a fonte vem (o outro é <code>local</code>); o
+segundo é a opção que diz quais alfabetos baixar; o terceiro é a propriedade do objeto que aplica família e
+métricas ao elemento.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Onde a fonte carregada pelo <code>next/font</code> fica
+guardada?</p>
+<label><input type="radio" name="q1"> nos servidores do Google, como no <code>&lt;link&gt;</code></label>
+<label><input type="radio" name="q1"> no próprio site, copiada durante o build</label>
+<label><input type="radio" name="q1"> no navegador do visitante, via cookie</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Você aplicou <code>className={inter.variable}</code> no
+<code>&lt;body&gt;</code> e a fonte não mudou. Qual é a explicação mais provável?</p>
+<label><input type="radio" name="q2"> o <code>next/font</code> não funciona no App Router</label>
+<label><input type="radio" name="q2"> a fonte é variável e por isso não pode ser usada no corpo</label>
+<label><input type="radio" name="q2"> <code>variable</code> só declara a variável CSS; falta usá-la com <code>var()</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Onde a chamada do loader deve ficar?</p>
+<label><input type="radio" name="q3"> no topo do arquivo, fora do componente</label>
+<label><input type="radio" name="q3"> dentro do componente, antes do <code>return</code></label>
+<label><input type="radio" name="q3"> dentro de um <code>useEffect</code>, depois da montagem</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>&lt;link&gt;</code> copiado do Google Fonts faz o navegador pedir a fonte a dois domínios de
+terceiros: o texto pisca, o layout pula e o IP do visitante sai do site. O <code>next/font</code> baixa a fonte
+no build, serve do seu domínio e ajusta as métricas da fonte de reserva para quase não haver pulo. A chamada
+mora no topo do arquivo — <code>const inter = Inter({ subsets: ["latin"] })</code> — e devolve um objeto com
+duas classes úteis: <code>className</code>, que aplica família e métricas, e <code>variable</code>, que só
+declara uma variável CSS para o seu CSS consumir com <code>var()</code>. Aplique no <code>&lt;body&gt;</code>
+do <code>app/layout.jsx</code> e a fonte vale no site inteiro. Para fonte própria, <code>next/font/local</code>
+com arquivo <code>.woff2</code>. Se a fonte não aparece, confira três coisas nesta ordem: a chamada está fora do
+componente, o CSS usa a variável e o <code>&lt;link&gt;</code> antigo foi removido. Na próxima aula o assunto é
+imagem — e o mesmo cuidado com peso e com pulo de layout volta, só que em pixels.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -101,16 +101,16 @@ o parágrafo só aparece quando há estoque.</p>
 <code>false</code>, <code>0</code>, <code>""</code> (texto vazio), <code>null</code>,
 <code>undefined</code> e <code>NaN</code>. Quando o lado esquerdo é <code>false</code>, <code>null</code> ou
 <code>undefined</code>, o React entende “nada para desenhar” e a tela fica limpa. Mas quando o lado esquerdo
-é o número <code>0</code> ou o texto vazio, o JavaScript devolve <em>esse valor</em>, e o React desenha o
-zero como se fosse conteúdo. É assim que surge um “0” solto no meio da página, que ninguém escreveu e que
+é o número <code>0</code> ou o texto vazio, o JavaScript devolve <em>esse valor</em>, e o React o trata
+como conteúdo: o zero aparece na tela e o texto vazio deixa um nó fantasma no HTML. É assim que surge um “0” solto no meio da página, que ninguém escreveu e que
 ninguém consegue encontrar no código.</p>
 <p>Rode a caixa abaixo com atenção. Ela tem um estoque zerado e usa <code>&amp;&amp;</code>. O painel mostra
 o HTML que o servidor mandou, e lá está o zero, sozinho, sem etiqueta em volta.</p>
 
 <div class="trynext" data-goal="texto:Esgotado hoje">
   <p class="try-task">O painel mostra um <code>0</code> solto no lugar do aviso de estoque. Troque o
-  <code>&amp;&amp;</code> por um ternário: quando o estoque for maior que zero, mostre “Restam 0 unidades”;
-  quando for zero, mostre “Esgotado hoje”. Rode de novo.</p>
+  <code>&amp;&amp;</code> por um ternário: quando o estoque for maior que zero, mostre o aviso de quantas
+  unidades restam; quando for zero, mostre “Esgotado hoje”. Rode de novo.</p>
 <pre class="jsx">// app/layout.jsx
 export default function RootLayout({ children }) {
   return (
@@ -131,7 +131,17 @@ export default function Home() {
     &lt;/div&gt;
   );
 }</pre>
-<pre class="out"></pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;0&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
   return (
@@ -159,6 +169,22 @@ número</strong>. Se a condição é uma quantidade, compare — <code>estoque &
 passa a ser verdadeiro ou falso de verdade. Se o valor é um texto que pode vir vazio, compare com
 <code>!== ""</code> ou use o ternário com <code>null</code>.</p>
 
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Lado esquerdo</th><th><code>&amp;&amp;</code> devolve</th><th>O React desenha?</th></tr></thead>
+<tbody>
+<tr><td><code>false</code></td><td><code>false</code></td><td>nada</td></tr>
+<tr><td><code>0</code></td><td><code>0</code></td><td>o número zero</td></tr>
+<tr><td><code>""</code></td><td><code>""</code></td><td>um texto vazio, invisível na tela</td></tr>
+<tr><td><code>null</code></td><td><code>null</code></td><td>nada</td></tr>
+<tr><td><code>undefined</code></td><td><code>undefined</code></td><td>nada</td></tr>
+<tr><td><code>NaN</code></td><td><code>NaN</code></td><td>a sigla NaN</td></tr>
+<tr><td><code>3</code></td><td>a etiqueta da direita</td><td>a etiqueta inteira</td></tr>
+</tbody>
+</table>
+</div>
+
 <h2>4. Quando não há nada para mostrar</h2>
 <p>Há uma diferença entre “não mostrar nada” e “mostrar que não há nada”. A primeira é silêncio: um espaço
 que simplesmente não existe. A segunda é informação: a sacola vazia precisa dizer que está vazia, senão o
@@ -167,15 +193,24 @@ dele, e um parágrafo explicando também serve.</p>
 <p>O <code>null</code> é útil quando a etiqueta já aparece em outro lugar, ou quando a ausência é
 autoexplicativa. Já o texto de apoio é melhor quando o leitor precisa saber o que fazer depois — “sua sacola
 está vazia, escolha um pão no cardápio”. Note que <code>null</code> devolvido pela função inteira é
-diferente de <code>null</code> dentro de um ternário: devolver <code>null</code> no componente faz o Next
-reclamar que a página não retornou nada, porque toda página precisa de uma tela.</p>
+diferente de <code>null</code> dentro de um ternário: devolver <code>null</code> no componente inteiro deixa a
+página sem tela nenhuma, e em algumas versões o Next ainda avisa que nada foi devolvido.</p>
 <p>A caixa abaixo tem uma sacola sem itens. O código usa <code>&amp;&amp;</code> com a contagem, e o
 resultado é o silêncio: nenhuma palavra, nenhum aviso. O cliente vê um título e nada embaixo.</p>
 
 <div class="trynext" data-goal="texto:A sacola está vazia">
   <p class="try-task">A sacola está vazia e o painel mostra só o título. Faça a página dizer “A sacola está
   vazia” quando não houver itens, mantendo a lista quando houver. Use o ternário com os dois caminhos.</p>
-<pre class="jsx">// app/page.jsx
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
 const sacola = [];
 
 export default function Home() {
@@ -190,8 +225,27 @@ export default function Home() {
     &lt;/div&gt;
   );
 }</pre>
-<pre class="out"></pre>
-<pre class="solucao">// app/page.jsx
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Sacola da Ana&lt;/h1&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
 const sacola = [];
 
 export default function Home() {
@@ -232,7 +286,16 @@ vai anunciar pão que não tem.</p>
   <p class="try-task">O estoque é 2, mas o painel diz apenas “Disponível”. Acrescente os outros dois casos:
   zero vira “Esgotado”, de um a três vira “Últimas unidades” e o resto continua “Disponível”. Rode e veja o
   aviso certo aparecer.</p>
-<pre class="jsx">// app/page.jsx
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
 const estoque = 2;
 
 export default function Home() {
@@ -243,8 +306,27 @@ export default function Home() {
     &lt;/div&gt;
   );
 }</pre>
-<pre class="out"></pre>
-<pre class="solucao">// app/page.jsx
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Pão de queijo&lt;/h1&gt;&lt;p&gt;Disponível&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
 const estoque = 2;
 
 export default function Home() {
@@ -298,7 +380,16 @@ Sua tarefa é trocar por uma saída antecipada que devolva o aviso completo.</p>
   <p class="try-task">O endereço <code>/produtos/9</code> não tem produto cadastrado, e a página mostra só
   “Produto”. Antes do <code>return</code> final, teste se o produto existe e devolva
   <code>&lt;h1&gt;Produto não encontrado&lt;/h1&gt;</code> quando não existir.</p>
-<pre class="jsx">// app/produtos/[id]/page.jsx
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
 const produtos = [
   { id: "7", nome: "Pão de queijo" },
   { id: "8", nome: "Sonho de creme" }
@@ -309,8 +400,27 @@ export default async function Produto({ params }) {
   const produto = produtos.find((p) =&gt; p.id === id);
   return &lt;h1&gt;{produto ? produto.nome : "Produto"}&lt;/h1&gt;;
 }</pre>
-<pre class="out"></pre>
-<pre class="solucao">// app/produtos/[id]/page.jsx
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Produto&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
 const produtos = [
   { id: "7", nome: "Pão de queijo" },
   { id: "8", nome: "Sonho de creme" }
@@ -425,7 +535,7 @@ que ela escreveu hoje passa a valer ouro.</p>
 
 <div class="exercise">
 <p class="ex-titulo">Complete o ternário do aviso</p>
-<div class="ex-code">{"{"}estoque &gt; 0 <input data-answer="?"> &lt;p&gt;Restam {estoque} unidades&lt;/p&gt; <input data-answer=":"> &lt;p&gt;Esgotado hoje&lt;/p&gt;{"}"}</div>
+<div class="ex-code">{estoque &gt; 0 <input data-answer="?"> &lt;p&gt;Restam {estoque} unidades&lt;/p&gt; <input data-answer=":"> &lt;p&gt;Esgotado hoje&lt;/p&gt;}</div>
 <p class="ex-dica">Dica: o primeiro sinal pergunta “então”, o segundo separa o “senão”. São dois caracteres,
 um em cada campo, e o segundo é o que mais se esquece.</p>
 </div>

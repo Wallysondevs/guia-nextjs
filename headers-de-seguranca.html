@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Headers de segurança | Guia Next.js</title>
+<meta name="description" content="Os cabeçalhos de segurança da padaria: CSP, X-Frame-Options, nosniff, Referrer-Policy, HSTS e Permissions-Policy, como configurar no next.config e como conferir com curl.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Headers de <span class="hl">segurança</span></h1>
+<p class="intro">Toda resposta do servidor tem duas partes: o corpo, que a Ana já sabe escrever, e um bloco de
+linhas no começo chamado cabeçalho. Essas linhas não aparecem na tela, e é justamente por isso que quase
+ninguém cuida delas — até o dia em que o site da padaria é emoldurado dentro de outra página e o cliente
+digita a senha no lugar errado. Nesta aula a Ana aprende o que é um header, quais são os seis que resolvem
+quase tudo, como declará-los no <code>next.config.js</code> e como conferir, com um comando de terminal, se
+eles realmente saíram do servidor.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um cabeçalho HTTP e por que a decisão fica no navegador, não no servidor.</li>
+  <li>Como declarar cabeçalhos para todas as rotas no <code>next.config.js</code>.</li>
+  <li>O que a <code>Content-Security-Policy</code> controla e como começar sem quebrar o site.</li>
+  <li>Como impedir que a padaria apareça dentro do site de outra pessoa.</li>
+  <li>Para que servem <code>nosniff</code>, <code>Referrer-Policy</code>, <code>HSTS</code> e
+  <code>Permissions-Policy</code>.</li>
+  <li>Como ler a resposta com <code>curl -I</code> e o que revisar antes de publicar.</li>
+</ul>
+</div>
+
+<h2>1. O que é um cabeçalho e por que ele decide no navegador</h2>
+<p>Quando o navegador pede uma página, o servidor responde com um corpo (o HTML) e um conjunto de linhas antes
+dele. Cada linha é um par nome/valor: <code>content-type: text/html</code> diz que o corpo é HTML,
+<code>cache-control: no-store</code> diz que não é para guardar. Os cabeçalhos de segurança são linhas do mesmo
+tipo, só que com instruções sobre o que o navegador pode fazer com aquela página.</p>
+<p>Isso muda a lógica de quem programa. Um cabeçalho não impede o servidor de responder: ele diz ao navegador
+como interpretar o que chegou. A <code>Content-Security-Policy</code> não bloqueia nada no servidor; ela faz o
+navegador recusar carregar script de uma origem que você não autorizou. O <code>X-Frame-Options</code> não
+impede o outro site de pedir a sua página; ele faz o navegador se recusar a mostrá-la dentro de um
+<em>frame</em>.</p>
+<p>Duas consequências práticas. A primeira: cabeçalho só protege navegador que o respeita — e todos os
+modernos respeitam. A segunda: quem usa <code>curl</code> não recebe a proteção, porque o <code>curl</code> não
+é um navegador. Isso é útil para testar a API e inofensivo para a segurança dos visitantes.</p>
+<p>Existe ainda uma razão de economia: um único lugar no projeto pode emitir esses cabeçalhos para todas as
+rotas. Você escreve uma vez, testa uma vez e não precisa lembrar em cada página nova.</p>
+
+<h2>2. Onde declarar os cabeçalhos no Next</h2>
+<p>Existem dois lugares, e a escolha depende de o valor ser fixo ou calculado por pedido. Para valores fixos, o
+<code>next.config.js</code> tem uma função <code>headers()</code> que devolve uma lista de regras. Para valores
+que mudam — um <em>nonce</em> novo a cada resposta, por exemplo —, o lugar é o <code>middleware.js</code>, que
+roda antes da página e pode escrever na resposta.</p>
+<p>O formato da regra é sempre o mesmo: um <code>source</code>, que é o padrão de caminho, e uma lista de pares
+<code>key</code>/<code>value</code>. O padrão <code>/(.*)</code> pega todas as rotas. É comum separar em dois
+blocos: um para o site inteiro e outro para a área administrativa, que merece política mais rígida.</p>
+<dl class="anatomy">
+<dt>next.config.js</dt>
+<dd>O arquivo de configuração do projeto, na raiz. Depois de editá-lo, o servidor de desenvolvimento precisa
+ser reiniciado — ele não recarrega sozinho como as páginas.</dd>
+<dt>headers()</dt>
+<dd>A função que devolve as regras. Cada regra tem <code>source</code> (o caminho) e <code>headers</code> (a
+lista de pares nome/valor).</dd>
+<dt>middleware.js</dt>
+<dd>O arquivo que roda em cada pedido, antes da página. É onde se calcula um valor por requisição, como o
+<em>nonce</em> da política de conteúdo.</dd>
+<dt>poweredByHeader</dt>
+<dd>Uma opção booleana do <code>next.config.js</code>. Com <code>false</code>, o Next para de anunciar a
+própria versão no cabeçalho <code>x-powered-by</code>.</dd>
+</dl>
+<p>Há um detalhe de ordem que confunde: o cabeçalho enviado pelo <code>next.config.js</code> vale para as
+rotas que o Next serve. Se você tem um proxy na frente (nginx, Caddy, um balanceador), ele também pode
+adicionar ou reescrever cabeçalhos. Quando o valor não chega ao navegador, o problema costuma estar no proxy,
+não no Next.</p>
+<p>Comece pequeno. Uma política rígida escrita de uma vez derruba o site e assusta; uma política que cresce em
+três publicações fica estável. Os seis cabeçalhos desta aula podem entrar aos poucos, um por commit, cada um
+conferido com <code>curl -I</code>.</p>
+
+<h2>3. <code>Content-Security-Policy</code>: a lista do que pode rodar</h2>
+<p>A CSP é o mais poderoso e o mais maltratado dos cabeçalhos. Ela é uma lista de instruções separadas por
+ponto e vírgula, cada uma dizendo de onde o navegador aceita carregar um tipo de recurso. A instrução
+<code>default-src</code> é o padrão para tudo o que não tem instrução própria; <code>script-src</code> cuida
+de JavaScript; <code>style-src</code>, de CSS; <code>img-src</code>, de imagens; <code>frame-ancestors</code>,
+de quem pode emoldurar a página.</p>
+<p>O valor mais comum para começar é <code>default-src 'self'</code>, que significa “só o meu próprio domínio”.
+Isso já bloqueia script injetado de fora e imagem de servidor desconhecido. O problema é que
+<code>'self'</code> também bloqueia o script embutido que você mesmo escreveu na página — e aí entra o
+<em>nonce</em>: um valor aleatório por resposta, declarado na política e repetido no atributo
+<code>nonce</code> da tag de script.</p>
+<p>Três armadilhas valem desde o primeiro dia. A primeira é usar <code>'unsafe-inline'</code> em
+<code>script-src</code> “só para funcionar”: isso desliga a proteção contra script embutido, que é justamente o
+caso do XSS. A segunda é esquecer o <code>connect-src</code> e ver as chamadas de API falharem no console. A
+terceira é testar só a home: a política vale para o site inteiro, e a página de pagamento costuma usar
+recursos que a home não usa.</p>
+<p>A caixa abaixo mostra um painel de depuração que lista os cabeçalhos que o site manda. Ele é o tipo de
+página que a Ana usaria para conferir a configuração sem abrir o terminal — e hoje a política dele aceita
+qualquer origem.</p>
+
+<div class="trynext" data-goal="texto:Content-Security-Policy: default-src &amp;#x27;self;;texto:frame-ancestors &amp;#x27;none">
+  <p class="try-task">Aperte a política: troque <code>default-src *</code> por <code>default-src 'self'</code>
+  e acrescente <code>frame-ancestors 'none'</code> à mesma linha, separado por ponto e vírgula. Os outros
+  cabeçalhos continuam iguais.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const cabecalhos = [
+  ["Content-Security-Policy", "default-src *"],
+  ["X-Content-Type-Options", "nosniff"]
+];
+
+export default function Painel() {
+  return (
+    &lt;ul&gt;
+      {cabecalhos.map(([nome, valor]) =&gt; (
+        &lt;li key={nome}&gt;{nome}: {valor}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Content-Security-Policy: default-src *&lt;/li&gt;&lt;li&gt;X-Content-Type-Options: nosniff&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const cabecalhos = [
+  ["Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'"],
+  ["X-Content-Type-Options", "nosniff"]
+];
+
+export default function Painel() {
+  return (
+    &lt;ul&gt;
+      {cabecalhos.map(([nome, valor]) =&gt; (
+        &lt;li key={nome}&gt;{nome}: {valor}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Leia a linha com atenção: quando a política não tem uma instrução para um tipo de recurso, o navegador usa
+o <code>default-src</code>. Por isso <code>default-src 'self'</code> já cobre imagem, fonte, estilo e script de
+fora. As instruções específicas servem para abrir exceções pontuais — e cada exceção é uma decisão que precisa
+de justificativa.</p>
+
+<h2>4. Quem pode me emoldurar: <code>X-Frame-Options</code> e <code>frame-ancestors</code></h2>
+<p>Emoldurar uma página é colocá-la dentro de um <code>&lt;iframe&gt;</code> em outro site. Isso é legítimo
+para um vídeo e perigoso para um painel: o atacante põe o painel da padaria dentro da página dele, cobre o
+conteúdo com uma camada invisível e faz o visitante clicar em “confirmar pedido” achando que está fechando uma
+promoção. O nome do ataque é <em>clickjacking</em>, e a defesa é declarar que a página não aceita ser
+emoldurada.</p>
+<p>Existem duas formas de dizer isso. A antiga é o cabeçalho <code>X-Frame-Options</code>, com os valores
+<code>DENY</code> (ninguém emoldura) ou <code>SAMEORIGIN</code> (só o meu domínio emoldura). A moderna é a
+instrução <code>frame-ancestors</code> dentro da CSP, com <code>'none'</code> ou uma lista de origens
+permitidas. As duas convivem por compatibilidade: navegador antigo lê uma, navegador novo lê a outra.</p>
+<p>A escolha prática: se o site nunca precisa aparecer dentro de outro, use <code>'none'</code> e
+<code>DENY</code>. Se você tem um widget que outros sites incorporam, use <code>frame-ancestors</code> com a
+lista de domínios parceiros e dispense o <code>X-Frame-Options</code> — ele não sabe trabalhar com lista.</p>
+<div class="cenario">
+<p class="cen-titulo">O painel dentro da página de sorteio</p>
+<p>Um cliente da padaria recebeu um link para um “sorteio de pão de queijo”. A página tinha um botão grande e,
+atrás dele, o painel de pedidos da padaria carregado num <em>frame</em> transparente. O clique que o cliente
+deu para ganhar o sorteio foi o clique que confirmou três pedidos. Nenhum dado foi roubado: a sessão fez o que
+mandaram. Depois disso a Ana colocou <code>frame-ancestors 'none'</code> no site inteiro e não teve mais
+notícia do sorteio.</p>
+</div>
+<p>Vale saber o que a proteção não faz. Ela não impede que alguém baixe o HTML da sua página por
+<code>curl</code>, não impede cópia de conteúdo e não impede um robô de pedir sua API. Ela impede
+especificamente que a página <em>renderizada com a sessão do visitante</em> apareça sob o controle visual de
+outro site.</p>
+
+<h2>5. <code>nosniff</code> e <code>Referrer-Policy</code>: dois ajustes pequenos, dois problemas grandes</h2>
+<p>O <code>X-Content-Type-Options: nosniff</code> resolve um comportamento antigo e teimoso dos navegadores:
+adivinhar o tipo de um arquivo pelo conteúdo quando o <code>content-type</code> não parece certo. Se o seu
+servidor entrega um arquivo de texto enviado por um cliente e o navegador decide que aquilo é HTML, o texto
+vira página — e o texto pode conter script. Com <code>nosniff</code>, o navegador acredita no cabeçalho e não
+tenta adivinhar. É uma linha, sem efeito colateral em site moderno.</p>
+<p>O <code>Referrer-Policy</code> controla quanta informação da sua URL vai junto quando alguém clica num link
+para fora. Sem política, o endereço completo viaja: se a Ana abrir o painel em
+<code>https://loja.test/pedido/7?cliente=ana</code> e clicar num link para um parceiro, o parceiro recebe esse
+endereço inteiro no cabeçalho <code>referer</code>. Com <code>strict-origin-when-cross-origin</code> — o padrão
+dos navegadores modernos — o parceiro recebe só <code>https://loja.test</code>. Com <code>no-referrer</code>,
+não recebe nada.</p>
+<p>Além do cabeçalho, cada link pode ter a própria instrução no atributo <code>rel</code>. O valor
+<code>noreferrer</code> faz o link não enviar referência nenhuma, e o valor <code>noopener</code> impede que a
+página aberta em outra aba controle a sua por <code>window.opener</code>. Para link externo com
+<code>target="_blank"</code>, os dois valores juntos são o hábito correto.</p>
+<p>A caixa abaixo tem uma página de parceiro com um link para fora. Ela hoje entrega a URL completa e não tem
+política nenhuma.</p>
+
+<div class="trynext" data-goal="texto:Referrer-Policy: no-referrer;;texto:rel=&quot;noreferrer&quot;">
+  <p class="try-task">Nesta página de parceiro, ninguém precisa saber de onde o visitante veio: troque a linha
+  de política para <code>Referrer-Policy: no-referrer</code> e acrescente <code>rel="noreferrer"</code> ao
+  link.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Parceiro() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Referrer-Policy: strict-origin-when-cross-origin&lt;/p&gt;
+      &lt;a href="https://parceiro.test/painel"&gt;Abrir o painel do parceiro&lt;/a&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;Referrer-Policy: strict-origin-when-cross-origin&lt;/p&gt;&lt;a href="https://parceiro.test/painel"&gt;Abrir o painel do parceiro&lt;/a&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Parceiro() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Referrer-Policy: no-referrer&lt;/p&gt;
+      &lt;a href="https://parceiro.test/painel" rel="noreferrer"&gt;Abrir o painel do parceiro&lt;/a&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. <code>Strict-Transport-Security</code>: o cadeado que o navegador lembra</h2>
+<p>O HTTPS protege o caminho entre o navegador e o servidor. O problema é o primeiro pedido: se o visitante
+digita <code>loja.test</code> sem <code>https://</code>, o navegador tenta HTTP e alguém no meio do caminho pode
+responder antes do seu servidor. O HSTS resolve isso do jeito mais direto: o servidor responde, uma vez, com
+<code>Strict-Transport-Security: max-age=63072000</code>, e o navegador guarda a promessa. Durante dois anos,
+todo pedido para aquele domínio vai por HTTPS, antes de qualquer conversa.</p>
+<p>Três detalhes decidem se ele ajuda ou atrapalha. Primeiro: o cabeçalho só é aceito quando chega por HTTPS;
+enviá-lo em HTTP não faz nada. Segundo: <code>includeSubDomains</code> vale para todos os subdomínios, então
+só use quando todos estiverem em HTTPS. Terceiro: <code>preload</code> inscreve o domínio numa lista que vem
+embutida nos navegadores — é poderoso e difícil de desfazer.</p>
+<p>Em desenvolvimento, nunca. Um HSTS enviado por <code>localhost</code> pode prender o navegador da Ana em
+HTTPS numa máquina que só serve HTTP, e o conserto é mexer nas configurações internas do navegador. A regra é
+condicional: emita apenas quando a variável de ambiente indicar produção.</p>
+<div class="cenario">
+<p class="cen-titulo">O localhost que virou HTTPS para sempre</p>
+<p>A Ana copiou a configuração de produção para o projeto inteiro, sem condicional. Abriu o
+<code>localhost:3000</code> no navegador, viu um aviso de conexão insegura e clicou em “continuar”. O navegador
+gravou a promessa e passou a recusar HTTP naquele endereço. Ela perdeu uma tarde até descobrir que o problema
+não estava no Next, e sim numa linha que ela mesma tinha mandado. Desde então, o HSTS mora num bloco que só
+liga em produção.</p>
+</div>
+<p>Na caixa abaixo está o painel de cabeçalhos da padaria, com o HSTS ligado direto. Sua tarefa é
+dupla: levar o painel para o endereço <code>/headers</code> e fazer o HSTS depender da constante
+<code>producao</code> — que, aqui, vale <code>false</code>, como no notebook da Ana.</p>
+
+<div class="trynext" data-goal="rota:/headers;;texto:não enviado em desenvolvimento" data-rota="/headers">
+  <p class="try-task">Crie <code>app/headers/page.jsx</code> com a lista de cabeçalhos. O
+  <code>Strict-Transport-Security</code> só aparece com o valor real quando <code>producao</code> for
+  <code>true</code>; fora disso, mostre <code>não enviado em desenvolvimento</code>. Deixe a home só com o
+  título.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const producao = false;
+const hsts = "max-age=63072000; includeSubDomains";
+
+export default function Inicio() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;ul&gt;
+        &lt;li&gt;Content-Security-Policy: default-src 'self'&lt;/li&gt;
+        &lt;li&gt;Strict-Transport-Security: {hsts}&lt;/li&gt;
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Content-Security-Policy: default-src &amp;#x27;self&amp;#x27;&lt;/li&gt;&lt;li&gt;Strict-Transport-Security: max-age=63072000; includeSubDomains&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Inicio() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/headers/page.jsx
+const producao = false;
+const hsts = "max-age=63072000; includeSubDomains";
+
+export default function Cabecalhos() {
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;Content-Security-Policy: default-src 'self'&lt;/li&gt;
+      &lt;li&gt;Strict-Transport-Security: {producao ? hsts : "não enviado em desenvolvimento"}&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>Permissions-Policy</code> é primo desse: ele desliga recursos do navegador que a página não usa,
+como câmera, microfone, localização e sensores. Uma política como <code>camera=(), microphone=(),
+geolocation=()</code> fecha portas que você não abriu de propósito e que um script injetado poderia tentar
+usar. Não é urgente, é barato, e faz parte do mesmo pacote.</p>
+
+<h2>7. Configurando no <code>next.config.js</code></h2>
+<p>Com os valores decididos, a configuração é curta. A função <code>headers()</code> devolve uma lista de
+regras; cada regra tem um padrão de caminho e os pares que serão enviados. O exemplo abaixo é o conjunto que a
+Ana usa hoje na padaria — seis cabeçalhos, todos com valor conservador.</p>
+<pre class="term">// next.config.js
+const seguranca = [
+  { key: "Content-Security-Policy",
+    value: "default-src 'self'; img-src 'self' data: https:; frame-ancestors 'none'" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" }
+];
+
+module.exports = {
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: "/(.*)", headers: seguranca }];
+  }
+};
+</pre>
+<p>Repare em dois pontos. O <code>poweredByHeader: false</code> tira o <code>x-powered-by: Next.js</code> da
+resposta: não é uma falha de segurança, é economizar informação para quem procura alvo. E o
+<code>img-src</code> abre <code>https:</code> porque a padaria usa foto de produto hospedada fora — cada
+exceção dessas precisa de uma razão escrita, senão a política vira decoração.</p>
+<p>Depois de editar o arquivo, reinicie o servidor: <code>Ctrl+C</code> e <code>npm run dev</code>. O Next não
+recarrega configuração como recarrega página. Se você usa Docker, isso significa reconstruir a imagem, porque o
+arquivo entra no build.</p>
+
+<h2>8. Conferindo com <code>curl -I</code></h2>
+<p>Confiar que o cabeçalho saiu porque está escrito no arquivo é o erro mais comum. A conferência é uma linha
+de terminal: <code>curl -I</code> faz um pedido e mostra só os cabeçalhos da resposta. Se o valor não aparece
+ali, o navegador não vai recebê-lo — e nenhuma configuração no repositório muda isso.</p>
+<pre class="term">ana@notebook:~/padaria$ curl -sI https://loja.test | head -8
+HTTP/2 200
+content-type: text/html; charset=utf-8
+content-security-policy: default-src 'self'; frame-ancestors 'none'
+x-content-type-options: nosniff
+x-frame-options: DENY
+referrer-policy: strict-origin-when-cross-origin
+strict-transport-security: max-age=63072000; includeSubDomains
+cache-control: private, no-cache, no-store, max-age=0, must-revalidate
+</pre>
+<p>Leia de cima para baixo. O <code>HTTP/2 200</code> diz que a página respondeu. As linhas seguintes são os
+cabeçalhos, e cada uma corresponde a uma linha do <code>next.config.js</code>. Se a sua resposta tem só
+<code>content-type</code> e <code>cache-control</code>, o bloco de segurança não chegou — confira se o servidor
+foi reiniciado, se o proxy não está removendo cabeçalhos e se a rota que você testou é a mesma que a regra
+cobre.</p>
+<p>Vale testar três endereços: a home, uma rota dinâmica e a página de erro. Muita configuração cobre
+<code>/(.*)</code> mas falha em <code>/_next/static</code>, e aí o CSS carrega bloqueado pela própria CSP. O
+console do navegador mostra esses bloqueios como erros — e são a melhor pista de qual instrução falta.</p>
+<div class="cenario">
+<p class="cen-titulo">A CSP que apagou o estilo da padaria</p>
+<p>Na primeira tentativa, a Ana usou <code>default-src 'self'</code> sem pensar no CSS embutido que o Next
+injeta para o layout. O site abriu sem estilo, com o texto jogado à esquerda, e o console cheio de mensagens de
+violação. O conserto não foi remover a CSP: foi acrescentar <code>style-src 'self' 'unsafe-inline'</code>,
+aceitando o risco controlado de estilo embutido, e manter o <code>script-src</code> fechado, que é o que
+importa. Ela aprendeu que política se ajusta observando o console, não adivinhando.</p>
+</div>
+<p>Uma dica de método: use o modo de teste antes do modo de produção. A CSP aceita
+<code>Content-Security-Policy-Report-Only</code>, que só reporta as violações e não bloqueia nada. Você deixa
+a política nova nesse modo por alguns dias, recolhe os relatórios e só então troca para o modo que bloqueia.
+Isso evita a página quebrada no meio do expediente.</p>
+
+<h2>9. O que cada cabeçalho protege, em uma tabela</h2>
+<p>Vale consolidar, porque a lista é longa e a memória é curta. A tabela abaixo é a que a Ana colou no README do
+projeto: nome, o que faz e o valor que ela usa. Ela não substitui a documentação, serve para responder “já
+temos isso?” em dez segundos.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Cabeçalho</th><th>O que protege</th><th>Valor usado na padaria</th></tr></thead>
+<tbody>
+<tr><td><code>Content-Security-Policy</code></td><td>script e recurso de origem desconhecida, emolduramento</td><td><code>default-src 'self'; frame-ancestors 'none'</code></td></tr>
+<tr><td><code>X-Frame-Options</code></td><td>clickjacking em navegador antigo</td><td><code>DENY</code></td></tr>
+<tr><td><code>X-Content-Type-Options</code></td><td>navegador adivinhando o tipo do arquivo</td><td><code>nosniff</code></td></tr>
+<tr><td><code>Referrer-Policy</code></td><td>URL completa vazando para outro site</td><td><code>strict-origin-when-cross-origin</code></td></tr>
+<tr><td><code>Strict-Transport-Security</code></td><td>primeiro pedido em HTTP</td><td><code>max-age=63072000; includeSubDomains</code></td></tr>
+<tr><td><code>Permissions-Policy</code></td><td>câmera, microfone e localização sem uso</td><td><code>camera=(), microphone=()</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Existem outros, para casos específicos. <code>Cross-Origin-Opener-Policy</code> isola a aba,
+<code>Cross-Origin-Resource-Policy</code> controla quem pode carregar seus arquivos,
+<code>Cross-Origin-Embedder-Policy</code> fecha o cerco para recursos de fora. Você vai encontrá-los quando
+precisar de recursos avançados do navegador, como memória compartilhada. Para uma padaria, os seis da tabela
+resolvem.</p>
+<p>E existe o cabeçalho que não é de segurança e vive junto: <code>cache-control</code>. Ele decide se o
+navegador ou um proxy pode guardar a resposta. Página com dado de cliente não deve ser guardada por ninguém, e
+<code>no-store</code> faz esse trabalho. Cabeçalho é uma família inteira, e quase todos têm efeito fora da
+tela.</p>
+
+<h2>10. Antes de publicar: a conferência dos cabeçalhos</h2>
+<p>A revisão cabe num café. Primeiro, um <code>curl -I</code> no endereço público, conferindo cada linha da
+tabela. Segundo, abrir a home e o painel no navegador com o console aberto, procurando mensagens de violação de
+política. Terceiro, tentar emoldurar o próprio site: um arquivo HTML local com um
+<code>&lt;iframe src="https://loja.test"&gt;</code> deve mostrar uma área vazia. Quarto, olhar a resposta de um
+pedido HTTP para ver se o redirecionamento para HTTPS acontece antes de qualquer conteúdo.</p>
+<p>Se o site tem proxy na frente, confira também nele. Uma configuração comum remove cabeçalhos que não
+conhece, e o efeito é o mesmo de não ter configurado nada. O teste é sempre o mesmo <code>curl</code>, feito no
+endereço que o visitante usa — não no <code>localhost</code>.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que conferir</th><th>Como conferir</th><th>Sinal de problema</th></tr></thead>
+<tbody>
+<tr><td>Cabeçalhos chegaram</td><td><code>curl -sI https://loja.test</code></td><td>só aparece <code>content-type</code></td></tr>
+<tr><td>Política não quebrou a tela</td><td>console do navegador</td><td>mensagens de violação na home ou no painel</td></tr>
+<tr><td>Emolduramento bloqueado</td><td>um <code>iframe</code> de teste</td><td>a padaria aparece dentro da outra página</td></tr>
+<tr><td>HSTS só em produção</td><td><code>curl -sI http://localhost:3000</code></td><td>o cabeçalho aparece no notebook</td></tr>
+<tr><td>Proxy não remove nada</td><td>a configuração do nginx ou Caddy</td><td>o cabeçalho existe no app e não na resposta</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o valor que impede o navegador de adivinhar o tipo</p>
+<div class="ex-code">// next.config.js — o arquivo entregue por um cliente não pode virar página
+{ key: "X-Content-Type-Options", value: "<input data-answer="nosniff">" }</div>
+<p class="ex-dica">Dica: é a palavra que manda o navegador acreditar no <code>content-type</code> declarado, em
+vez de tentar descobrir o tipo pelo conteúdo do arquivo.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Para que serve a instrução <code>frame-ancestors</code>?</p>
+<label><input type="radio" name="q1"> para escolher quais imagens podem ser carregadas</label>
+<label><input type="radio" name="q1"> para listar os domínios que podem chamar a sua API</label>
+<label><input type="radio" name="q1"> para dizer quais sites podem mostrar a sua página dentro de um frame</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. Onde declarar um cabeçalho com valor fixo para todas as
+rotas?</p>
+<label><input type="radio" name="q2"> na função <code>headers()</code> do <code>next.config.js</code></label>
+<label><input type="radio" name="q2"> dentro do <code>layout.jsx</code>, numa tag <code>meta</code></label>
+<label><input type="radio" name="q2"> no <code>page.jsx</code> de cada rota</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Por que <code>Strict-Transport-Security</code> não deve
+aparecer em desenvolvimento?</p>
+<label><input type="radio" name="q3"> porque deixa o servidor mais lento</label>
+<label><input type="radio" name="q3"> porque o navegador guarda a promessa e passa a exigir HTTPS em localhost</label>
+<label><input type="radio" name="q3"> porque o Next não aceita esse cabeçalho no modo de desenvolvimento</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Cabeçalho é instrução para o navegador, não bloqueio no servidor: ele só ajuda porque o navegador obedece.
+No Next, valores fixos vão na função <code>headers()</code> do <code>next.config.js</code> e valores por
+requisição vão no <code>middleware.js</code>; depois de editar, reinicie o servidor. A
+<code>Content-Security-Policy</code> lista de onde vêm script, estilo e imagem, e a instrução
+<code>frame-ancestors</code> decide quem pode emoldurar a página; comece com
+<code>default-src 'self'</code>, ajuste olhando o console e use o modo somente-relatório antes de bloquear.
+<code>X-Frame-Options</code> cobre navegador antigo, <code>nosniff</code> impede adivinhação de tipo,
+<code>Referrer-Policy</code> limita a URL que vaza no clique e <code>rel="noreferrer"</code> faz o mesmo por
+link. <code>Strict-Transport-Security</code> prende o domínio em HTTPS por dois anos e só pode ser emitido em
+produção. <code>Permissions-Policy</code> desliga câmera e microfone que ninguém usa. Confira sempre com
+<code>curl -I</code> no endereço público, porque configuração que não chega ao navegador não protege ninguém.
+Na próxima aula a padaria aprende a se defender de quem pede demais: limite de requisições, contagem por
+visitante e o que responder quando o limite estoura.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>useActionState | Guia Next.js</title>
+<meta name="description" content="O hook useActionState: a assinatura (estadoAnterior, formData), o estado inicial, a mensagem na tela, o isPending no botão e o que quebra quando falta use client.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><span class="hl">useActionState</span></h1>
+<p class="intro">A action da Ana já grava no banco e já devolve uma mensagem, mas a mensagem não aparece em
+lugar nenhum: o formulário envia e a tela continua a mesma. Nesta aula ela conhece o
+<code>useActionState</code>, o hook que guarda o retorno da action, entrega esse retorno de volta para a
+próxima chamada e ainda avisa quando o envio está em andamento. Antes de usar o hook, ela monta o laço à
+mão — estado anterior, formulário, estado novo — para entender exatamente o que ele faz por dentro.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que a resposta de uma Server Action não aparece sozinha na tela.</li>
+  <li>A assinatura do hook: estado, <code>formAction</code> e <code>isPending</code>.</li>
+  <li>Por que a action passa a receber dois parâmetros, com o estado anterior na frente.</li>
+  <li>Como guardar os valores digitados para não perder o que o visitante escreveu.</li>
+  <li>Como desabilitar o botão enquanto o envio acontece.</li>
+  <li>O que quebra quando falta <code>"use client"</code> e o que muda sem JavaScript.</li>
+</ul>
+</div>
+
+<h2>1. A action responde, e a tela não mostra</h2>
+<p>O formulário da Ana chama <code>action={cadastrar}</code> e a action devolve <code>"Produto cadastrado:
+Café"</code>. O problema é o destino desse texto: ninguém o coloca na página. O formulário envia, a action
+roda, o Next revalida a rota e a tela é redesenhada — sem o recado. A string existiu por alguns
+milissegundos no servidor e morreu ali.</p>
+<p>Esse é o ponto exato em que entra o <code>useActionState</code>. Ele pega o retorno da action, guarda
+como estado do componente e desenha de novo. Na chamada seguinte, entrega o estado guardado como primeiro
+argumento da action, para que ela possa acumular informação — um contador de tentativas, os valores que o
+visitante digitou, a lista de erros por campo.</p>
+<pre class="term">$ npm run dev
+
+[action] cadastrar({"nome":""})
+ POST /cadastro 200 in 61ms
+
+[action] cadastrar({"nome":"Café"})
+ POST /cadastro 200 in 58ms
+</pre>
+<p>No log, as duas chamadas acontecem e a página é redesenhada nas duas. Sem o hook, as duas telas são
+iguais: o formulário vazio e nenhuma explicação. Com o hook, a primeira mostra “Informe o nome do pão” e a
+segunda mostra “Produto cadastrado: Café”. Mesmo banco, mesmo código de servidor — o que muda é onde o
+retorno é guardado.</p>
+<p>Vale dizer desde já: o hook é de navegador. Ele guarda estado, e estado é uma coisa de Client
+Component. A action continua no servidor; o que acontece no navegador é a memória do último retorno e o
+desenho da mensagem.</p>
+
+<h2>2. A anatomia do <code>useActionState</code></h2>
+<p>A chamada tem dois argumentos e devolve três valores. O primeiro argumento é a action; o segundo é o
+estado inicial, que aparece na tela antes de qualquer envio. Os três valores são sempre a mesma tripla, e
+vale decorar a ordem: estado, ação de formulário, pendente.</p>
+<pre class="syntax">"use client";
+
+import { useActionState } from "react";
+import { cadastrar } from "./actions";
+
+export default function Formulario() {
+  const [estado, formAction, isPending] = useActionState(cadastrar, {
+    recado: "Nada salvo ainda",
+    valores: { nome: "" }
+  });
+
+  return (
+    &lt;form action={formAction}&gt;
+      &lt;input name="nome" defaultValue={estado.valores.nome} /&gt;
+      &lt;button type="submit" disabled={isPending}&gt;
+        {isPending ? "Salvando…" : "Cadastrar"}
+      &lt;/button&gt;
+      &lt;p role="status"&gt;{estado.recado}&lt;/p&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+<dl class="anatomy">
+<dt>useActionState(action, estadoInicial)</dt>
+<dd>O hook. Recebe a action e o estado do primeiro desenho, e devolve a tripla que o formulário usa.</dd>
+<dt>estado</dt>
+<dd>O último retorno da action. No começo é o estado inicial; depois de cada envio, é o que a action
+devolveu.</dd>
+<dt>formAction</dt>
+<dd>O valor que vai no <code>action</code> do <code>&lt;form&gt;</code>. É ele que liga o envio ao estado;
+a action original não é usada direto no formulário.</dd>
+<dt>isPending</dt>
+<dd><code>true</code> enquanto o envio está em andamento. Serve para desabilitar o botão e trocar o
+texto.</dd>
+<dt>estadoInicial</dt>
+<dd>O segundo argumento. Precisa ter o mesmo formato dos retornos da action, senão o primeiro envio já
+começa quebrado.</dd>
+<dt>estadoAnterior</dt>
+<dd>O primeiro parâmetro da action. É o estado que o hook guardou; é por ele que a action acumula
+informação entre um envio e outro.</dd>
+<dt>return da action</dt>
+<dd>O estado novo. Precisa ser devolvido em todos os caminhos e ser serializável: texto, número, booleano,
+array, objeto simples.</dd>
+</dl>
+
+<p>Repare em três detalhes. O arquivo começa com <code>"use client"</code>, porque hook só roda no
+navegador. O <code>action</code> do formulário recebe <code>formAction</code>, não a action importada — é
+esse valor que o React usa para rastrear o estado. E o <code>defaultValue</code> vem do estado, o que faz
+o campo reaparecer preenchido depois de um erro.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Posição</th><th>Nome</th><th>Para que serve</th></tr></thead>
+<tbody>
+<tr><td>1ª</td><td><code>estado</code></td><td>o último retorno da action; começa com o estado inicial</td></tr>
+<tr><td>2ª</td><td><code>formAction</code></td><td>o valor para o <code>action</code> do formulário</td></tr>
+<tr><td>3ª</td><td><code>isPending</code></td><td><code>true</code> enquanto o envio está em andamento</td></tr>
+<tr><td>argumento 1</td><td>a action</td><td>a função de servidor, assíncrona</td></tr>
+<tr><td>argumento 2</td><td>estado inicial</td><td>o que aparece antes do primeiro envio</td></tr>
+<tr><td>na action</td><td><code>(estadoAnterior, formData)</code></td><td>o primeiro parâmetro é o estado; o segundo é o formulário</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>3. O laço por dentro: o estado anterior volta</h2>
+<p>Aqui está o pedaço que confunde. Com <code>useActionState</code>, a action deixa de receber um
+parâmetro e passa a receber dois. O primeiro é o estado anterior — o que o hook guardou da última vez. O
+segundo é o <code>FormData</code> do formulário. Quem lê essa ordem ao contrário recebe o estado no lugar
+do formulário e o erro é sempre o mesmo: <em>“formData.get is not a function”</em>.</p>
+<p>A ordem tem motivo: é o que permite acumular. A action pode devolver o estado com um contador somado,
+uma lista de erros maior, os valores que o visitante digitou. No envio seguinte, ela recebe esse estado de
+volta e continua de onde parou, em vez de começar do zero.</p>
+<p>Para você ver o laço sem depender do navegador, as caixas desta aula fazem à mão o que o hook faz:
+guardam o estado numa variável, chamam a action com ele e mostram o retorno. Depois de entender esse
+caminho, o hook é só o atalho.</p>
+
+<div class="trynext" data-goal="texto:Tentativas: 2">
+  <p class="try-task">A action recebe o estado anterior mas devolve sempre <code>tentativas: 1</code>,
+  então o contador nunca passa de uma. Some <code>estadoAnterior.tentativas + 1</code> nos dois retornos e
+  faça a segunda tentativa aparecer como 2.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const estadoInicial = { tentativas: 0, recado: "Nada enviado ainda" };
+
+async function cadastrar(estadoAnterior, formData) {
+  "use server";
+  const nome = formData.get("nome");
+  if (!nome.trim()) {
+    return { tentativas: 1, recado: "Informe o nome do pão" };
+  }
+  return { tentativas: 1, recado: "Salvo: " + nome };
+}
+
+export default async function Home() {
+  let estado = estadoInicial;
+
+  const envio1 = new FormData();
+  envio1.set("nome", "");
+  estado = await cadastrar(estado, envio1);
+
+  const envio2 = new FormData();
+  envio2.set("nome", "Café");
+  estado = await cadastrar(estado, envio2);
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cadastro rápido&lt;/h1&gt;
+      &lt;p&gt;{estado.recado}&lt;/p&gt;
+      &lt;p&gt;Tentativas: {estado.tentativas}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Cadastro rápido&lt;/h1&gt;&lt;p&gt;Salvo: Café&lt;/p&gt;&lt;p&gt;Tentativas: 1&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const estadoInicial = { tentativas: 0, recado: "Nada enviado ainda" };
+
+async function cadastrar(estadoAnterior, formData) {
+  "use server";
+  const nome = formData.get("nome");
+  const tentativas = estadoAnterior.tentativas + 1;
+  if (!nome.trim()) {
+    return { tentativas, recado: "Informe o nome do pão" };
+  }
+  return { tentativas, recado: "Salvo: " + nome };
+}
+
+export default async function Home() {
+  let estado = estadoInicial;
+
+  const envio1 = new FormData();
+  envio1.set("nome", "");
+  estado = await cadastrar(estado, envio1);
+
+  const envio2 = new FormData();
+  envio2.set("nome", "Café");
+  estado = await cadastrar(estado, envio2);
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cadastro rápido&lt;/h1&gt;
+      &lt;p&gt;{estado.recado}&lt;/p&gt;
+      &lt;p&gt;Tentativas: {estado.tentativas}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>4. O estado guarda o que o visitante digitou</h2>
+<p>Um formulário que apaga o que a pessoa escreveu é uma pequena crueldade. Acontece assim: o visitante
+digita “Pã”, a action recusa por ser curto demais, a página é redesenhada — e o campo volta vazio, porque
+o HTML é gerado de novo e o valor não estava em lugar nenhum. A pessoa precisa digitar tudo outra vez.</p>
+<p>O conserto é devolver os valores no estado e usá-los como <code>defaultValue</code>. A action devolve
+<code>{ recado, valores }</code>, o componente lê <code>estado.valores.nome</code> e o campo nasce
+preenchido em cada desenho. É a diferença entre um formulário que ajuda e um que pune.</p>
+<p>Dois cuidados. O primeiro é nunca devolver o que não deve aparecer — senha não volta para o HTML. O
+segundo é devolver só o necessário: nome, quantidade, e-mail. Se o formulário tiver dez campos, devolver os
+dez é aceitável, mas ninguém precisa guardar o conteúdo de um campo de cartão de crédito no estado da
+página.</p>
+
+<div class="trynext" data-goal="texto:Campo agora: Pã">
+  <p class="try-task">O visitante digitou “Pã”, a action recusou por ter menos de três letras e o campo
+  voltou vazio. Devolva <code>valores: { nome }</code> também no retorno de erro e mostre o que foi
+  digitado.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const estadoInicial = { recado: "Nada enviado ainda", valores: { nome: "" } };
+
+async function cadastrar(estadoAnterior, formData) {
+  "use server";
+  const nome = formData.get("nome");
+  if (nome.trim().length &lt; 3) {
+    return { recado: "O nome precisa de três letras", valores: { nome: "" } };
+  }
+  return { recado: "Salvo: " + nome, valores: { nome } };
+}
+
+export default async function Home() {
+  let estado = estadoInicial;
+
+  const envio = new FormData();
+  envio.set("nome", "Pã");
+  estado = await cadastrar(estado, envio);
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cadastro rápido&lt;/h1&gt;
+      &lt;p&gt;{estado.recado}&lt;/p&gt;
+      &lt;p&gt;Campo agora: {estado.valores.nome || "(vazio)"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Cadastro rápido&lt;/h1&gt;&lt;p&gt;O nome precisa de três letras&lt;/p&gt;&lt;p&gt;Campo agora: (vazio)&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const estadoInicial = { recado: "Nada enviado ainda", valores: { nome: "" } };
+
+async function cadastrar(estadoAnterior, formData) {
+  "use server";
+  const nome = formData.get("nome");
+  if (nome.trim().length &lt; 3) {
+    return { recado: "O nome precisa de três letras", valores: { nome } };
+  }
+  return { recado: "Salvo: " + nome, valores: { nome } };
+}
+
+export default async function Home() {
+  let estado = estadoInicial;
+
+  const envio = new FormData();
+  envio.set("nome", "Pã");
+  estado = await cadastrar(estado, envio);
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cadastro rápido&lt;/h1&gt;
+      &lt;p&gt;{estado.recado}&lt;/p&gt;
+      &lt;p&gt;Campo agora: {estado.valores.nome || "(vazio)"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. O estado inicial aparece antes de qualquer envio</h2>
+<p>O segundo argumento do hook é o estado inicial, e ele resolve um problema de primeira impressão. Sem
+estado inicial, o primeiro desenho da página não tem mensagem nenhuma: o visitante chega, vê o formulário e
+um espaço em branco onde deveria estar a instrução. Com estado inicial, esse espaço já nasce com texto —
+“Nada salvo ainda”, “Preencha o nome do pão”, o que fizer sentido.</p>
+<p>Há um motivo técnico também. A action recebe o estado anterior como primeiro parâmetro, e no primeiro
+envio não existe estado anterior — existe o estado inicial. Se ele for <code>undefined</code>, o primeiro
+envio já começa quebrado: <code>estadoAnterior.tentativas</code> não existe e a soma vira
+<code>NaN</code>. O estado inicial é o que dá forma ao primeiro envio e ao primeiro desenho.</p>
+
+<div class="trynext" data-goal="texto:Antes de enviar: Nada salvo ainda">
+  <p class="try-task">O estado inicial está <code>null</code>, e a linha “Antes de enviar” aparece vazia.
+  Dê ao estado inicial o formato que a página espera — <code>{ recado: "Nada salvo ainda" }</code> — e
+  mostre a mensagem antes do primeiro envio.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const estadoInicial = null;
+
+async function cadastrar(estadoAnterior, formData) {
+  "use server";
+  const nome = formData.get("nome");
+  return { recado: "Salvo: " + nome };
+}
+
+export default async function Home() {
+  let estado = estadoInicial;
+  const antes = estado ? estado.recado : "";
+
+  const envio = new FormData();
+  envio.set("nome", "Café");
+  estado = await cadastrar(estado, envio);
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cadastro rápido&lt;/h1&gt;
+      &lt;p&gt;Antes de enviar: {antes}&lt;/p&gt;
+      &lt;p&gt;Depois de enviar: {estado.recado}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Cadastro rápido&lt;/h1&gt;&lt;p&gt;Antes de enviar: &lt;/p&gt;&lt;p&gt;Depois de enviar: Salvo: Café&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const estadoInicial = { recado: "Nada salvo ainda" };
+
+async function cadastrar(estadoAnterior, formData) {
+  "use server";
+  const nome = formData.get("nome");
+  return { recado: "Salvo: " + nome };
+}
+
+export default async function Home() {
+  let estado = estadoInicial;
+  const antes = estado ? estado.recado : "";
+
+  const envio = new FormData();
+  envio.set("nome", "Café");
+  estado = await cadastrar(estado, envio);
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cadastro rápido&lt;/h1&gt;
+      &lt;p&gt;Antes de enviar: {antes}&lt;/p&gt;
+      &lt;p&gt;Depois de enviar: {estado.recado}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. <code>isPending</code>: o botão que espera</h2>
+<p>O terceiro valor do hook é <code>isPending</code>, um booleano que fica <code>true</code> enquanto o
+envio está em andamento. Com ele, o botão deixa de aceitar o segundo clique e o visitante entende que algo
+está acontecendo. Sem ele, o clique duplo cadastra o produto duas vezes — e o banco obedece aos dois.</p>
+<p>O padrão é <code>disabled={isPending}</code> no botão e o texto mudando para “Salvando…”. Uma
+alternativa mais discreta é manter o botão habilitado e mostrar um indicador ao lado; o importante é dar
+retorno visual em menos de um segundo. Formulário que não responde ao clique é formulário que o visitante
+clica de novo.</p>
+<p>Existe um segundo utilitário para o mesmo problema, o <code>useFormStatus</code>, que lê o status do
+formulário de dentro de um componente filho. Os dois convivem: <code>useActionState</code> quando você
+precisa do estado, <code>useFormStatus</code> quando você só precisa do “enviando” em um botão separado. A
+próxima aula deste grupo é sobre ele.</p>
+
+<h2>7. Funciona sem JavaScript, e melhora com ele</h2>
+<p>Um detalhe que muita gente não sabe: o formulário com <code>action={formAction}</code> continua
+funcionando antes de o JavaScript carregar. O HTML já sai com <code>action</code>, <code>method</code> e o
+campo escondido da action, como você viu na aula anterior. O navegador envia, o servidor executa a action e
+devolve a página desenhada com o novo estado. O visitante vê a mensagem mesmo sem script.</p>
+<p>O que muda quando o JavaScript carrega é o conforto: o envio deixa de recarregar a página inteira, o
+<code>isPending</code> passa a existir e o estado é atualizado sem perder o foco do campo. Essa transição
+entre o HTML puro e a versão hidratada chama-se hidratação, e é a razão de o Next insistir que o primeiro
+desenho seja o mesmo dos dois lados.</p>
+<p>Uma consequência prática: nunca dependa do hook para validar. A validação mora na action, no servidor.
+O hook só mostra o resultado. Se você colocar a regra de negócio dentro do componente de navegador, o
+envio sem JavaScript passa por cima dela — e o banco recebe o dado que você queria barrar.</p>
+
+<p>Há uma consequência de desenho que vale absorver agora. Como o primeiro desenho vem do servidor, ele
+não sabe nada do que aconteceu no navegador — o estado inicial é a única informação disponível. Se você
+precisa de um dado que só existe depois do clique (a posição do mouse, a aba escolhida), isso é
+<code>useState</code>, não <code>useActionState</code>. Misturar os dois no mesmo componente funciona, e é
+comum: um estado para a aba, o hook para o retorno da action.</p>
+
+<h2>8. Os erros que aparecem no build</h2>
+<p>Três erros respondem por quase tudo que dá errado com esse hook, e os três aparecem cedo: no build, no
+console do navegador ou no primeiro envio.</p>
+<pre class="term">$ npm run build
+
+  Creating an optimized production build ...
+Failed to compile.
+
+./app/cadastro/page.jsx
+Error: You're importing a component that needs `useActionState`. This React Hook only
+works in a Client Component. To fix, mark the file (or its parent) with the "use client"
+directive.
+</pre>
+<div class="cenario">
+<p class="cen-titulo">O arquivo sem <code>"use client"</code></p>
+<p>O hook foi escrito num Server Component, e o Next parou com a mensagem acima. O conserto é uma linha no
+topo do arquivo: <code>"use client";</code>. Cuidado com o lugar do arquivo: se o formulário está num
+componente importado pela página, quem precisa da diretiva é o arquivo do formulário, não a página. Marcar
+a página inteira como client também funciona e joga fora o benefício de renderizar no servidor.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A action com um parâmetro só</p>
+<p>A action foi escrita como <code>async function cadastrar(formData)</code> e continuou sendo chamada pelo
+hook. O hook chama com dois argumentos, então o primeiro parâmetro recebe o estado anterior — e
+<code>formData.get</code> deixa de existir. O erro é <em>“formData.get is not a function”</em>. O conserto
+é acrescentar o primeiro parâmetro: <code>async function cadastrar(estadoAnterior, formData)</code>, mesmo
+que você não use o estado.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A action que esqueceu o <code>return</code></p>
+<p>O <code>insert</code> acontece, a mensagem de sucesso é montada, e a action termina sem
+<code>return</code>. O estado do hook vira <code>undefined</code>, e o próximo desenho quebra ao ler
+<code>estado.recado</code>. O sintoma é uma tela de erro que não tem nada a ver com o banco. Toda action
+usada com o hook precisa devolver o estado novo, em todos os caminhos — inclusive no caminho de erro.</p>
+</div>
+
+<h2>9. <code>useActionState</code> ou <code>useState</code>?</h2>
+<p>Quem já sabe <code>useState</code> costuma perguntar por que não usar ele. Dá para usar: um estado para
+o recado, um estado para o pendente, uma função que chama a action e atualiza os dois. O problema é que
+essa função roda no navegador, e aí o formulário deixa de funcionar sem JavaScript — e você reescreve à
+mão o que o hook já faz.</p>
+<p>A regra de bolso: se o valor vem de uma action de formulário, use <code>useActionState</code>; se o
+valor nasce de um clique, de um campo digitado ou de uma escolha na tela, use <code>useState</code>. Os
+dois convivem no mesmo componente sem problema.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Critério</th><th><code>useActionState</code></th><th><code>useState</code></th></tr></thead>
+<tbody>
+<tr><td>Origem do valor</td><td>o retorno de uma action</td><td>qualquer coisa do navegador</td></tr>
+<tr><td>Funciona sem JS</td><td>sim, o formulário já vem pronto</td><td>não, depende do script</td></tr>
+<tr><td>Pendente</td><td>vem de graça no terceiro valor</td><td>você controla na mão</td></tr>
+<tr><td>Estado anterior</td><td>entregue como primeiro argumento da action</td><td>não existe; você lê a variável</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. O roteiro do formulário com estado</h2>
+<p>Com o laço entendido, o trabalho volta a ser mecânico. O roteiro abaixo é o que a Ana segue hoje para
+qualquer formulário que precise mostrar resposta.</p>
+<ol>
+  <li>Escrever a action no servidor com dois parâmetros: <code>(estadoAnterior, formData)</code>.</li>
+  <li>Definir o formato do estado e o valor inicial, com todos os campos que a tela vai ler.</li>
+  <li>Devolver o estado novo em <strong>todos</strong> os caminhos, inclusive nos erros de validação.</li>
+  <li>No componente de formulário, marcar <code>"use client"</code> e chamar o hook.</li>
+  <li>Ligar o <code>formAction</code> no <code>action</code> do <code>&lt;form&gt;</code>.</li>
+  <li>Usar <code>defaultValue</code> a partir do estado, para não perder o que foi digitado.</li>
+  <li>Desabilitar o botão com <code>isPending</code> e anunciar a mensagem com
+  <code>role="status"</code>.</li>
+</ol>
+<p>Falta o teste que revela tudo: preencha errado de propósito, envie, confira se a mensagem aparece e se o
+campo continua preenchido. Depois desligue o JavaScript do navegador e repita. Se os dois caminhos
+funcionarem, o formulário está pronto — e a Ana pode finalmente mostrar o recado de erro sem perder o que o
+cliente digitou.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a chamada do hook</p>
+<div class="ex-code">"use client";
+import { <input data-answer="useActionState"> } from "react";
+
+const [estado, formAction, <input data-answer="isPending">] =
+  useActionState(cadastrar, { recado: "Nada salvo ainda" });</div>
+<p class="ex-dica">Dica: o hook tem “Action” e “State” no nome; e o terceiro valor, que diz se o envio está
+em andamento, tem “Pending” no nome.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual é a assinatura da action usada com
+<code>useActionState</code>?</p>
+<label><input type="radio" name="q1"> <code>(formData)</code>, como nas outras actions</label>
+<label><input type="radio" name="q1"> <code>(estadoAnterior, formData)</code></label>
+<label><input type="radio" name="q1"> <code>(formData, estadoAnterior)</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O que acontece se a action não devolver nada?</p>
+<label><input type="radio" name="q2"> o hook repete o estado anterior para sempre</label>
+<label><input type="radio" name="q2"> o formulário é enviado duas vezes</label>
+<label><input type="radio" name="q2"> o estado vira <code>undefined</code> e a leitura quebra na tela</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Para que serve o segundo argumento do hook?</p>
+<label><input type="radio" name="q3"> é o estado que aparece antes do primeiro envio</label>
+<label><input type="radio" name="q3"> é o nome do formulário no HTML</label>
+<label><input type="radio" name="q3"> é a mensagem de erro padrão do Next</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>useActionState</code> é o hook que guarda o retorno de uma action e desenha a página com ele. A
+chamada recebe a action e o estado inicial, e devolve três valores: o estado, o <code>formAction</code> que
+vai no <code>action</code> do formulário e o <code>isPending</code>. Por causa disso, a action passa a ter
+dois parâmetros, com o estado anterior na frente do <code>FormData</code>, e precisa devolver o estado novo
+em todos os caminhos. Devolver os valores digitados evita o formulário que apaga o que a pessoa escreveu;
+dar um estado inicial coerente evita o primeiro envio quebrado. O arquivo do formulário precisa de
+<code>"use client"</code>, porque estado é coisa de navegador, mas o formulário continua funcionando sem
+JavaScript — o hook só melhora a experiência depois da hidratação. Na próxima aula do grupo, o
+<code>useFormStatus</code> cuida do botão de envio em um componente separado.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

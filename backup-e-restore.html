@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backup e restore | Guia Next.js</title>
+<meta name="description" content="Backup e restore do banco da padaria: pg_dump, o ensaio de restauração, a conferência de contagens, retenção, cifra e o que fazer no dia do desastre.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Backup e <span class="hl">restore</span></h1>
+<p class="intro">A padaria da Ana tem quatro receitas, doze pedidos por dia e um disco que ninguém olha. Um
+backup que existe e nunca foi restaurado não é um backup: é um arquivo com esperança dentro. Nesta aula a
+Ana descobre o <code>pg_dump</code>, aprende a guardar o retrato do banco fora da máquina, faz o ensaio de
+restauração num banco separado e cria a rotina que confere, toda semana, se a cópia ainda presta — antes de
+precisar dela.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>A diferença entre backup, restore e ensaio de restore — e por que só o terceiro conta.</li>
+  <li>O que entra na cópia e o que fica de fora (e por que os arquivos enviados também são backup).</li>
+  <li>Como tirar o retrato do banco com <code>pg_dump</code> e ler o tamanho do arquivo.</li>
+  <li>Como restaurar num banco novo, sem tocar no banco de produção.</li>
+  <li>Como conferir a restauração por contagem, tabela por tabela.</li>
+  <li>Onde guardar, por quanto tempo, com que cifra — e como saber que o backup falhou.</li>
+</ul>
+</div>
+
+<h2>1. Backup não é um verbo, é uma rotina</h2>
+<p>Quem nunca perdeu dado acha que backup é copiar um arquivo. Quem já perdeu sabe que o assunto é outro:
+<em>quanto</em> de dado você aceita perder e <em>quanto tempo</em> aceita ficar fora do ar. Essas duas
+perguntas têm nome e são a base de qualquer conversa séria sobre o tema. O <strong>RPO</strong> é o máximo de
+dado que pode desaparecer — se o backup é diário, o RPO é “até 24 horas de pedidos”. O <strong>RTO</strong> é
+o tempo que você leva para voltar a atender — depende de quanto demora o restore e de quem está de plantão
+para fazê-lo.</p>
+<p>Na padaria, a Ana decide assim: perder um dia de pedidos é aceitável, porque o caderno de encomendas
+existe; perder o cadastro de clientes não é, porque é a única cópia. Ficar duas horas fora do ar num domingo
+é tolerável; ficar dois dias não é. Com essas duas frases escritas, o resto do desenho sai sozinho: backup
+diário, guardado fora da máquina, com ensaio mensal de restauração.</p>
+<p>Repare no que ficou de fora dessa decisão: tecnologia. A escolha da ferramenta vem depois, e é quase
+sempre a mais chata. No caso de um banco PostgreSQL, a mais chata e mais confiável chama-se
+<code>pg_dump</code> — um programa que lê o banco inteiro e escreve um arquivo que pode ser lido de volta em
+qualquer PostgreSQL da mesma versão ou mais novo.</p>
+
+<h2>2. O que entra na cópia (e o que fica de fora)</h2>
+<p>“Fazer backup” no singular é uma armadilha, porque o sistema da padaria não é uma coisa só. Há o banco, os
+arquivos que os clientes enviam, o código, as configurações do servidor e os segredos. Cada um tem uma
+ferramenta, uma frequência e um risco diferente. Quem copia só o banco descobre no dia do desastre que as
+fotos dos comprovantes de entrega moravam no disco da instância.</p>
+
+<dl class="anatomy">
+<dt>banco de dados</dt>
+<dd>Receitas, pedidos, clientes e o histórico de migrations. É o mais difícil de reconstruir e o primeiro da
+lista. Sai com <code>pg_dump</code>.</dd>
+<dt>uploads/</dt>
+<dd>Os comprovantes e as fotos que os clientes enviam. Ficam no disco hoje, e um dia vão para um serviço de
+arquivos. Saem com <code>rsync</code> ou com a cópia do próprio serviço.</dd>
+<dt>código</dt>
+<dd>Já está no git, com histórico. O backup do código é o remoto do repositório — mas confira que existe um
+remoto, e não só a pasta no notebook.</dd>
+<dt>configuração e segredos</dt>
+<dd>O arquivo de ambiente de produção, a unit do systemd, a configuração do proxy. Não podem ir para o git;
+precisam de um cofre ou de uma cópia cifrada em separado.</dd>
+<dt>o que NÃO é backup</dt>
+<dd>Uma pasta no mesmo disco, uma máquina na mesma sala e uma cópia que ninguém sabe restaurar. Cópia não é
+backup: backup é cópia com ensaio.</dd>
+</dl>
+
+<p>Essa lista tem uma consequência prática: o backup precisa de um <em>inventário</em>. Um arquivo de texto
+no repositório dizendo o que é copiado, por qual comando, para onde vai e como se restaura. No dia do
+incidente, ninguém vai lembrar de cabeça, e a pessoa de plantão pode não ser a Ana.</p>
+<p>O painel da padaria mostra a pasta de uploads do jeito que ela está, e é aí que a Ana percebe o problema:
+um arquivo sem cópia aparece exatamente igual a um arquivo protegido. A caixa abaixo é esse caso — o dado
+que diz “este arquivo não está no backup” já existe, mas a tela não conta.</p>
+
+<div class="trynext" data-goal="texto:pedido-7.png (sem cópia)" data-rota="/uploads">
+  <p class="try-task">Os três comprovantes aparecem como se estivessem todos protegidos, mas
+  <code>pedido-7.png</code> não entrou na cópia (o campo <code>noBackup</code> está verdadeiro). Avise na
+  própria linha, escrevendo <code>(sem cópia)</code> logo depois do nome.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/uploads/page.jsx
+const arquivos = [
+  { nome: "pedido-7.png", noBackup: true },
+  { nome: "pedido-8.png", noBackup: false },
+  { nome: "pedido-9.png", noBackup: false }
+];
+
+export default function Uploads() {
+  return (
+    &lt;ul&gt;
+      {arquivos.map((a) =&gt; (
+        &lt;li key={a.nome}&gt;
+          &lt;a href={"/uploads/" + a.nome}&gt;{a.nome}&lt;/a&gt;
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /uploads
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /uploads ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;&lt;a href="/uploads/pedido-7.png"&gt;pedido-7.png&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="/uploads/pedido-8.png"&gt;pedido-8.png&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="/uploads/pedido-9.png"&gt;pedido-9.png&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/uploads/page.jsx
+const arquivos = [
+  { nome: "pedido-7.png", noBackup: true },
+  { nome: "pedido-8.png", noBackup: false },
+  { nome: "pedido-9.png", noBackup: false }
+];
+
+export default function Uploads() {
+  return (
+    &lt;ul&gt;
+      {arquivos.map((a) =&gt; (
+        &lt;li key={a.nome}&gt;
+          &lt;a href={"/uploads/" + a.nome}&gt;{a.nome}{a.noBackup ? " (sem cópia)" : ""}&lt;/a&gt;
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>3. <code>pg_dump</code>: o retrato do banco</h2>
+<p>O comando tem três decisões embutidas. A primeira é o formato: <code>-Fc</code> gera um arquivo binário
+comprimido, próprio para o <code>pg_restore</code> e capaz de restaurar tabela por tabela. A segunda é o
+destino: com <code>-f</code> o arquivo é escrito direto, sem passar pelo terminal. A terceira é a
+autenticação, que vem do <code>DATABASE_URL</code> ou do arquivo de senha do PostgreSQL — nunca da senha
+digitada no meio do script.</p>
+
+<pre class="term">ana@notebook:~/padaria$ pg_dump -Fc -h 127.0.0.1 -U ana padaria \
+  -f /home/ana/backups/padaria-2026-11-28.dump
+
+ana@notebook:~/padaria$ ls -lh /home/ana/backups/
+total 812K
+-rw------- 1 ana ana 268K nov 27 03:00 padaria-2026-11-27.dump
+-rw------- 1 ana ana 271K nov 28 03:00 padaria-2026-11-28.dump</pre>
+
+<p>O comando não imprime nada quando dá certo — e esse silêncio é uma armadilha. O jeito de saber que
+funcionou é olhar o arquivo: tamanho maior que zero, data de hoje, permissão restrita. Cento e setenta e um
+KB para quatro receitas e doze pedidos é o esperado; zero byte é falha, e um arquivo que para de crescer
+depois de três dias também. Guarde a rotina de conferir o <em>tamanho</em>, não o código de saída: é comum o
+script terminar com sucesso e o arquivo ficar vazio porque o banco estava inacessível.</p>
+<p>Duas variantes úteis no dia a dia. <code>--schema-only</code> tira só a estrutura, sem dado: serve para
+comparar ambientes e para revisar migrations. <code>pg_dumpall --globals-only</code> guarda os usuários e as
+permissões, que não estão dentro do dump do banco. Se você restaurar o banco numa máquina nova e os
+privilégios não vierem, é essa a peça que faltou.</p>
+
+<h2>4. Restore é o ensaio, não o arquivo</h2>
+<p>Restaurar tem uma regra de ouro: <strong>nunca por cima do banco em uso</strong>. Você cria um banco novo,
+restaura nele, confere, e só depois decide o que fazer com o banco antigo. Isso vale para o ensaio e vale
+para o desastre — quando a pressa é maior, é justamente quando a restauração por cima destrói o que sobrou.
+O ensaio, feito com calma no notebook, é o que transforma o restore de aposta em procedimento.</p>
+
+<pre class="term">ana@notebook:~/padaria$ createdb -h 127.0.0.1 -U ana padaria_ensaio
+
+ana@notebook:~/padaria$ pg_restore -h 127.0.0.1 -U ana -d padaria_ensaio \
+  /home/ana/backups/padaria-2026-11-28.dump
+
+ana@notebook:~/padaria$ psql -h 127.0.0.1 -U ana -d padaria_ensaio \
+  -c "select count(*) from receitas;"
+ count
+-------
+     4
+(1 row)</pre>
+
+<p>Três comandos, três ideias. O <code>createdb</code> prepara um banco vazio, separado, com nome que diz o
+que ele é. O <code>pg_restore</code> lê o arquivo e recria estrutura e dados. O <code>psql</code> faz a
+pergunta que importa: quantas linhas vieram. Se o <code>pg_restore</code> imprimir avisos, leia um por um —
+aviso de <em>role does not exist</em> é permissão, não dado; aviso de tabela já existente significa que o
+banco de destino não estava vazio.</p>
+<p>Um detalhe que economiza meia hora: o dump guarda o dono original das tabelas. Se você restaura num
+servidor onde o usuário tem outro nome, use <code>--no-owner</code> e <code>--no-privileges</code>. Sem isso,
+o restore “passa” mas as tabelas ficam com dono que não existe ali, e o Next recebe
+<em>permission denied</em> ao ler.</p>
+
+<h2>5. O teste que vale: restaurar e conferir</h2>
+<p>Restaurar sem conferir é trocar um problema por uma esperança. A conferência mínima compara contagens por
+tabela entre o banco de origem e o restaurado, e é isso que o painel da padaria faz: para cada tabela, uma
+linha com o número esperado, o número encontrado e o veredito. Quando algum número não bate, o painel tem de
+dizer <em>qual</em> tabela faltou — “faltou linha” sem nome não ajuda ninguém às 2h da manhã.</p>
+<p>O erro clássico do painel é comparar o banco restaurado com ele mesmo, e não com a origem. Parece
+bobagem, mas acontece: o objeto é o mesmo, a variável é a mesma, e o resultado é sempre “tudo certo”. A
+conferência só vale quando os dois lados vêm de lugares diferentes.</p>
+
+<div class="trynext" data-goal="texto:faltou: receitas" data-rota="/restore">
+  <p class="try-task">O restore trouxe 3 das 4 receitas e o painel insiste em dizer que está tudo certo,
+  porque compara o banco restaurado com ele mesmo. Compare cada tabela com a origem e mostre
+  <code>faltou: receitas</code> quando os números não baterem.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/restore/page.jsx
+const origem = { receitas: 4, pedidos: 12, clientes: 9 };
+const restaurado = { receitas: 3, pedidos: 12, clientes: 9 };
+
+export default function Restore() {
+  const tabelas = ["receitas", "pedidos", "clientes"];
+  const faltando = tabelas.filter((t) =&gt; restaurado[t] !== restaurado[t]);
+  return (
+    &lt;div&gt;
+      {tabelas.map((t) =&gt; (
+        &lt;p key={t}&gt;{t}: {restaurado[t]} de {origem[t]}&lt;/p&gt;
+      ))}
+      &lt;p&gt;{faltando.length === 0 ? "tudo certo" : "faltou: " + faltando.join(", ")}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /restore
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /restore ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;receitas: 3 de 4&lt;/p&gt;&lt;p&gt;pedidos: 12 de 12&lt;/p&gt;&lt;p&gt;clientes: 9 de 9&lt;/p&gt;&lt;p&gt;tudo certo&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/restore/page.jsx
+const origem = { receitas: 4, pedidos: 12, clientes: 9 };
+const restaurado = { receitas: 3, pedidos: 12, clientes: 9 };
+
+export default function Restore() {
+  const tabelas = ["receitas", "pedidos", "clientes"];
+  const faltando = tabelas.filter((t) =&gt; restaurado[t] !== origem[t]);
+  return (
+    &lt;div&gt;
+      {tabelas.map((t) =&gt; (
+        &lt;p key={t}&gt;{t}: {restaurado[t]} de {origem[t]}&lt;/p&gt;
+      ))}
+      &lt;p&gt;{faltando.length === 0 ? "tudo certo" : "faltou: " + faltando.join(", ")}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">“Restaurei e a tabela veio vazia”</p>
+<p>Quase sempre o arquivo era de <code>--schema-only</code>: estrutura sem dado, que restaura tabelas vazias
+e passa sem erro. A outra causa comum é restaurar no banco errado — o <code>-d</code> apontava para
+<code>padaria_ensaio</code> e a consulta foi feita em <code>padaria</code>. Confira o nome do banco de destino
+e a contagem na mesma sessão do <code>psql</code>.</p>
+</div>
+
+<h2>6. Onde guardar: a regra 3-2-1 e a cifra</h2>
+<p>A regra que sobrevive ao tempo é curta: <strong>três cópias, em duas mídias diferentes, uma fora do
+lugar</strong>. Na padaria isso quer dizer o banco em <code>/home/ana</code>, o dump copiado para um disco
+externo e uma terceira cópia no serviço de arquivos da equipe. Se o notebook cair na água, o disco externo
+resolve; se o prédio pegar fogo com os dois, o serviço fora resolve.</p>
+<p>A cópia de fora da máquina tem de ir cifrada. O dump contém nome, telefone e endereço de clientes; é dado
+pessoal, e um arquivo assim num diretório compartilhado é vazamento esperando acontecer. O jeito mais simples
+é cifrar com uma chave pública: <code>age -r …</code> ou <code>gpg -e</code> cifram sem pedir senha, e só a
+chave privada da Ana abre. Guarde a chave privada num lugar diferente do backup — se as duas ficarem juntas,
+a cifra é decoração.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que</th><th>Como sai</th><th>Frequência</th><th>Retenção</th><th>RPO</th></tr></thead>
+<tbody>
+<tr><td>Banco completo</td><td><code>pg_dump -Fc</code></td><td>diária, de madrugada</td><td>30 dias</td><td>até 24 h</td></tr>
+<tr><td>Estrutura</td><td><code>pg_dump --schema-only</code></td><td>a cada migration</td><td>a última</td><td>nenhum dado</td></tr>
+<tr><td>Usuários e permissões</td><td><code>pg_dumpall --globals-only</code></td><td>mensal</td><td>12 meses</td><td>não se aplica</td></tr>
+<tr><td>Uploads</td><td><code>rsync -a</code></td><td>diária</td><td>30 dias</td><td>até 24 h</td></tr>
+<tr><td>Configuração</td><td>cópia cifrada</td><td>a cada mudança</td><td>a última versão</td><td>não se aplica</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Repare que só a primeira linha tem RPO de dado de verdade. As outras existem porque o dia do desastre
+não escolhe qual peça faltar: é comum o banco voltar em vinte minutos e o sistema ficar fora por mais duas
+horas porque ninguém tinha a unit do systemd nem o arquivo de ambiente.</p>
+
+<h2>7. Retenção: quantos dias, e o que apagar</h2>
+<p>Retenção é uma decisão de negócio com consequência técnica. Guardar tudo para sempre parece seguro e
+custa caro: disco, cópia remota e, no caso de dado pessoal, obrigação de exclusão. Guardar de menos é pior,
+porque um erro silencioso descoberto em duas semanas já apagou todas as cópias boas. O meio do caminho
+costuma ser uma escada: sete cópias diárias, quatro semanais, doze mensais.</p>
+<p>A escada tem nome feio e ideia bonita — <em>avô, pai, filho</em>. Você mantém os últimos dias para o
+acidente de agora, as últimas semanas para o erro que ninguém viu e os últimos meses para a auditoria. A regra
+prática da Ana: a rotina diária cria o arquivo, e uma rotina semanal apaga o que passou de trinta dias, sem
+nunca apagar o primeiro dia de cada mês. Assim a pasta não cresce para sempre e continua com história.</p>
+<p>Antes de apagar, teste. Um script de limpeza com <code>rm</code> e data errada é a forma mais rápida de
+apagar todos os backups de uma vez; já aconteceu em empresas grandes. Escreva o padrão de nome, liste os
+arquivos que <em>seriam</em> apagados, confira a lista e só então rode de verdade.</p>
+
+<h2>8. Backup de banco vivo: o arquivo pela metade</h2>
+<p>O <code>pg_dump</code> é um retrato consistente: ele abre uma transação com isolamento de leitura repetida
+e vê o banco como se ninguém estivesse escrevendo. Isso resolve a maior parte do problema, mas não todo. Se
+o disco encher no meio da escrita, ou se a rede cair, ou se o processo for morto, o arquivo fica pela metade
+— e um arquivo pela metade pode até restaurar, com metade dos dados, o que é pior do que falhar.</p>
+<p>Por isso todo backup precisa de três verificações automáticas: o arquivo existe e tem tamanho plausível, o
+<code>pg_restore --list</code> consegue ler o índice sem erro, e a data é de hoje. Se qualquer uma falhar, o
+script tem de terminar com código diferente de zero e alguém tem de ser avisado. Backup que falha em
+silêncio é o pior tipo de backup, porque cria confiança.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O backup “rodou todo dia” e o arquivo estava vazio desde março</p>
+<p>A senha do banco expirou, o <code>pg_dump</code> saiu com erro e o redirecionamento
+<code>&gt;</code> truncou o arquivo, deixando zero byte. O <code>cron</code> não avisa: ele só dispara e
+esquece. O sintoma apareceu no dia do restore, oito meses depois. A prevenção é a conferência de tamanho, o
+teste de leitura do índice e um alerta por e-mail quando algo sair do padrão.</p>
+</div>
+
+<h2>9. Restaurar em produção sem perder o que chegou depois</h2>
+<p>O dia do desastre é sempre assim: o banco de produção corrompeu às 10h, o último dump é de 3h, e desde as
+3h entraram quarenta pedidos. Restaurar o dump e subir resolve a corrupção e apaga os quarenta pedidos. A
+saída honesta é outra: restaurar num banco novo (<code>padaria_restore</code>), conferir, e só então decidir
+se o banco antigo será descartado ou se as tabelas serão copiadas de volta com os pedidos do dia.</p>
+<p>Essa decisão não se improvisa, e é por isso que ela mora num documento de uma página: quem avisa os
+clientes, quem autoriza a perda, qual é o horário de corte. Para RPO de minutos, a ferramenta certa não é
+<code>pg_dump</code> e sim arquivamento de WAL com <em>point-in-time recovery</em>: o banco guarda os
+registros de mudança e você restaura até “10h02, um segundo antes da corrupção”. É mais trabalho de
+configuração e muito mais precisão.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Falha na rotina</th><th>O que acontece no dia do desastre</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>Backup só no mesmo disco</td><td>o desastre leva o banco e a cópia</td><td>copiar para fora, cifrado</td></tr>
+<tr><td>Nenhum ensaio de restore</td><td>o procedimento é inventado na hora, sob pressão</td><td>ensaio mensal num banco separado</td></tr>
+<tr><td>Dump diário sem WAL</td><td>perde tudo desde a última madrugada</td><td>arquivar WAL para RPO de minutos</td></tr>
+<tr><td>Restaurar por cima</td><td>o que sobrou do banco antigo se perde</td><td>restaurar em banco novo e copiar depois</td></tr>
+<tr><td>Falha silenciosa no script</td><td>não existe backup há meses</td><td>conferir tamanho, ler o índice e alertar</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O restore por cima do banco vivo</p>
+<p>A pressa mandou restaurar no próprio <code>padaria</code> com <code>--clean</code>, que apaga as tabelas
+antes de recriar. O dump era de ontem e os pedidos do dia foram embora junto. Se o banco antigo ainda está de
+pé, não toque nele até ter uma cópia: primeiro renomeie-o ou pare a aplicação, depois restaure num banco
+novo e compare.</p>
+</div>
+
+<h2>10. Automatizando e sendo avisado quando falha</h2>
+<p>Uma rotina que depende de alguém lembrar não é rotina. No notebook da Ana, quem dispara o backup é um
+<em>timer</em> do systemd; num servidor com várias máquinas, é o agendador do provedor. O comando é o mesmo
+<code>pg_dump</code> de sempre, dentro de um script que faz as três verificações e registra uma linha de log
+por execução.</p>
+
+<pre class="term">ana@notebook:~/padaria$ systemctl --user list-timers backup-padaria.timer
+NEXT                        LEFT    LAST                        PASSED  UNIT
+Sat 2026-11-28 03:00:00 -03 7h left Fri 2026-11-27 03:00:03 -03 16h ago backup-padaria.timer
+
+1 timers listed.
+ana@notebook:~/padaria$ tail -n 3 /home/ana/backups/registro.log
+2026-11-26 03:00:02 ok 266K
+2026-11-27 03:00:03 ok 268K
+2026-11-28 03:00:01 ok 271K</pre>
+
+<p>O log é a parte que as pessoas esquecem e a que mais serve. Três colunas — data, resultado e tamanho —
+bastam para ver a tendência: um arquivo que para de crescer indica banco parado; um que dobra de tamanho de
+um dia para o outro indica importação errada. Se a linha de hoje não existir, o backup não rodou, e isso é
+um alerta, não um detalhe.</p>
+
+<div class="trynext" data-goal="texto:mais recente: padaria-2026-11-28.dump" data-rota="/backups">
+  <p class="try-task">A página da pasta de backups tem o nome do arquivo mais recente escrito à mão e ficou
+  velha. Descubra o mais recente a partir da lista — os nomes começam pela data, então a ordem alfabética é a
+  ordem do tempo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/backups/page.jsx
+const arquivos = [
+  "padaria-2026-11-25.dump",
+  "padaria-2026-11-27.dump",
+  "padaria-2026-11-28.dump"
+];
+
+export default function Backups() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;mais recente: padaria-2026-11-25.dump&lt;/p&gt;
+      &lt;p&gt;arquivos na pasta: {arquivos.length}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /backups
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /backups ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;mais recente: padaria-2026-11-25.dump&lt;/p&gt;&lt;p&gt;arquivos na pasta: 3&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/backups/page.jsx
+const arquivos = [
+  "padaria-2026-11-25.dump",
+  "padaria-2026-11-27.dump",
+  "padaria-2026-11-28.dump"
+];
+
+export default function Backups() {
+  const ordenados = arquivos.slice().sort();
+  const maisRecente = ordenados[ordenados.length - 1];
+  return (
+    &lt;div&gt;
+      &lt;p&gt;mais recente: {maisRecente}&lt;/p&gt;
+      &lt;p&gt;arquivos na pasta: {arquivos.length}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>O aviso tem de chegar aonde alguém olha. E-mail que ninguém lê não conta; um canal da equipe conta. A regra
+é avisar só quando algo está errado — alerta diário de “tudo certo” vira ruído em uma semana e é ignorado
+exatamente no dia em que importa. E o ensaio de restore entra no calendário como tarefa, com data e
+responsável, do mesmo jeito que a limpeza do forno.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete os dois comandos da rotina</p>
+<div class="ex-code"># 1. o retrato do banco, em formato próprio para o pg_restore
+pg_dump <input data-answer="-Fc"> -h 127.0.0.1 -U ana padaria -f /home/ana/backups/hoje.dump
+
+# 2. a volta, sempre num banco separado
+createdb -h 127.0.0.1 -U ana padaria_ensaio
+pg_restore -h 127.0.0.1 -U ana -d <input data-answer="padaria_ensaio"> /home/ana/backups/hoje.dump</div>
+<p class="ex-dica">Dica: a primeira lacuna é a opção de formato comprimido do <code>pg_dump</code>; a segunda
+é o nome do banco de destino — o mesmo que você acabou de criar, nunca o de produção.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual é a diferença entre backup e restore?</p>
+<label><input type="radio" name="b1"> são dois nomes para a mesma coisa</label>
+<label><input type="radio" name="b1"> backup é copiar o arquivo; restore é lê-lo de volta e conferir</label>
+<label><input type="radio" name="b1"> backup é o banco; restore é o código</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Onde o restore de ensaio deve acontecer?</p>
+<label><input type="radio" name="b2"> no banco de produção, com <code>--clean</code></label>
+<label><input type="radio" name="b2"> no mesmo banco, mas fora do horário de pico</label>
+<label><input type="radio" name="b2"> num banco novo, separado, criado para o ensaio</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O script de backup terminou sem erro. Isso prova que o
+backup presta?</p>
+<label><input type="radio" name="b3"> não: é preciso conferir tamanho, ler o índice e ensaiar o restore</label>
+<label><input type="radio" name="b3"> sim: código de saída zero é garantia</label>
+<label><input type="radio" name="b3"> sim, desde que o arquivo esteja no mesmo disco</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Backup é uma rotina com duas metas escritas: quanto de dado você aceita perder (RPO) e em quanto tempo
+precisa voltar (RTO). A cópia do banco sai com <code>pg_dump -Fc</code>, tem de ir para fora da máquina,
+cifrada, com retenção em escada e com o inventário do que mais precisa ser copiado — uploads, configuração e
+segredos. Restaurar é sempre num banco novo, com <code>pg_restore</code>, e termina com conferência de
+contagem tabela por tabela, comparando com a origem e não com o próprio banco restaurado. O arquivo tem de
+ser verificado: tamanho, leitura do índice e data de hoje, com aviso quando algo sai do padrão. E o ensaio de
+restore entra no calendário, porque backup que nunca foi restaurado é só um arquivo com esperança dentro. Na
+próxima aula, a Ana monta o painel que mostra, o tempo todo, se a padaria está de pé.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

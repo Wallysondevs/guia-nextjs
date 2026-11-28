@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview deploy | Guia Next.js</title>
+<meta name="description" content="Preview deploy no Next.js: uma URL por branch, ambientes separados, banco de teste, meta noindex, banner de versão de teste e o caminho até o merge em produção.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Preview <span class="hl">deploy</span></h1>
+<p class="intro">A Ana quer colocar uma promoção no ar na sexta, mas tem medo de mexer no site que está
+vendendo. O preview deploy resolve exatamente esse medo: cada branch ganha um endereço próprio, com o
+código novo rodando num ambiente separado, sem tocar em produção. Nesta aula ela cria a branch
+<code>promocoes</code>, recebe a URL <code>promocoes.loja.test</code>, aprende a manter o preview fora do
+Google, a marcá-lo como versão de teste, a usar um banco de dados de mentira e a revisar antes do merge —
+o momento em que o código aprovado finalmente vira produção.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um preview deploy e por que ele muda a rotina de quem publica.</li>
+  <li>Como cada branch ganha um endereço próprio, sem tocar em produção.</li>
+  <li>Por que o preview precisa de <code>noindex</code> e de um banner visível.</li>
+  <li>Quais variáveis e qual banco o preview deve usar.</li>
+  <li>Como revisar uma mudança olhando a URL, não só o diff.</li>
+  <li>O que acontece no dia do merge e o que conferir depois dele.</li>
+</ul>
+</div>
+
+<h2>1. O que é um preview deploy</h2>
+<p>Até agora havia dois ambientes: o <code>npm run dev</code> no notebook da Ana e o site no ar. Entre os
+dois existe um vazio perigoso — o código só é visto funcionando de verdade depois que já está em produção.
+O preview deploy preenche esse vazio: cada branch publicada gera uma cópia completa do site, num endereço
+próprio, com o mesmo build de produção.</p>
+<p>A diferença em relação ao ambiente local é o que torna a ferramenta valiosa. No notebook, o app roda com
+o banco local, sem CDN, sem HTTPS, com as variáveis do arquivo <code>.env.local</code>. No preview, ele roda
+como vai rodar em produção: mesmo comando de build, mesmo servidor, mesmas regras de cache, mesmo
+certificado. É ali que aparecem os problemas que o <code>dev</code> esconde — imagem que não carrega, variável
+que faltou, rota que funciona só depois do build.</p>
+<p>Um preview é descartável por definição: ele existe enquanto a branch existir. Quando a mudança é
+aprovada, o merge leva o mesmo código para produção; quando é descartada, o preview é apagado e não deixa
+rastro. Nada disso substitui teste automatizado, mas substitui aquela revisão de “parece que está ok”.</p>
+
+<dl class="anatomy">
+<dt>branch</dt>
+<dd>O código que a Ana quer mostrar. O nome da branch costuma virar parte da URL do preview.</dd>
+<dt>build</dt>
+<dd>O mesmo <code>next build</code> da produção, com as variáveis do ambiente de preview.</dd>
+<dt>URL do preview</dt>
+<dd>Um endereço próprio, com HTTPS e protegido. É o que se manda para quem vai revisar.</dd>
+<dt>revisão</dt>
+<dd>Alguém abre a URL no celular, clica no fluxo e responde. O link fica registrado junto da tarefa.</dd>
+<dt>merge</dt>
+<dd>O código aprovado entra na principal e um build novo sai em produção, com as variáveis reais.</dd>
+<dt>limpeza</dt>
+<dd>A branch fecha, o preview é apagado, o banco de teste é descartado. Nada sobra no ar.</dd>
+</dl>
+
+<h2>2. A branch da promoção</h2>
+<p>O fluxo começa no Git. A Ana cria uma branch a partir da principal, trabalha nela e publica. O provedor
+percebe a branch nova, roda o build e devolve um endereço. Nada de ssh, nada de copiar pasta: o preview é
+consequência do push.</p>
+<pre class="term">$ git switch -c promocoes
+Switched to a new branch 'promocoes'
+
+$ git push -u origin promocoes
+Enumerating objects: 12, done.
+To github.com:ana/padaria.git
+ * [new branch]      promocoes -&gt; promocoes
+
+$ curl -I https://promocoes.loja.test
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+x-robots-tag: noindex
+</pre>
+<p>O endereço do preview costuma seguir o nome da branch, e é isso que permite ter várias mudanças em
+paralelo: a promoção em <code>promocoes.loja.test</code>, o ajuste do carrinho em
+<code>carrinho.loja.test</code>, a correção de texto em <code>textos.loja.test</code>. Cada uma com o seu
+build, isolada das outras. Se duas pessoas mexem no mesmo arquivo, cada preview mostra a sua versão — e a
+revisão consegue ver as duas antes de decidir.</p>
+<p>Quando a branch é atualizada, o preview é reconstruído sozinho. É por isso que o link do preview serve
+para conversar: “olha o rodapé novo em <code>promocoes.loja.test/cardapio</code>” é uma frase que qualquer
+pessoa da padaria entende, inclusive quem não programa.</p>
+
+<h2>3. Três ambientes, três regras</h2>
+<p>Confundir ambientes é o erro mais caro desta aula. Local, preview e produção parecem o mesmo site, mas
+têm bancos, chaves e domínios diferentes — e o que é conveniente em um é desastroso no outro.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Ambiente</th><th>Endereço</th><th>Banco</th><th>Indexado?</th></tr></thead>
+<tbody>
+<tr><td>local</td><td><code>localhost:3000</code></td><td>o do notebook</td><td>não</td></tr>
+<tr><td>preview</td><td><code>promocoes.loja.test</code></td><td>cópia de teste</td><td>nunca</td></tr>
+<tr><td>produção</td><td><code>padariadaana.com.br</code></td><td>o banco real</td><td>sim</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>O preview nunca deve apontar para o banco de produção. Parece óbvio escrito assim, e é a violação mais
+comum na pressa: alguém cola a string de conexão de produção nas variáveis do preview “só para testar”, e
+aí o teste de carrinho apaga o pedido de um cliente. O preview existe para errar sem consequência; se ele
+tem acesso ao dado real, perdeu a razão de existir.</p>
+<p>Antigamente existia um quarto ambiente, o <em>staging</em>: uma cópia fixa do site, num endereço fixo,
+que alguém mantinha atualizada. O preview deploy tornou o staging quase dispensável, porque cada branch já
+é um ambiente completo e temporário. Ele continua fazendo sentido quando a empresa precisa de um endereço
+estável para terceiros — um cliente que audita, um serviço que exige cadastro de IP. Para a padaria, não:
+branch é ambiente.</p>
+
+<h2>4. Variáveis por ambiente</h2>
+<p>O app lê configuração do ambiente, e cada ambiente tem a sua. As variáveis ficam no painel do provedor,
+não no repositório — e o preview herda o conjunto marcado como “preview”, não o de produção. É comum a
+mesma variável ter três valores, com a chave de teste do serviço de pagamento no preview e a chave real só
+em produção.</p>
+<p>Lembre da aula de Docker: <code>NEXT_PUBLIC_*</code> é embutida no build. Se a URL da API no preview é
+diferente, ela precisa estar configurada <strong>antes</strong> do build do preview. Mudar depois exige
+reconstruir a branch — o que, em geral, é só dar um push vazio, mas é bom saber o porquê.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Variável</th><th>Local</th><th>Preview</th><th>Produção</th></tr></thead>
+<tbody>
+<tr><td><code>DATABASE_URL</code></td><td>banco local</td><td>banco de teste, com dados falsos</td><td>banco real, com backup</td></tr>
+<tr><td><code>NEXT_PUBLIC_API</code></td><td><code>http://localhost:3000</code></td><td>a URL do preview</td><td>o domínio público</td></tr>
+<tr><td>chave de pagamento</td><td>chave de teste</td><td>chave de teste</td><td>chave real</td></tr>
+<tr><td>e-mail de contato</td><td>o do notebook</td><td>um endereço que a Ana lê</td><td>o da padaria</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>5. Um banco de dados de mentira</h2>
+<p>O preview precisa de dados para mostrar alguma coisa, mas não dos dados reais. O caminho mais usado é
+uma cópia anonimizada: você copia o banco de produção uma vez, troca nomes, telefones e e-mails por valores
+fictícios, e usa essa cópia em todos os previews. Os produtos podem ser reais — preço e nome de pão não são
+dado sensível —, os clientes não.</p>
+<p>Outro caminho é um banco vazio com dados de exemplo, criados por um script de seed. É mais trabalhoso no
+começo e melhor no fim: cada preview nasce num estado conhecido, e os testes deixam de depender do que
+sobrou de uma execução anterior. Em qualquer um dos casos, uma regra vale sempre: o preview pode escrever
+à vontade, porque nada ali é verdade.</p>
+<p>Se o app guarda arquivos enviados, o preview também precisa de um destino separado — um bucket de teste
+ou uma pasta com prazo de validade. Nada mais desagradável do que descobrir que o preview sobrescreveu a
+foto de um produto de verdade.</p>
+
+<h2>6. Fora do Google: <code>noindex</code></h2>
+<p>Um preview é público por padrão em muitos provedores. Se o Google encontrar <code>promocoes.loja.test</code>
+e indexar, a padaria passa a ter conteúdo duplicado e, pior, páginas de teste aparecendo na busca — com
+preços de mentira e textos pela metade. A defesa é dizer, no próprio HTML, que aquilo não deve ser
+indexado.</p>
+<p>A tag é simples e vai no <code>&lt;head&gt;</code>: <code>&lt;meta name="robots" content="noindex" /&gt;</code>.
+Muitos provedores também enviam o cabeçalho <code>X-Robots-Tag: noindex</code>, que faz o mesmo sem tocar no
+código. O ideal é ter os dois: a tag protege mesmo se o site for servido por outro caminho, e o cabeçalho
+protege mesmo se a página esquecer a tag.</p>
+
+<div class="trynext" data-goal="texto:noindex" data-rota="/">
+  <p class="try-task">Este é o preview da promoção e ele está pedindo para ser indexado. Acrescente a tag
+  que diz aos buscadores para não indexar e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;meta name="robots" content="noindex" /&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<p>Cuidado com o efeito colateral: se a tag for para o layout raiz e ninguém remover no merge, a produção
+inteira sai da busca. Por isso o <code>noindex</code> do preview deve ser condicional — ligado por uma
+variável de ambiente que só existe no preview — ou aplicado pelo cabeçalho do provedor. Tag fixa no código é
+uma bomba com prazo.</p>
+
+<h2>7. O banner de versão de teste</h2>
+<p>Quem abre um preview precisa saber, em um segundo, que aquilo não é a loja. Sem aviso, alguém manda o
+link para um cliente, o cliente compra um pão com preço de teste, e a conversa fica ruim para todo mundo. O
+recurso é modesto e resolve: uma faixa no topo, escrita “versão de teste”, em cor diferente.</p>
+<p>O lugar dessa faixa é o <strong>layout raiz</strong>, não a página inicial. No layout, ela aparece em todas
+as páginas do preview; na página, ela aparece só na home e some quando o cliente navega para o carrinho —
+que é justamente onde a confusão acontece. Essa diferença entre layout e página já apareceu antes no guia e
+volta aqui com consequência prática.</p>
+
+<div class="trynext" data-goal="texto:versão de teste" data-rota="/promocoes">
+  <p class="try-task">A faixa “versão de teste” está só na home. A caixa abre em
+  <code>/promocoes</code>, onde ela não aparece. Mova a faixa para o layout, para valer em todas as
+  páginas, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;p&gt;Você está vendo uma versão de teste&lt;/p&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+    &lt;/&gt;
+  );
+}
+
+// app/promocoes/page.jsx
+export default function Promocoes() {
+  return &lt;h1&gt;Promoção do dia&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /promocoes
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Você está vendo uma versão de teste&lt;/p&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;p&gt;Você está vendo uma versão de teste&lt;/p&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/promocoes/page.jsx
+export default function Promocoes() {
+  return &lt;h1&gt;Promoção do dia&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>8. Testando a página nova no preview</h2>
+<p>Com a URL na mão, a revisão deixa de ser abstrata. A Ana abre <code>promocoes.loja.test/promocoes</code>
+no celular, clica no que o cliente clicaria, testa o formulário, confere se o preço promocional aparece
+onde deveria. É aqui que se descobre que a página nova tem uma rota própria, que o link do menu não aponta
+para ela ou que o botão de comprar ainda não existe.</p>
+<p>Uma rota nova só existe se o arquivo existir no lugar certo: uma pasta dentro de <code>app</code> com um
+<code>page.jsx</code> dentro. O build do preview mostra essa rota na tabela, e o endereço responde de
+verdade. Se o arquivo estiver solto em <code>app/promocoes.jsx</code>, a rota nunca aparece — e o preview é
+justamente o lugar onde esse engano é barato.</p>
+
+<div class="trynext" data-goal="texto:Promoção do dia: pão quente a R$ 1,00" data-rota="/promocoes">
+  <p class="try-task">A rota da promoção existe, mas a página ainda não tem o conteúdo que a Ana quer
+  mostrar. Escreva a oferta que ela vai revisar no preview e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/promocoes/page.jsx
+export default function Promocoes() {
+  return &lt;h1&gt;Promoção do dia&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /promocoes
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /promocoes ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Promoção do dia&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/promocoes/page.jsx
+export default function Promocoes() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Promoção do dia&lt;/h1&gt;
+      &lt;p&gt;Promoção do dia: pão quente a R$ 1,00&lt;/p&gt;
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<p>Aproveite o preview para testar o que ninguém testa: página de erro, endereço que não existe, formulário
+enviado duas vezes, imagem grande no 4G. Você está num ambiente onde nada é verdade, então pode apertar
+todos os botões. Esse é o luxo que a produção não dá.</p>
+
+<h2>9. Proteção, revisão e conversa</h2>
+<p>Preview aberto para o mundo tem dois problemas: concorrente bisbilhotando a promoção antes do
+lançamento e robô de busca achando a página. A primeira defesa é a senha. Quase todos os provedores
+oferecem proteção por senha ou por login da equipe; no servidor próprio, um <code>auth_basic</code> no
+nginx resolve em três linhas.</p>
+<p>A segunda é o hábito de revisar em conjunto. Em vez de descrever a mudança em texto, a Ana cola o link
+do preview no cartão da tarefa e escreve o que deve ser olhado: “o preço do pão está riscado e o novo
+aparece ao lado”. Quem revisa abre no celular, confere e responde no mesmo lugar. A revisão fica registrada,
+com data e contexto — diferente de uma conversa de corredor.</p>
+<p>No servidor próprio, a proteção por senha é uma configuração de nginx e vale a pena ter à mão. O arquivo
+de senhas é gerado com <code>htpasswd</code>, e o bloco abaixo protege o preview inteiro, inclusive as
+imagens:</p>
+<pre class="term">$ sudo htpasswd -c /etc/nginx/.htpasswd-preview ana
+New password: 
+Re-type new password: 
+Adding password for user ana
+
+$ curl -I https://promocoes.loja.test
+HTTP/1.1 401 Unauthorized
+www-authenticate: Basic realm="Preview da Padaria"
+
+$ curl -I -u ana:senha https://promocoes.loja.test
+HTTP/1.1 200 OK
+x-robots-tag: noindex
+</pre>
+<p>Vale combinar o que bloqueia o merge: preço errado, botão quebrado e dado de cliente exposto são
+impedimentos; cor de botão é preferência. Sem esse acordo, a revisão vira discussão de gosto e a promoção
+não sai na sexta. Combinar antes é mais fácil do que negociar no calor do dia.</p>
+
+<h2>10. O dia do merge</h2>
+<p>Aprovado o preview, a branch é mesclada na principal. O provedor reconstrói a partir do código que já
+foi testado — não do preview, que é descartável — e publica em produção. É importante entender essa parte:
+o preview não “vira” produção; o código é que é promovido, e um build novo é gerado com as variáveis de
+produção.</p>
+<p>Depois do merge, confira em ordem: a versão nova está no ar no domínio certo, o <code>noindex</code> do
+preview não vazou, o banner de teste desapareceu, o preço está correto e o cache não está servindo HTML
+velho. Uma página aberta com <code>Ctrl+Shift+R</code> e outra no celular no 4G resolvem a dúvida do cache em
+segundos.</p>
+<p>E apague o preview quando ele não servir mais. Preview esquecido é banco de teste consumindo recurso,
+variável antiga com chave válida e uma URL pública com o nome do próximo lançamento. A limpeza faz parte do
+processo, não é capricho.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O preview apareceu no Google</p>
+<p>A página da promoção apareceu na busca antes do lançamento, com o preço de teste. O preview fora criado
+sem <code>noindex</code> e sem proteção por senha, e um robô encontrou o endereço pela lista de links do
+domínio principal. As duas defesas — tag e senha — foram adicionadas no mesmo dia, e a Ana pediu a remoção
+da página nas ferramentas de busca.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O preview usou o banco de produção</p>
+<p>Durante o teste, alguém clicou em “finalizar pedido” no preview e o pedido entrou na fila de verdade. A
+variável <code>DATABASE_URL</code> do ambiente de preview estava apontando para o banco real. A correção é
+dupla: trocar a variável e, no próprio código, recusar escrever quando o ambiente não for de produção.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O checkout quebrou só no preview</p>
+<p>No notebook tudo passava; no preview, o botão de pagar devolvia erro 500. Faltava a chave do serviço de
+pagamento no conjunto de variáveis do ambiente de preview. O log do preview mostrou a variável ausente em
+uma linha — e é por isso que preview com log acessível vale mais do que preview bonito.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a proteção do preview</p>
+<div class="ex-code">// app/layout.jsx — só no preview
+&lt;meta name="<input data-answer="robots">" content="<input data-answer="noindex">" /&gt;</div>
+<p class="ex-dica">Dica: o nome da meta é quem fala com os robôs, e o valor é a ordem de não indexar. Sem os
+dois, a página entra na busca com preço de teste.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Para que serve um preview deploy?</p>
+<label><input type="radio" name="q1"> para substituir os testes automatizados do projeto</label>
+<label><input type="radio" name="q1"> para acelerar o build de produção</label>
+<label><input type="radio" name="q1"> para ver a branch rodando num ambiente igual ao de produção</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. Qual banco o preview deve usar?</p>
+<label><input type="radio" name="q2"> uma cópia de teste, com dados fictícios</label>
+<label><input type="radio" name="q2"> o banco de produção, para o teste ser realista</label>
+<label><input type="radio" name="q2"> nenhum: o preview nunca mostra dados</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Onde a faixa “versão de teste” deve ficar?</p>
+<label><input type="radio" name="q3"> só na página inicial, para não poluir</label>
+<label><input type="radio" name="q3"> no layout raiz, para aparecer em todas as páginas</label>
+<label><input type="radio" name="q3"> no rodapé de produção, sempre visível</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Preview deploy é um endereço por branch, com build de produção e ambiente separado: a Ana trabalha em
+<code>promocoes</code>, recebe <code>promocoes.loja.test</code> e revisa ali, sem tocar no site que vende.
+Os três ambientes têm bancos e variáveis próprios, e o preview nunca aponta para o banco real. As
+<code>NEXT_PUBLIC_*</code> entram no build, então precisam estar certas antes de construir. Todo preview
+precisa de <code>noindex</code> — tag e, de preferência, cabeçalho do provedor — e de uma faixa “versão de
+teste” no layout raiz, para não confundir cliente nem buscador. Além disso, senha ou login da equipe,
+limpeza do preview depois do uso e uma combinação clara do que bloqueia o merge. No dia do merge, o código
+é promovido e um build novo sai com as variáveis de produção; confira domínio, banner removido, preço,
+cache e apague o preview. Na próxima aula, o número que decide se tudo isso carrega rápido no celular: o
+tamanho do bundle.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

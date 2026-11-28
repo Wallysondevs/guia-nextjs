@@ -37,8 +37,8 @@ adivinhar.</p>
 </div>
 
 <h2>1. Rodar é ligar um servidor na sua máquina</h2>
-<p>A Ana terminou a aula passada com dois arquivos no disco, <code>app/layout.jsx</code> e
-<code>app/page.jsx</code>, e um problema novo: eles não fazem nada sozinhos. Um arquivo
+<p>A Ana terminou <a href="primeira-pagina.html">a aula passada</a> com dois arquivos no disco,
+<code>app/layout.jsx</code> e <code>app/page.jsx</code>, e um problema novo: eles não fazem nada sozinhos. Um arquivo
 <code>.jsx</code> não é uma página; é a receita de uma página, escrita numa linguagem que o navegador
 não entende. Se ela der dois cliques no arquivo, o que abre é o editor de texto. Se mandar o navegador
 abrir, aparece o código em letras pretas no fundo branco. Nada quebrou: simplesmente não existe ali
@@ -55,8 +55,8 @@ computador como um prédio e as portas como salas numeradas. Vários programas p
 mesmo tempo, cada um numa sala, e o Next escolhe a sala 3000 por padrão.</p>
 <p>O servidor também explica uma coisa que confunde no começo: depois de ligá-lo, o terminal “trava”.
 Não travou. Ele está ocupado sendo o painel do app, e é ali que aparecem as compilações, os acessos e
-os erros. Enquanto o prompt não voltar, o servidor está de pé: <code>Ctrl+C</code> encerra, e o site sai do ar na
-mesma hora.</p>
+os erros. Enquanto o prompt não voltar, o servidor está de pé: <code>Ctrl+C</code> encerra, e o site
+sai do ar na mesma hora.</p>
 <p>Guarde a diferença entre este servidor e o da internet: o de desenvolvimento é só seu, roda na sua
 máquina e mostra mensagens escritas para quem programa, não para o visitante. Ele serve para você ver o
 que está escrevendo, rápido, enquanto escreve.</p>
@@ -127,9 +127,9 @@ quebrou enquanto era montada”, e a explicação completa vem logo acima, no pr
 
 <h2>4. Salvar, olhar e salvar de novo</h2>
 <p>O ciclo de trabalho no Next é curto: editar um arquivo, salvar, olhar o navegador, repetir. Não
-existe compilar à mão nem reiniciar o servidor. Quem salva dispara uma recompilação daquela rota — o terminal mostra <code>✓ Compiled</code> — e o navegador atualiza o pedaço
-que mudou. O comportamento tem nome, <em>Fast Refresh</em>, e é a razão de o Next parecer
-instantâneo.</p>
+existe compilar à mão nem reiniciar o servidor. Quem salva dispara uma recompilação daquela rota — o
+terminal mostra <code>✓ Compiled</code> — e o navegador atualiza o pedaço que mudou. O comportamento
+tem nome, <em>Fast Refresh</em>, e é a razão de o Next parecer instantâneo.</p>
 <p>Na prática, você troca só o componente alterado, sem recarregar a página inteira: um campo de texto
 preenchido continua preenchido depois de salvar. Quando a mudança é grande — um arquivo novo, o layout
 —, o navegador recarrega de verdade, e isso também é normal. Em nenhum dos casos você precisa derrubar
@@ -209,66 +209,40 @@ lista.</p>
 <code>app/encomendas/page.jsx</code> responde em <code>/encomendas</code>. O que muda aqui é o momento:
 antes, você escrevia com o servidor desligado e ligava depois; agora, escreve com ele ligado e vê o
 resultado sem interromper nada.</p>
-<p>A caixa abaixo abre a raiz <code>/</code>. A tabela que aparece no painel é o retrato do site
-naquele instante: hoje ela lista <code>/</code> e <code>/produtos</code>. A missão tem duas partes —
-criar a rota <code>/encomendas</code> e escrever o convite na página inicial —, e nenhuma delas pede
-para reiniciar nada: aqui não existe botão de reiniciar.</p>
+<p>A caixa abaixo abre a raiz <code>/</code> com um projeto que só tem o layout: o servidor está de
+pé, mas nenhum endereço tem tela. A tabela do painel é o retrato do site naquele instante — e hoje ela
+não lista endereço nenhum, só o <code>/_not-found</code> que o Next cria sozinho. A missão tem duas
+partes, e nenhuma delas pede para reiniciar: escrever a página da raiz e criar a pasta
+<code>encomendas</code> com a página dela.</p>
 
-<div class="trynext" data-goal="rota:/encomendas;;texto:Bolos por encomenda, feitos no dia">
-  <p class="try-task">A padaria vai vender bolo por encomenda. Crie a pasta <code>encomendas</code>
-  dentro de <code>app</code>, com um <code>page.jsx</code> dentro dela, e acrescente na página inicial a
-  linha <code>Bolos por encomenda, feitos no dia</code>. Rode e confira no painel as duas coisas: o
-  texto no HTML de <code>/</code> e a rota <code>/encomendas</code> na tabela.</p>
+<div class="trynext" data-goal="texto:Padaria da Ana;;rota:/encomendas">
+  <p class="try-task">A padaria vai vender bolo por encomenda. Escreva o <code>app/page.jsx</code> com o
+  título “Padaria da Ana” e crie a pasta <code>encomendas</code> com um <code>page.jsx</code> dentro
+  dela. Rode e confira no painel as duas coisas: o texto no HTML de <code>/</code> e a rota
+  <code>/encomendas</code> na tabela.</p>
 <pre class="jsx">// app/layout.jsx
 export default function RootLayout({ children }) {
-  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
-}
-
-// app/page.jsx
-export default function Home() {
   return (
-    &lt;&gt;
-      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
-      &lt;p&gt;Pão quentinho toda manhã&lt;/p&gt;
-    &lt;/&gt;
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
   );
-}
-
-// app/produtos/page.jsx
-export default function Produtos() {
-  return &lt;h1&gt;Pão francês, café e broa&lt;/h1&gt;;
 }</pre>
 <pre class="out">
-Route (app)
-┌ ○ /
-├ ○ /_not-found
-└ ○ /produtos
-
-○  (Static)  prerendered as static content
-ƒ  (Dynamic)  server-rendered on demand
-
-── HTML de / ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Pão quentinho toda manhã&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+⨯ nenhuma página (falta app/page.jsx)
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
-  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
 }
 
 // app/page.jsx
 export default function Home() {
-  return (
-    &lt;&gt;
-      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
-      &lt;p&gt;Pão quentinho toda manhã&lt;/p&gt;
-      &lt;p&gt;Bolos por encomenda, feitos no dia&lt;/p&gt;
-    &lt;/&gt;
-  );
-}
-
-// app/produtos/page.jsx
-export default function Produtos() {
-  return &lt;h1&gt;Pão francês, café e broa&lt;/h1&gt;;
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
 }
 
 // app/encomendas/page.jsx
@@ -277,10 +251,9 @@ export default function Encomendas() {
 }</pre>
 </div>
 
-<p>Antes, a tabela não tinha a linha e o HTML da raiz não tinha o convite. Depois, as duas coisas
-aparecem no mesmo painel: o texto dentro do HTML de <code>/</code> e a linha <code>/encomendas</code> no
-lugar alfabético dela. É assim que você confere, sem sair do terminal, que a rota nova existe — e que a
-alteração da página antiga entrou junto.</p>
+<p>Antes, a tabela tinha só o 404 e o painel avisava que não havia página nenhuma. Depois, as duas
+rotas aparecem na tabela e o HTML de <code>/</code> mostra o título. É assim que você confere, sem sair
+do terminal, que a rota nova existe — e que pasta sozinha, sem <code>page.jsx</code>, não faz nada.</p>
 <p>Um costume de quem trabalha assim há mais tempo: crie a pasta e o arquivo, salve, e só então
 escreva o conteúdo. Se o caminho estiver errado — <code>page.jsx</code> com maiúscula, arquivo na raiz
 do projeto —, você descobre em dois minutos, e não depois de escrever a página inteira.</p>
@@ -294,33 +267,36 @@ HTML: <code>&lt;html&gt;</code>, <code>&lt;body&gt;</code>, <code>&lt;header&gt;
 externo, coloca a página no lugar de <code>{children}</code> e repete o processo se houver layouts em
 pastas internas. É por isso que o cabeçalho, o menu e o rodapé moram no layout: escreve-se uma vez e
 aparece em todas as rotas.</p>
-<p>Se o cabeçalho for escrito dentro do <code>page.jsx</code>, ele aparece só naquele endereço. É o erro
-do dia: a Ana colocou o nome da padaria na página da raiz, abriu <code>/produtos</code> e estranhou o
-topo vazio. O código estava certo; o lugar é que não era o certo.</p>
+<p>Se o cabeçalho for escrito dentro de um <code>page.jsx</code>, ele aparece só naquele endereço. É o
+erro do dia: a Ana colou o nome da padaria na página de produtos, abriu a raiz e estranhou o topo vazio.
+O código estava certo; o lugar é que não era o certo.</p>
 
-<div class="trynext" data-goal="texto:Padaria da Ana;;texto:Café da manhã" data-rota="/produtos">
-  <p class="try-task">A caixa abre <code>/produtos</code>. O cabeçalho está dentro do
-  <code>page.jsx</code> da raiz, então ele não aparece nas outras rotas. Mova o
-  <code>&lt;header&gt;</code> para o <code>app/layout.jsx</code> e rode de novo: o nome da padaria deve
-  acompanhar a página de produtos.</p>
+<div class="trynext" data-goal="texto:Padaria da Ana;;texto:Bem-vindo à padaria">
+  <p class="try-task">A caixa abre a raiz <code>/</code>. O cabeçalho está colado na página de produtos,
+  então só aparece lá. Mova o <code>&lt;header&gt;</code> para o <code>app/layout.jsx</code> e rode de
+  novo: a raiz deve mostrar o nome da padaria sem que você mexa nela.</p>
 <pre class="jsx">// app/layout.jsx
 export default function RootLayout({ children }) {
-  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
 }
 
 // app/page.jsx
 export default function Home() {
-  return (
-    &lt;&gt;
-      &lt;header&gt;Padaria da Ana&lt;/header&gt;
-      &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;
-    &lt;/&gt;
-  );
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
 }
 
 // app/produtos/page.jsx
 export default function Produtos() {
-  return &lt;h1&gt;Café da manhã&lt;/h1&gt;;
+  return (
+    &lt;&gt;
+      &lt;header&gt;Padaria da Ana&lt;/header&gt;
+      &lt;h1&gt;Café da manhã&lt;/h1&gt;
+    &lt;/&gt;
+  );
 }</pre>
 <pre class="out">
 Route (app)
@@ -332,7 +308,7 @@ Route (app)
 ƒ  (Dynamic)  server-rendered on demand
 
 ── HTML de / ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -357,10 +333,11 @@ export default function Produtos() {
 }</pre>
 </div>
 
-<p>A caixa abre <code>/produtos</code> justamente para você ver a diferença. Antes, o HTML da rota de
-produtos é só o título. Depois, o <code>&lt;header&gt;</code> aparece antes dele, porque veio do layout. Esse é o
-teste para saber se uma coisa pertence ao layout ou à página: se ela deve aparecer em todos os endereços,
-é layout; se é sobre um endereço só, é página.</p>
+<p>A caixa abre a raiz justamente para você ver a diferença. Antes, o HTML de <code>/</code> é só o
+título; depois, o <code>&lt;header&gt;</code> aparece antes dele, porque veio do layout. A página de
+produtos não mudou de conteúdo — o cabeçalho é que saiu de lá. Esse é o teste para saber se uma coisa
+pertence ao layout ou à página: se deve aparecer em todos os endereços, é layout; se é sobre um endereço
+só, é página.</p>
 <p>Vale saber também que o Next manda JavaScript junto com o HTML, para a página continuar viva depois
 de carregada: cliques, menus, formulários. O texto principal, porém, já vem no HTML — por isso a página
 aparece mesmo com a internet lenta.</p>
@@ -384,7 +361,11 @@ não fala de chaves nem de vírgulas: fala do que o arquivo precisa <em>ser</em>
   aparecer.</p>
 <pre class="jsx">// app/layout.jsx
 export default function RootLayout({ children }) {
-  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
 }
 
 // app/page.jsx
@@ -396,7 +377,11 @@ function Home() {
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
-  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
 }
 
 // app/page.jsx
@@ -466,10 +451,10 @@ quem está começando. <code>npm run dev</code> compila na hora e vigia os arqui
 <code>npm run build</code> compila tudo, otimiza e imprime a tabela de rotas completa: é para conferir e
 para publicar. <code>npm start</code> serve o resultado do build: é para ver, na sua máquina, como o
 site vai se comportar no ar.</p>
-<p>O <code>dev</code> compila só o que você pediu, com ferramentas de depuração ligadas, e gasta mais memória. O <code>build</code> compila tudo de
-uma vez, minifica o JavaScript, separa o que é estático e falha se qualquer página tiver erro — é o
-teste mais duro que o projeto enfrenta antes de sair da sua máquina — e é nele que a tabela de rotas
-aparece completa.</p>
+<p>O <code>dev</code> compila só o que você pediu, com ferramentas de depuração ligadas, e gasta mais
+memória. O <code>build</code> compila tudo de uma vez, minifica o JavaScript, separa o que é estático e
+falha se qualquer página tiver erro: é o teste mais duro que o projeto enfrenta antes de sair da sua
+máquina, e é nele que a tabela de rotas aparece completa.</p>
 <div class="table-wrap">
 <table class="ref">
 <thead><tr><th>Comando</th><th>O que ele faz</th><th>Onde o app responde</th><th>Quando usar</th></tr></thead>
@@ -488,7 +473,7 @@ Ele recompila na hora, o que é ótimo para você e péssimo para quem visita.</
 <h2>10. Checklist: o app está mesmo rodando?</h2>
 <p>A conferência é sempre na mesma ordem, do mais barato para o mais caro: terminal, endereço, tabela
 de rotas, console — e só então o código.</p>
-<p>O último item é o que mais gente esquece: medir no celular. Aperte <code>F12</code>, escolha o
+<p>O item que mais gente esquece é medir no celular. Aperte <code>F12</code>, escolha o
 ícone do celular e ponha a largura em 375 px. Se a página rolar para o lado, alguma coisa está mais
 larga que a tela — uma tabela, uma imagem, um bloco de código. Consertar isso no fim sai mais caro, e o
 leitor da padaria está, quase sempre, no celular.</p>
@@ -523,7 +508,7 @@ você está trabalhando, e a porta padrão é a mesma que o terminal mostra quan
 <code>npm run build</code> não faz?</p>
 <label><input type="radio" name="q1"> publica o site na internet</label>
 <label><input type="radio" name="q1"> vigia os arquivos e recompila a cada salvamento</label>
-<label><input type="radio" name="q1"> gera a pasta <code>.next</code> com o resultado otimizado</label>
+<label><input type="radio" name="q1"> imprime a tabela de rotas completa no terminal</label>
 </div>
 <div class="mc" data-answer="2"><p class="mc-q">2. A Ana salvou o arquivo e a tela não mudou. Onde ela
 olha primeiro?</p>

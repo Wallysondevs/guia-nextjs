@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>revalidatePath e revalidateTag | Guia Next.js</title>
+<meta name="description" content="revalidatePath e revalidateTag no Next.js: derrubar o cache na hora, no caminho certo e na etiqueta certa, dentro de uma Server Action ou de uma Route Handler, sem esperar o prazo.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>revalidatePath e <span class="hl">revalidateTag</span></h1>
+<p class="intro">O prazo do <code>revalidate</code> funciona, mas tem um furo: ele não sabe que o preço mudou. A
+Ana muda o quilo do pão de queijo às dez da manhã e o site continua mostrando o valor antigo até a hora
+vencer. Nesta aula ela aprende as duas funções que derrubam o cache na hora — <code>revalidatePath</code>
+derrubando um endereço e <code>revalidateTag</code> derrubando um grupo — e aprende também onde chamá-las, que
+é a parte que derruba quase todo mundo.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que prazo não resolve mudança que acontece no meio do prazo.</li>
+  <li>A diferença entre derrubar um caminho e derrubar uma etiqueta.</li>
+  <li>A linha do tempo: o que muda entre um pedido e o próximo.</li>
+  <li>Onde chamar as duas funções — e por que nunca dentro do componente.</li>
+  <li>Como invalidar uma rota dinâmica e o que o segundo argumento faz.</li>
+  <li>Como conferir no terminal que a invalidação aconteceu.</li>
+</ul>
+</div>
+
+<h2>1. O preço que mudou às dez</h2>
+<p>Na aula passada a página do cardápio ficou com uma hora de validade. Parece razoável até o dia em que o
+fornecedor aumenta o queijo e a Ana precisa mudar o preço na hora do almoço. Ela abre o sistema, salva o preço
+novo, recarrega a loja e vê o valor antigo. Espera dez minutos, recarrega: antigo. O cache está fazendo
+exatamente o que foi mandado fazer — e é aí que o prazo mostra seu limite.</p>
+<p>Prazo é uma aposta sobre a frequência da mudança. Quando a mudança acontece fora da aposta, alguém precisa
+avisar o cache. Esse aviso é a <strong>revalidação sob demanda</strong>: em vez de esperar o relógio, você
+derruba a entrada no instante em que o dado muda. O lugar natural para isso é a própria ação de salvar — a
+função que gravou o preço novo é a única que sabe que algo mudou.</p>
+<p>O Next oferece duas funções para esse aviso, e a diferença entre elas é o alcance:
+<code>revalidatePath</code> derruba um endereço, <code>revalidateTag</code> derruba um grupo de respostas
+marcadas com um nome. Uma é cirúrgica, a outra é transversal. Escolher errado é inofensivo (o site só fica um
+pouco mais lento que o necessário) ou desastroso (uma página continua velha porque ninguém a derrubou).</p>
+
+<h2>2. Duas ferramentas, dois alcances</h2>
+<p>Antes de ver código, entenda o que cada uma invalida. As duas vivem no módulo <code>next/cache</code> e as
+duas têm o mesmo efeito final: a próxima visita remonta o HTML em vez de entregar o guardado.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Função</th><th>O que derruba</th><th>Precisa de preparação?</th><th>Bom para</th></tr></thead>
+<tbody>
+<tr><td><code>revalidatePath("/cardapio")</code></td><td>o HTML guardado daquele endereço</td><td>não</td><td>uma página específica que mudou</td></tr>
+<tr><td><code>revalidatePath("/", "layout")</code></td><td>o layout e todas as páginas abaixo dele</td><td>não</td><td>mudança que afeta o site inteiro</td></tr>
+<tr><td><code>revalidateTag("cardapio")</code></td><td>as respostas de <code>fetch</code> marcadas com a etiqueta</td><td>sim: a busca precisa ter <code>next.tags</code></td><td>o mesmo dado usado em várias páginas</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>A terceira linha é a que mais confunde. <code>revalidateTag</code> não conhece páginas: ela conhece
+<strong>etiquetas</strong>. Se nenhuma busca do projeto foi marcada com <code>"cardapio"</code>, a chamada não
+derruba nada e não reclama — é silenciosa, como quase tudo em cache. Já o caminho funciona sem preparação
+porque o Next sabe quais páginas existem.</p>
+
+<h2>3. A anatomia de uma invalidação</h2>
+<p>As duas funções são pequenas, e não devolvem nada: você chama e segue. O que importa é o contexto — onde a
+chamada mora — e é aí que os erros aparecem.</p>
+
+<dl class="anatomy">
+<dt>import { revalidatePath, revalidateTag } from "next/cache"</dt>
+<dd>As duas vêm do mesmo módulo. Não existe versão para o navegador: elas são de servidor.</dd>
+<dt>revalidatePath("/cardapio")</dt>
+<dd>Recebe o caminho como aparece na barra do navegador, começando com barra. Sem domínio, sem
+<code>https://</code>, sem query string.</dd>
+<dt>revalidatePath("/produtos/[id]", "page")</dt>
+<dd>O segundo argumento é o tipo: <code>"page"</code> (padrão) derruba só aquela página;
+<code>"layout"</code> derruba o layout e tudo o que está abaixo dele.</dd>
+<dt>revalidateTag("cardapio")</dt>
+<dd>Recebe o nome que você mesmo escolheu na busca, em <code>next: { tags: ["cardapio"] }</code>. Um nome
+pode marcar quantas respostas você quiser.</dd>
+<dt>onde chamar</dt>
+<dd>Dentro de uma Server Action ou de uma Route Handler — ou seja, num pedido que <em>grava</em> algo. Nunca
+no corpo do componente durante a renderização.</dd>
+</dl>
+
+<h2>4. A linha do tempo de uma invalidação</h2>
+<p>Aqui está a parte que o código esconde: revalidar não muda o que já está na tela de ninguém. O cliente que
+está com a página aberta continua vendo o preço antigo até recarregar. O que a invalidação faz é apagar a
+entrada guardada — e a <em>próxima</em> visita encontra o depósito vazio, monta do zero e guarda o resultado
+novo.</p>
+<p>A caixa abaixo encena essa linha do tempo num arquivo só, com um depósito de brinquedo. É como olhar por
+dentro do que acontece entre dois pedidos: primeiro a leitura do cache, depois a mudança no sistema, depois o
+aviso, depois a leitura nova.</p>
+
+<div class="trynext" data-goal="texto:depois: R$ 7,50">
+  <p class="try-task">A Ana mudou o preço, mas o aviso para o cache não faz nada: a segunda leitura devolve o
+  valor velho. Faça o <code>revalidateTag</code> apagar a entrada da etiqueta e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+// o sistema da padaria
+const banco = { preco: "R$ 6,00" };
+
+// o depósito do Next: uma entrada marcada com a etiqueta "cardapio"
+const cache = { cardapio: { preco: banco.preco } };
+
+// o que revalidateTag("cardapio") faz
+function revalidateTag(tag) {
+  // falta apagar a entrada desta etiqueta
+}
+
+export default function Home() {
+  const antes = cache.cardapio.preco;
+
+  banco.preco = "R$ 7,50";     // a Ana salvou o preço novo
+  revalidateTag("cardapio");   // o aviso para o cache
+  const depois = (cache.cardapio ?? banco).preco;
+
+  return (
+    &lt;div&gt;
+      &lt;p&gt;antes: {antes}&lt;/p&gt;
+      &lt;p&gt;depois: {depois}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;antes: R$ 6,00&lt;/p&gt;&lt;p&gt;depois: R$ 6,00&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+// o sistema da padaria
+const banco = { preco: "R$ 6,00" };
+
+// o depósito do Next: uma entrada marcada com a etiqueta "cardapio"
+const cache = { cardapio: { preco: banco.preco } };
+
+// o que revalidateTag("cardapio") faz
+function revalidateTag(tag) {
+  delete cache[tag];
+}
+
+export default function Home() {
+  const antes = cache.cardapio.preco;
+
+  banco.preco = "R$ 7,50";     // a Ana salvou o preço novo
+  revalidateTag("cardapio");   // o aviso para o cache
+  const depois = (cache.cardapio ?? banco).preco;
+
+  return (
+    &lt;div&gt;
+      &lt;p&gt;antes: {antes}&lt;/p&gt;
+      &lt;p&gt;depois: {depois}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare na expressão <code>cache.cardapio ?? banco</code>: o operador <code>??</code> devolve o lado direito
+quando o esquerdo é <code>null</code> ou <code>undefined</code>. É a forma curta de dizer “se o cache tem, usa o
+cache; se não tem, vai à origem”. Todo sistema de cache escreve essa linha de algum jeito — e a invalidação é
+só o ato de apagar o lado esquerdo.</p>
+
+<p>Uma confusão frequente: derrubar a etiqueta não “muda o preço” em lugar nenhum. O preço novo já está no
+sistema da padaria desde a gravação; o que a etiqueta fez foi descartar a cópia velha que o Next guardou. Se a
+gravação falhou, a invalidação derruba a cópia e a próxima visita busca de novo — e encontra o preço antigo,
+porque é o que está no sistema. Cache não conserta dado: só decide de onde ele vem.</p>
+
+<h2>5. revalidatePath é cirúrgico</h2>
+<p>Quando a mudança atinge um endereço só, o caminho é a ferramenta certa. A Ana muda o preço do pão de queijo,
+e a página <code>/cardapio</code> precisa ser remontada. As outras páginas da padaria — <code>/ofertas</code>,
+<code>/endereco</code> — não têm nada a ver com isso e não deveriam ser remontadas.</p>
+<p>O erro clássico é apagar demais. Um <code>revalidatePath("/")</code> com o tipo <code>"layout"</code> derruba
+o site inteiro, e num projeto grande isso quer dizer que a próxima visita paga a montagem de todas as páginas.
+Funciona, mas é como apagar o quadro inteiro para trocar uma linha.</p>
+
+<div class="trynext" data-goal="texto:fora do cache: /cardapio;;texto:no cache: /ofertas">
+  <p class="try-task">A invalidação do <code>/cardapio</code> está apagando o cache inteiro, inclusive o das
+  ofertas. Faça o <code>revalidatePath</code> apagar só o caminho que recebeu e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const ROTAS = ["/cardapio", "/ofertas"];
+const cache = { "/cardapio": "cardápio pronto", "/ofertas": "ofertas prontas" };
+
+// o que revalidatePath("/cardapio") faz
+function revalidatePath(caminho) {
+  for (const chave in cache) {
+    delete cache[chave];
+  }
+}
+
+export default function Home() {
+  revalidatePath("/cardapio");
+
+  const fora = ROTAS.filter((r) =&gt; !cache[r]);
+  const dentro = ROTAS.filter((r) =&gt; cache[r]);
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Depois da invalidação&lt;/h1&gt;
+      &lt;p&gt;fora do cache: {fora.join(", ")}&lt;/p&gt;
+      &lt;p&gt;no cache: {dentro.join(", ")}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Depois da invalidação&lt;/h1&gt;&lt;p&gt;fora do cache: /cardapio, /ofertas&lt;/p&gt;&lt;p&gt;no cache: &lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const ROTAS = ["/cardapio", "/ofertas"];
+const cache = { "/cardapio": "cardápio pronto", "/ofertas": "ofertas prontas" };
+
+// o que revalidatePath("/cardapio") faz
+function revalidatePath(caminho) {
+  delete cache[caminho];
+}
+
+export default function Home() {
+  revalidatePath("/cardapio");
+
+  const fora = ROTAS.filter((r) =&gt; !cache[r]);
+  const dentro = ROTAS.filter((r) =&gt; cache[r]);
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Depois da invalidação&lt;/h1&gt;
+      &lt;p&gt;fora do cache: {fora.join(", ")}&lt;/p&gt;
+      &lt;p&gt;no cache: {dentro.join(", ")}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Uma linha a menos e o efeito muda completamente. Vale decorar a diferença: <code>delete cache[caminho]</code>
+é cirurgia; <code>for (const chave in cache) delete cache[chave]</code> é incêndio. O incêndio às vezes é
+necessário — quando o layout inteiro mudou, por exemplo —, mas nunca deve ser a opção padrão.</p>
+
+<h2>6. revalidateTag é transversal</h2>
+<p>Existe um caso em que o caminho não ajuda: o mesmo dado usado em várias páginas. O preço do pão de queijo
+aparece no cardápio, na página do produto e na vitrine da home. Derrubar três caminhos na mão é chato e fácil
+de esquecer — no dia em que alguém criar a quarta página, ninguém vai lembrar de acrescentar o
+<code>revalidatePath</code>.</p>
+<p>A etiqueta resolve isso pelo dado, não pela página. Você marca a busca com
+<code>next: { tags: ["cardapio"] }</code> e, no dia da mudança, chama <code>revalidateTag("cardapio")</code>:
+todas as respostas marcadas com esse nome vão embora de uma vez. É a mesma ideia de um grupo de WhatsApp em vez
+de três ligações.</p>
+
+<div class="trynext" data-goal="texto:fora do cache: /cardapio /produtos;;texto:no cache: /ofertas">
+  <p class="try-task">A etiqueta <code>cardapio</code> marca duas páginas, mas a invalidação está apagando só a
+  primeira que encontra. Apague todas as entradas com a etiqueta e rode de novo — sem tocar nas ofertas.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const ROTAS = ["/cardapio", "/produtos", "/ofertas"];
+
+const cache = {
+  "/cardapio": { tag: "cardapio" },
+  "/produtos": { tag: "cardapio" },
+  "/ofertas": { tag: "ofertas" }
+};
+
+// o que revalidateTag("cardapio") faz
+function revalidateTag(tag) {
+  const primeira = Object.keys(cache).find((chave) =&gt; cache[chave].tag === tag);
+  if (primeira) delete cache[primeira];
+}
+
+export default function Home() {
+  revalidateTag("cardapio");
+
+  const fora = ROTAS.filter((r) =&gt; !cache[r]);
+  const dentro = ROTAS.filter((r) =&gt; cache[r]);
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Depois do revalidateTag&lt;/h1&gt;
+      &lt;p&gt;fora do cache: {fora.join(" ")}&lt;/p&gt;
+      &lt;p&gt;no cache: {dentro.join(" ")}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Depois do revalidateTag&lt;/h1&gt;&lt;p&gt;fora do cache: /cardapio&lt;/p&gt;&lt;p&gt;no cache: /produtos /ofertas&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const ROTAS = ["/cardapio", "/produtos", "/ofertas"];
+
+const cache = {
+  "/cardapio": { tag: "cardapio" },
+  "/produtos": { tag: "cardapio" },
+  "/ofertas": { tag: "ofertas" }
+};
+
+// o que revalidateTag("cardapio") faz
+function revalidateTag(tag) {
+  for (const chave of Object.keys(cache)) {
+    if (cache[chave].tag === tag) delete cache[chave];
+  }
+}
+
+export default function Home() {
+  revalidateTag("cardapio");
+
+  const fora = ROTAS.filter((r) =&gt; !cache[r]);
+  const dentro = ROTAS.filter((r) =&gt; cache[r]);
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Depois do revalidateTag&lt;/h1&gt;
+      &lt;p&gt;fora do cache: {fora.join(" ")}&lt;/p&gt;
+      &lt;p&gt;no cache: {dentro.join(" ")}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Note o <code>Object.keys(cache)</code> antes do laço: apagar de dentro de um <code>for…in</code> enquanto se
+percorre o objeto é pedir problema. Tirar uma foto das chaves e percorrer a foto é o hábito que evita esse tipo
+de bug.</p>
+
+<h2>7. Onde chamar: a Server Action</h2>
+<p>Agora o pulo do gato. As duas funções não podem ser chamadas durante a renderização da página — elas
+existem para avisar que um dado mudou, e durante a renderização nada mudou (ainda). O lugar é a função que
+grava: uma Server Action ou uma Route Handler.</p>
+<p>Na padaria, a ação é “salvar preço”. Ela recebe o formulário, grava no sistema, e avisa o cache. A página que
+mostra o cardápio nem sabe que isso existe: ela continua buscando do jeito que já fazia.</p>
+
+<pre class="file" data-file="app/cardapio/actions.js">"use server";
+
+import { revalidatePath, revalidateTag } from "next/cache";
+
+export async function salvarPreco(formData) {
+  const id = Number(formData.get("id"));
+  const preco = Number(formData.get("preco"));
+
+  await atualizarNoSistema(id, preco);   // grava no sistema da padaria
+
+  revalidatePath("/cardapio");           // o HTML do cardápio
+  revalidateTag("cardapio");             // as buscas marcadas com a etiqueta
+}</pre>
+
+<p>Chamar as duas não é redundância: uma cuida do HTML, a outra cuida das respostas de <code>fetch</code> que
+outras páginas reaproveitam. Em muitos projetos só a etiqueta basta — quando todas as páginas que mostram
+aquele dado o buscam com a mesma tag. Em outros, só o caminho resolve, porque a página não usa
+<code>fetch</code> (lê de um banco direto, por exemplo).</p>
+
+<pre class="file" data-file="app/cardapio/novo-preco.jsx">import { salvarPreco } from "./actions";
+
+export default function NovoPreco() {
+  return (
+    &lt;form action={salvarPreco}&gt;
+      &lt;label&gt;
+        Produto
+        &lt;input name="id" defaultValue="2" /&gt;
+      &lt;/label&gt;
+      &lt;label&gt;
+        Preço em centavos
+        &lt;input name="preco" defaultValue="500" /&gt;
+      &lt;/label&gt;
+      &lt;button type="submit"&gt;Salvar preço&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+
+<p>Há também o caminho da Route Handler, útil quando quem avisa é um sistema de fora — um webhook do fornecedor,
+por exemplo. A função é a mesma; o que muda é o arquivo:</p>
+
+<pre class="file" data-file="app/api/precos/route.js">import { revalidateTag } from "next/cache";
+
+export async function POST() {
+  revalidateTag("cardapio");
+  return Response.json({ ok: true });
+}</pre>
+
+<h2>8. Rota dinâmica, tipo e o cuidado com a barra</h2>
+<p>Em rota dinâmica, o caminho pode ser o endereço real (<code>/produtos/2</code>) ou o padrão da pasta
+(<code>/produtos/[id]</code> com o tipo <code>"page"</code>). O padrão derruba todas as variantes daquela
+página; o endereço real derruba só uma. Escolher entre os dois é escolher entre “todos os produtos” e “este
+produto”.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Chamada</th><th>O que sai do cache</th><th>Cuidado</th></tr></thead>
+<tbody>
+<tr><td><code>revalidatePath("/produtos/2")</code></td><td>só o HTML daquele produto</td><td>para valer, o endereço precisa bater com o que o visitante abre</td></tr>
+<tr><td><code>revalidatePath("/produtos/[id]", "page")</code></td><td>todas as variantes da página</td><td>é o que você quer quando a mudança é no layout do produto</td></tr>
+<tr><td><code>revalidatePath("/produtos", "layout")</code></td><td>o layout e todas as páginas abaixo</td><td>alcance grande: pense duas vezes</td></tr>
+<tr><td><code>revalidatePath("/", "layout")</code></td><td>o site inteiro</td><td>só em mudança global de verdade</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>E o cuidado que mais dói: sem a barra inicial, a chamada falha na hora, com uma mensagem reclamando do
+caminho. Com a barra, mas apontando para uma página que não existe, ela passa em silêncio e não derruba nada.
+Vale sempre copiar o caminho da pasta, não da cabeça.</p>
+
+<h2>9. O terminal e o build</h2>
+<p>A invalidação não aparece escrita no build — a tabela continua mostrando <code>○</code> e <code>ƒ</code>
+como antes. O que muda é o que acontece depois de um pedido que grava: a próxima leitura daquela página é
+remontada. No terminal, você vê a ação e a visita seguinte.</p>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.1s
+
+ POST /cardapio 200 in 142ms
+ GET /cardapio 200 in 11ms
+</pre>
+
+<p>O <code>POST</code> é o formulário salvando; o <code>GET</code> seguinte já vem com o HTML novo, porque o
+cache daquele caminho foi apagado dentro da ação. Se o <code>GET</code> ainda trouxesse o preço antigo, o
+primeiro suspeito seria a etiqueta errada — o nome em <code>next.tags</code> e o nome passado para
+<code>revalidateTag</code> precisam ser idênticos, inclusive nas maiúsculas.</p>
+
+<pre class="term">$ curl -s https://loja.test/cardapio | grep -o 'R\$ [0-9,]*'
+R$ 6,00
+
+$ curl -s -X POST https://loja.test/api/precos
+{"ok":true}
+
+$ curl -s https://loja.test/cardapio | grep -o 'R\$ [0-9,]*'
+R$ 7,50
+</pre>
+
+<p>Duas leituras, uma ação no meio, valores diferentes — sem esperar prazo nenhum. É a diferença entre esperar
+o relógio e avisar na hora. Guarde esse teste: ele é a prova de que a invalidação está ligada no lugar certo.</p>
+
+<h2>10. Erros comuns</h2>
+<p>Quase todo problema com essas duas funções cai em um dos três casos abaixo. Todos são de lugar, não de
+sintaxe.</p>
+
+<div class="cenario">
+<p class="cen-titulo">“Chamei revalidateTag no componente e não aconteceu nada”</p>
+<p>As funções só valem durante um pedido que grava. Chamadas na renderização, o Next ignora ou reclama — e o
+mais comum é você achar que está invalidando quando o efeito nunca aconteceu. Mova a chamada para a Server
+Action ou para a Route Handler, logo depois da gravação.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">“A etiqueta não derruba nada”</p>
+<p>Ou a busca não tem <code>next: { tags: ["cardapio"] }</code>, ou o nome não é idêntico ao da chamada. Outro
+suspeito: a busca está com <code>no-store</code> ou sem cache, e então não existe nada a derrubar — a página já
+é montada a cada visita. Nesse caso, o problema é outro, e provavelmente não é cache.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">“A página mudou para todo mundo menos para mim”</p>
+<p>O seu navegador guardou o trecho e está servindo da memória dele. Recarregue com <code>Ctrl+Shift+R</code>
+ou abra numa janela anônima. A invalidação aconteceu no servidor; o que falta é o seu cliente pedir de novo.
+Esse detalhe gera muito chamado de suporte em time pequeno.</p>
+</div>
+
+<div class="warning">
+<strong>Não invalide em laço</strong>
+<p>Cada <code>revalidatePath</code> dentro de um <code>for</code> com cinquenta itens vira cinquenta avisos e
+pode forcejar cinquenta remontagens. Se a mudança atinge um grupo, mude o dado de uma vez e derrube uma
+etiqueta. Uma chamada, um efeito.</p>
+</div>
+
+<p>Por último, um resumo de escolha rápida: mudou uma página e você sabe qual? caminho. Mudou um dado que
+aparece em várias páginas? etiqueta. Mudou o site inteiro, tipo o rodapé? caminho com <code>"layout"</code>. E
+se você não sabe responder, provavelmente ainda não precisa invalidar nada.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a ação de salvar preço</p>
+<div class="ex-code">"use server";
+import { <input data-answer="revalidateTag"> } from "next/cache";
+
+export async function salvarPreco(formData) {
+  await atualizarNoSistema(Number(formData.get("id")), Number(formData.get("preco")));
+  <input data-answer="revalidateTag">("cardapio");
+}</div>
+<p class="ex-dica">Dica: o nome da função é o mesmo nos dois lugares — importação e chamada — e é a ferramenta
+certa quando o dado aparece em várias páginas. Se fosse uma página só, o certo seria
+<code>revalidatePath</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que <code>revalidatePath("/cardapio")</code> faz?</p>
+<label><input type="radio" name="q1"> apaga o arquivo da página do disco</label>
+<label><input type="radio" name="q1"> marca o HTML guardado daquele caminho para ser remontado na próxima visita</label>
+<label><input type="radio" name="q1"> recarrega a página de todos os visitantes na hora</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Para <code>revalidateTag("cardapio")</code> funcionar, o que precisa existir?</p>
+<label><input type="radio" name="q2"> uma pasta chamada <code>cardapio</code> em <code>app</code></label>
+<label><input type="radio" name="q2"> uma variável de ambiente com esse nome</label>
+<label><input type="radio" name="q2"> uma busca guardada com <code>next: { tags: ["cardapio"] }</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Onde essas funções podem ser chamadas?</p>
+<label><input type="radio" name="q3"> numa Server Action ou numa Route Handler, depois de gravar</label>
+<label><input type="radio" name="q3"> no corpo do componente, antes do <code>return</code></label>
+<label><input type="radio" name="q3"> num <code>useEffect</code> do componente cliente</label>
+</div>
+
+<h2>Resumo</h2>
+<p><code>revalidatePath</code> e <code>revalidateTag</code> derrubam o cache na hora, sem esperar prazo. O
+caminho é cirúrgico: apaga o HTML de um endereço (ou, com <code>"layout"</code>, o dele e o de tudo abaixo). A
+etiqueta é transversal: apaga todas as respostas de <code>fetch</code> marcadas com aquele nome em
+<code>next.tags</code>, e por isso precisa de preparação. As duas só valem dentro de uma Server Action ou de
+uma Route Handler, depois da gravação — nunca durante a renderização —, e o efeito é para a próxima visita: quem
+já está com a página aberta continua vendo o conteúdo antigo até recarregar. Em rota dinâmica, o padrão
+<code>/produtos/[id]</code> derruba todas as variantes e o endereço real derruba uma. No terminal, o
+<code>POST</code> seguido de um <code>GET</code> com valor novo é a prova de que a invalidação está ligada. Com
+isso, você fecha o ciclo do cache: prazo para o que se renova sozinho, caminho e etiqueta para o que precisa de
+aviso.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

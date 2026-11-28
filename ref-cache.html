@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cache | Guia Next.js</title>
+<meta name="description" content="Consulta rápida do cache no Next.js: as camadas, as opções do fetch, revalidate e tags, unstable_cache e cache(), o cache do navegador e como depurar dado velho.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><span class="hl">Cache</span> no Next</h1>
+<p class="intro">Cache é a resposta que o Next guarda para não perguntar de novo. Bem usado, transforma uma
+consulta de 300 ms em uma entrega de 5 ms; mal usado, faz a Ana mudar o preço no banco e o site continuar
+mostrando o antigo por horas. Nesta consulta rápida você tem as camadas, as opções do <code>fetch</code>, o
+papel de <code>revalidate</code> e das tags, o que a chave do cache precisa incluir e o roteiro para descobrir
+quem está servindo dado velho.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Quais são as camadas de cache e onde cada uma mora.</li>
+  <li>O que <code>cache</code>, <code>revalidate</code> e <code>tags</code> fazem no <code>fetch</code>.</li>
+  <li>Como derrubar o cache na hora de salvar, com <code>revalidateTag</code> e <code>revalidatePath</code>.</li>
+  <li>Por que a chave do cache precisa incluir tudo o que muda.</li>
+  <li>Como descobrir se o culpado é o servidor, o CDN ou o navegador.</li>
+</ul>
+</div>
+
+<h2>1. Cache é uma cópia com prazo</h2>
+<p>Guardar o resultado de um trabalho caro é uma ideia antiga como a padaria: em vez de sovar a massa de novo
+a cada pedido, a Ana guarda a fornada da manhã e serve dela até acabar. Cache é isso. O Next guarda o HTML já
+montado, ou a resposta de uma consulta, e serve a cópia até alguém dizer que ela venceu.</p>
+<p>As três perguntas de qualquer cache são sempre as mesmas: <em>o que</em> guardar, <em>por quanto tempo</em>
+e <em>quem</em> pode receber a cópia. Errar a terceira é o mais grave. Servir o preço da vitrine para todo
+mundo é ótimo; servir o carrinho de uma pessoa para outra é vazamento de dado.</p>
+<p>No Next, esse controle não fica num painel: fica no código, junto da busca. É uma vantagem quando você
+entende e um problema quando você copia. Cada opção que aparece nesta página responde a uma dessas três
+perguntas, e o build mostra o resultado na tabela de rotas.</p>
+<p>Um aviso que economiza horas: “cache” é uma palavra usada para coisas diferentes. O cache do
+<code>fetch</code> não é o cache do HTML, que não é o cache do navegador, que não é o cache do CDN. Quando
+alguém diz “limpa o cache”, pergunte <em>qual</em>.</p>
+
+<h2>2. As camadas, do servidor ao bolso do cliente</h2>
+<p>Um pedido de página atravessa até quatro lugares que podem guardar cópia. Saber a ordem ajuda a achar o
+culpado quando o dado está velho: você testa de dentro para fora.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Camada</th><th>Onde mora</th><th>O que guarda</th><th>Como limpar</th></tr></thead>
+<tbody>
+<tr><td>dados</td><td>servidor do Next</td><td>resposta de <code>fetch</code> e resultado de função</td><td><code>revalidateTag</code></td></tr>
+<tr><td>HTML</td><td>servidor do Next</td><td>a página já renderizada (ISR)</td><td><code>revalidatePath</code> ou o prazo</td></tr>
+<tr><td>CDN</td><td>borda da hospedagem</td><td>a resposta inteira, com cabeçalhos</td><td>prazo (<code>s-maxage</code>)</td></tr>
+<tr><td>navegador</td><td>memória do cliente</td><td>as telas já visitadas e seus dados</td><td><code>router.refresh()</code> ou recarregar</td></tr>
+</tbody>
+</table>
+</div>
+<p>A ordem de investigação é de dentro para fora. Primeiro confira se o dado no banco está certo; depois se
+o servidor devolve o valor novo com <code>curl</code>; depois se o CDN devolve o mesmo; por último, se o
+navegador não está com a aba antiga. Sem essa ordem, é comum “consertar” o código três vezes e o problema
+estar no cache do navegador.</p>
+<p>Um detalhe do App Router: em produção, o servidor do Next pode guardar HTML e dados entre pedidos. Em
+desenvolvimento, boa parte disso é desligada para você ver a mudança na hora. É por isso que o bug de cache
+às vezes só aparece depois do <code>npm run start</code> — e por isso vale testar em modo de produção antes
+de dizer que está tudo certo.</p>
+
+<h2>3. <code>fetch</code>: cache, revalidate e tags</h2>
+<p>O <code>fetch</code> do Next aceita três extensões que só existem no servidor. A primeira é
+<code>cache</code>, com dois valores que importam: <code>"force-cache"</code> (guarda) e
+<code>"no-store"</code> (não guarda). A segunda é <code>next.revalidate</code>, um número de segundos. A
+terceira é <code>next.tags</code>, uma lista de nomes para derrubar depois.</p>
+<p>Desde a versão 15, o padrão é <em>não</em> guardar. Se você não escrever nada, a consulta acontece em
+toda visita. Isso foi uma virada de mentalidade: antes o cache era surpresa, agora ele é escolha. O efeito
+colateral é que projeto migrado de versão antiga pode ficar mais lento até alguém marcar o que deve ser
+guardado.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.2s
+
+[cache] miss  produtos (consulta ao banco, 308 ms)
+ GET /vitrine 200 in 341ms
+[cache] hit   produtos (0 ms)
+ GET /vitrine 200 in 9ms
+[cache] hit   produtos (0 ms)
+ GET /vitrine 200 in 8ms
+</pre>
+<p>As linhas com <code>[cache]</code> são um <code>console.log</code> simples dentro da função de busca —
+nada de mágica do Next. Elas servem para você ver a diferença que o olho não vê: a primeira visita paga o
+preço, as seguintes recebem a cópia. Sem esse tipo de registro, todo cache parece funcionar.</p>
+<dl class="anatomy">
+<dt>cache: "no-store"</dt>
+<dd>Não guarda nada. Para preço, estoque e qualquer número que não pode envelhecer.</dd>
+<dt>cache: "force-cache"</dt>
+<dd>Guarda e reaproveita até ser invalidado. Para conteúdo que muda raramente.</dd>
+<dt>next: { revalidate: 60 }</dt>
+<dd>Guarda por 60 segundos; depois monta de novo em segundo plano, servindo o antigo enquanto isso.</dd>
+<dt>next: { tags: ["produtos"] }</dt>
+<dd>Dá nome ao que foi guardado, para derrubar em bloco com <code>revalidateTag("produtos")</code>.</dd>
+<dt>revalidate: 0</dt>
+<dd>Equivale a não cachear: toda visita é considerada vencida.</dd>
+<dt>false</dt>
+<dd>Em <code>revalidate</code> de segmento, guarda para sempre; em <code>fetch</code>, desliga o cache.</dd>
+</dl>
+
+<h2>4. Quando o dado muda: <code>revalidate</code> e ISR</h2>
+<p>O jeito mais simples de controlar o prazo é uma chave no arquivo da página:
+<code>export const revalidate = 60</code>. Ela vale para o segmento inteiro ali — a página, seus dados e as
+páginas filhas que não tiverem a própria chave. O build passa a tratar aquela rota como estática com prazo.</p>
+<p>A partir daí o comportamento é o do ISR: a primeira visita depois do build gera o HTML; as seguintes
+recebem a cópia; quando o prazo vence, o próximo visitante ainda recebe a cópia antiga e o Next monta a nova
+em segundo plano. Ninguém espera a consulta, e o conteúdo tem no máximo <code>revalidate</code> segundos de
+atraso.</p>
+<p>Escolher o número é escolher quanto atraso o negócio aceita. Preço da vitrine em promoção: 30 ou 60
+segundos. Lista de notícias: 5 minutos. Página institucional: 1 hora ou mais. Não existe número certo
+universal — existe número que o dono do dado aceita.</p>
+<p>Há uma diferença sutil entre <code>revalidate</code> no segmento e no <code>fetch</code>. A do segmento
+manda no HTML e no que não declarou prazo próprio. A do <code>fetch</code> manda só naquela resposta. Quando
+os dois existem, vale o menor prazo para o dado e o prazo do HTML para a página — e isso explica páginas que
+“atualizam só o texto” ou “só o número”, dependendo de onde a chave estava.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Dado</th><th>Prazo que costuma servir</th><th>Motivo</th></tr></thead>
+<tbody>
+<tr><td>preço em promoção na vitrine</td><td>30 a 60 segundos</td><td>atraso aceitável, consulta caríssima</td></tr>
+<tr><td>estoque de um item</td><td>nenhum (<code>no-store</code>)</td><td>vender o que não tem custa caro</td></tr>
+<tr><td>lista de notícias ou receitas</td><td>5 a 15 minutos</td><td>muda pouco e todo mundo vê igual</td></tr>
+<tr><td>página institucional</td><td>1 hora ou mais</td><td>muda uma vez por mês</td></tr>
+<tr><td>dado que muda por ação do usuário</td><td>sem prazo, só tag</td><td>a invalidação vem do salvamento</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>5. Revalidar na hora de salvar</h2>
+<p>Prazo fixo serve para dado que muda sozinho. Para dado que muda <em>quando alguém salva</em>, o certo é
+invalidar na hora. Duas funções fazem isso: <code>revalidatePath("/produtos")</code> derruba o HTML de um
+caminho, e <code>revalidateTag("produtos")</code> derruba tudo que foi guardado com aquela etiqueta, em
+qualquer página.</p>
+<p>Na prática, tag ganha de caminho. Imagine o preço do pão aparecendo na vitrine, na página do produto e no
+painel. Com caminho, você precisa lembrar dos três e chamar três vezes; com tag, uma chamada resolve, e a
+página nova que você criar amanhã já nasce coberta. O caminho fica para casos especiais, como um blog em que
+cada post tem a sua própria página.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Função</th><th>Alcance</th><th>Onde pode ser chamada</th></tr></thead>
+<tbody>
+<tr><td><code>revalidatePath("/produtos")</code></td><td>um caminho e o que ele renderiza</td><td>Server Action e Route Handler</td></tr>
+<tr><td><code>revalidateTag("produtos")</code></td><td>todo dado marcado com a tag</td><td>Server Action e Route Handler</td></tr>
+<tr><td><code>router.refresh()</code></td><td>a tela atual, no navegador</td><td>componente de cliente</td></tr>
+<tr><td><code>revalidate = 60</code></td><td>o segmento inteiro, por prazo</td><td>arquivo de página ou layout</td></tr>
+</tbody>
+</table>
+</div>
+<p>O erro que mais aparece: chamar a revalidação em um componente de página. Não funciona — na renderização
+não se muda o cache, só se lê. A revalidação pertence à ação que <em>grava</em>, aquela que roda depois do
+formulário. Salvar e revalidar são o mesmo gesto, escritos em duas linhas.</p>
+<div class="trynext" data-goal="texto:Preço do pão: R$ 12,50">
+  <p class="try-task">A primeira visita encheu o cache com R$ 9,90. Depois disso a Ana salvou R$ 12,50 no
+  banco — mas a página continua servindo a cópia. Faça o salvamento derrubar o cache (o equivalente a
+  <code>revalidateTag</code>) e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+const banco = { valor: "R$ 9,90" };
+let cache = null;
+
+function lerPreco() {
+  if (cache) return cache;
+  cache = { valor: banco.valor };
+  return cache;
+}
+
+function salvarPreco(novo) {
+  banco.valor = novo;
+}
+
+lerPreco();                 // a primeira visita encheu o cache
+salvarPreco("R$ 12,50");    // a action gravou no banco
+
+export default function Home() {
+  const preco = lerPreco();
+  return &lt;p&gt;Preço do pão: {preco.valor}&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Preço do pão: R$ 9,90&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+const banco = { valor: "R$ 9,90" };
+let cache = null;
+
+function lerPreco() {
+  if (cache) return cache;
+  cache = { valor: banco.valor };
+  return cache;
+}
+
+function salvarPreco(novo) {
+  banco.valor = novo;
+  cache = null;             // revalidateTag("produtos")
+}
+
+lerPreco();                 // a primeira visita encheu o cache
+salvarPreco("R$ 12,50");    // a action gravou e revalidou
+
+export default function Home() {
+  const preco = lerPreco();
+  return &lt;p&gt;Preço do pão: {preco.valor}&lt;/p&gt;;
+}</pre>
+</div>
+
+<h2>6. <code>unstable_cache</code> e <code>cache()</code>: a chave manda</h2>
+<p>Quando o que você quer guardar é o resultado de uma função — em geral uma consulta ao banco —, entra o
+<code>unstable_cache</code>. Ele recebe a função, uma lista de <em>partes da chave</em> e as opções. A lista
+de chaves é o coração do assunto: ela decide quem é a mesma pergunta.</p>
+<p>A regra é curta e não tem exceção: <strong>tudo que muda a resposta tem de entrar na chave</strong>. Se a
+função recebe <code>id</code> e <code>tamanho</code>, os dois vão na chave. Esquecer um argumento faz o cache
+devolver a resposta de outra pergunta — o bug mais chato de achar, porque o valor existe, é plausível e está
+errado.</p>
+<p>Já o <code>cache()</code> do React resolve outro problema: duas chamadas da mesma função dentro da mesma
+renderização. Se o cabeçalho e o rodapé pedem o mesmo dado, o <code>cache()</code> garante uma consulta só.
+Não é cache entre visitas: é deduplicação dentro de um pedido, e ele se limpa sozinho quando a resposta
+termina.</p>
+<div class="trynext" data-goal="texto:Preço: R$ 9,00" data-rota="/precos/1">
+  <p class="try-task">A caixa abre em <code>/precos/1</code> e pede o preço de 500 g. Outra visita já pediu
+  250 g antes, e a chave do cache ficou só com o <code>id</code>. Corrija a chave para incluir o tamanho e
+  rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/precos/[id]/page.jsx
+const tabela = { "1-250": "R$ 5,00", "1-500": "R$ 9,00" };
+const cache = {};
+
+cache["1"] = tabela["1-250"];   // a visita que pediu 250 g encheu a chave
+
+async function buscarPreco(id, tamanho) {
+  const chave = id;             // falta o tamanho na chave
+  if (cache[chave]) return cache[chave];
+  const valor = tabela[`${id}-${tamanho}`];
+  cache[chave] = valor;
+  return valor;
+}
+
+export default async function Page({ params }) {
+  const { id } = await params;
+  const preco = await buscarPreco(Number(id), "500");
+  return &lt;h1&gt;Preço: {preco}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /precos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /precos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Preço: &lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/precos/[id]/page.jsx
+const tabela = { "1-250": "R$ 5,00", "1-500": "R$ 9,00" };
+const cache = {};
+
+cache["1"] = tabela["1-250"];   // a visita que pediu 250 g encheu a chave
+
+async function buscarPreco(id, tamanho) {
+  const chave = `${id}-${tamanho}`;   // agora a chave inclui tudo que muda
+  if (cache[chave]) return cache[chave];
+  const valor = tabela[chave];
+  cache[chave] = valor;
+  return valor;
+}
+
+export default async function Page({ params }) {
+  const { id } = await params;
+  const preco = await buscarPreco(Number(id), "500");
+  return &lt;h1&gt;Preço: {preco}&lt;/h1&gt;;
+}</pre>
+</div>
+<div class="trynext" data-goal="texto:Consultas ao banco: 1">
+  <p class="try-task">A página pede o mesmo produto duas vezes e o contador mostra duas consultas. Chame a
+  função uma vez e reuse o resultado — é o que o <code>cache()</code> do React faz sozinho dentro de uma
+  renderização.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+let consultas = 0;
+
+function buscarProduto(id) {
+  consultas++;
+  return { id, nome: "Pão francês" };
+}
+
+export default function Home() {
+  const titulo = buscarProduto(1);
+  const detalhe = buscarProduto(1);
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;{titulo.nome}&lt;/h1&gt;
+      &lt;p&gt;Produto {detalhe.id} da vitrine&lt;/p&gt;
+      &lt;p&gt;Consultas ao banco: {consultas}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;&lt;p&gt;Produto 1 da vitrine&lt;/p&gt;&lt;p&gt;Consultas ao banco: 2&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+let consultas = 0;
+
+function buscarProduto(id) {
+  consultas++;
+  return { id, nome: "Pão francês" };
+}
+
+export default function Home() {
+  const produto = buscarProduto(1);
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;{produto.nome}&lt;/h1&gt;
+      &lt;p&gt;Produto {produto.id} da vitrine&lt;/p&gt;
+      &lt;p&gt;Consultas ao banco: {consultas}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. O cache do navegador e o do CDN</h2>
+<p>As duas camadas de fora não aparecem no código da página e por isso são as mais esquecidas. O navegador
+guarda as telas que já visitou para o botão “voltar” ser instantâneo; o CDN guarda a resposta na borda, perto
+de quem pediu. Nenhum dos dois consulta o banco para servir.</p>
+<p>Quem manda no CDN são os cabeçalhos. Uma página ISR com <code>revalidate = 60</code> sai com
+<code>cache-control: s-maxage=60, stale-while-revalidate</code>, e é essa linha que diz ao CDN por quanto
+tempo ele pode servir a cópia. Já uma página dinâmica sai com <code>no-store</code>, e o CDN não guarda.
+Ver os cabeçalhos responde metade das dúvidas de “está velho”.</p>
+<pre class="term">$ curl -I http://localhost:3000/vitrine
+
+HTTP/1.1 200 OK
+cache-control: s-maxage=60, stale-while-revalidate
+content-type: text/html; charset=utf-8
+x-nextjs-cache: HIT
+</pre>
+<p>O <code>x-nextjs-cache</code> é o melhor amigo da depuração: <code>HIT</code> quer dizer que a página veio
+do cache do servidor; <code>MISS</code>, que foi montada agora; <code>STALE</code>, que está vencida e sendo
+refeita em segundo plano. Se o valor não muda nunca, o prazo não está valendo; se muda a cada pedido, alguém
+desligou o cache sem querer.</p>
+<p>No navegador, o conserto costuma ser mais simples do que parece: <code>router.refresh()</code> pede ao
+servidor uma versão nova da tela atual, mantendo o estado dos componentes de cliente. É o gesto certo depois
+de salvar um formulário em outra aba, e é diferente de <code>location.reload()</code>, que joga tudo fora.</p>
+
+<h2>8. O que nunca entra no cache</h2>
+<p>Existe uma lista curta de coisas que não podem ser guardadas em cache compartilhado: dado de sessão,
+carrinho, preço negociado por cliente, qualquer coisa que dependa de cookie ou de cabeçalho de autorização.
+Guardar isso e servir para outra pessoa é vazamento, não lentidão.</p>
+<p>A boa notícia é que o Next ajuda: no momento em que a página lê <code>cookies()</code> ou
+<code>headers()</code>, a rota vira dinâmica, e o cache de HTML deixa de se aplicar. O perigo está em cachear
+a consulta <em>antes</em> de filtrar por usuário — por exemplo, guardar a lista completa de pedidos e depois
+filtrar no componente, com uma chave que não inclui o cliente.</p>
+<p>A regra prática é: cacheie dado público, com chave que inclui o que muda; nunca cacheie dado privado, nem
+com chave. Se a resposta depende de quem pediu, a resposta não pode ser compartilhada. E se você precisa de
+velocidade em dado privado, o caminho é cachear por usuário com chave explícita — nunca sem.</p>
+<p>Vale o mesmo para log e para erro: uma página que falhou não deve ser guardada como se fosse boa. Se o seu
+tratamento de erro devolve 200 com mensagem, o CDN vai guardar a mensagem e servir para todos. Devolva o
+código certo e o cache se comporta.</p>
+
+<h2>9. Quando o cache mente: os três suspeitos</h2>
+<p>“Mudei e não atualizou” tem três causas principais, e cada uma se resolve em uma camada diferente. Antes de
+mexer no código, descubra qual das três está agindo.</p>
+<div class="cenario">
+<p class="cen-titulo">O HTML está guardado no servidor</p>
+<p>A Ana mudou a descrição do pão no banco e recarregou a página. Continuou igual. O <code>curl</code>
+mostrava o texto antigo também, então o navegador não era o culpado: o HTML daquela rota estava em cache com
+<code>revalidate = 3600</code>. O conserto foi chamar <code>revalidatePath("/produtos")</code> na ação que
+salva — e reduzir o prazo para o que o negócio aceita.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O CDN está servindo a cópia da borda</p>
+<p>No servidor, <code>curl</code> trazia o valor novo; no navegador da Ana, o antigo. O cabeçalho dizia
+<code>s-maxage=600</code>. O CDN tinha dez minutos de cópia e nenhuma revalidação sob demanda. Nesse caso, ou
+você espera o prazo, ou publica uma invalidação no provedor, ou muda a estratégia: dado que muda por ação do
+usuário não deve ter prazo longo na borda.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O navegador está com a aba velha</p>
+<p>Servidor e CDN devolviam o novo, mas a tela da Ana continuava no antigo. Era o cache do cliente: a aba
+estava aberta há horas e o botão “voltar” do App Router mostrava a versão guardada. <code>F5</code>,
+<code>Ctrl+Shift+R</code> ou <code>router.refresh()</code> resolveram. Nenhuma linha de código precisou
+mudar — e é por isso que essa é a primeira hipótese a testar em aba anônima.</p>
+</div>
+
+<h2>10. Checklist do cache</h2>
+<p>Antes de publicar, vale responder estas perguntas. Elas cobrem o que dá errado em 90% dos casos e cabem em
+um cartão de anotações.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pergunta</th><th>Resposta certa</th><th>Se errar…</th></tr></thead>
+<tbody>
+<tr><td>o dado é igual para todos?</td><td>sim, então pode cachear</td><td>vaza dado de uma pessoa para outra</td></tr>
+<tr><td>a chave inclui tudo que muda?</td><td>id, tamanho, filtro, idioma</td><td>resposta de outra pergunta</td></tr>
+<tr><td>quanto atraso o negócio aceita?</td><td>número explícito em <code>revalidate</code></td><td>dado velho sem prazo</td></tr>
+<tr><td>quem grava também revalida?</td><td><code>revalidateTag</code> na ação</td><td>site mostrando o retrato de ontem</td></tr>
+<tr><td>o cabeçalho está o que você espera?</td><td><code>s-maxage</code> ou <code>no-store</code></td><td>CDN guardando o que não devia</td></tr>
+</tbody>
+</table>
+</div>
+<p>E um último hábito: registre no log quando o cache é usado. Um <code>console.log("[cache] hit")</code>
+dentro da função de busca custa uma linha e transforma “acho que está cacheado” em “sei que está”. Cache sem
+observação é fé, e fé não depura incidente.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete as três decisões de cache</p>
+<div class="ex-code">// preço da vitrine: pode envelhecer 60 s
+export const revalidate = <input data-answer="60">;
+
+// carrinho: nunca guardar
+const res = await fetch(url, { cache: "<input data-answer="no-store">" });
+
+// depois de salvar o produto
+revalidate<input data-answer="Tag">("produtos");</div>
+<p class="ex-dica">Dica: a primeira resposta é um número de segundos; a segunda é o valor de <code>cache</code>
+que desliga o cache; a terceira completa o nome da função que derruba tudo marcado com uma etiqueta.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que acontece com um <code>fetch</code> sem nenhuma opção
+de cache no Next atual?</p>
+<label><input type="radio" name="q1"> fica guardado para sempre</label>
+<label><input type="radio" name="q1"> consulta o servidor a cada visita</label>
+<label><input type="radio" name="q1"> é guardado por 60 segundos</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. A função busca preço por <code>id</code> e
+<code>tamanho</code>. Qual chave de cache está certa?</p>
+<label><input type="radio" name="q2"> só o <code>id</code></label>
+<label><input type="radio" name="q2"> só o <code>tamanho</code></label>
+<label><input type="radio" name="q2"> <code>id</code> e <code>tamanho</code> juntos</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual destes <em>nunca</em> deve entrar em cache
+compartilhado?</p>
+<label><input type="radio" name="q3"> o carrinho de um cliente</label>
+<label><input type="radio" name="q3"> a lista de produtos da vitrine</label>
+<label><input type="radio" name="q3"> o texto da página “sobre”</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Cache é uma cópia com prazo, e no Next ela vive em quatro camadas: dados, HTML, CDN e navegador. O
+<code>fetch</code> aceita <code>cache: "no-store"</code> ou <code>"force-cache"</code>,
+<code>next.revalidate</code> em segundos e <code>next.tags</code> para derrubar depois. O
+<code>revalidate</code> do segmento define o prazo do HTML (ISR), e <code>revalidateTag</code> ou
+<code>revalidatePath</code> derrubam a cópia no instante em que alguém salva. A chave do
+<code>unstable_cache</code> precisa incluir tudo o que muda a resposta, e o <code>cache()</code> do React só
+deduplica dentro de uma renderização. Dado de sessão não se cacheia, e para achar o culpado de um dado velho
+investigue de dentro para fora, com <code>curl -I</code> e o <code>x-nextjs-cache</code> na mão.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POST | Guia Next.js</title>
+<meta name="description" content="O POST no Next.js: exportar POST em route.js, ler o corpo com await request.json(), responder 201 com Location, aceitar formulário e não quebrar com JSON inválido.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>O método <span class="hl">POST</span></h1>
+<p class="intro">A Ana já sabe ler dados: o <code>GET</code> da aula anterior devolve o cardápio em JSON.
+Mas o painel do caixa precisa fazer o contrário — <em>entregar</em> um pedido novo para o servidor. Quem
+carrega informação para dentro é o <code>POST</code>, e ele tem duas partes que o GET não tem: um corpo
+com os dados e a responsabilidade de dizer o que nasceu. Nesta aula a Ana escreve o
+<code>POST /api/pedidos</code>, aprende a ler o corpo sem derrubar a rota e a responder <code>201</code>
+com o endereço do pedido novo.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que muda entre um GET e um POST, e por que o POST tem corpo.</li>
+  <li>Como escrever <code>export async function POST(request)</code> no <code>route.js</code>.</li>
+  <li>Como ler o corpo com <code>await request.json()</code> — e por que só uma vez.</li>
+  <li>Por que a resposta certa de uma criação é <code>201</code> com <code>Location</code>.</li>
+  <li>Como tratar corpo vazio, JSON quebrado e content-type errado.</li>
+  <li>Como testar um POST com <code>curl</code> antes de ligar o formulário.</li>
+  <li>Os erros 405, 400 e 500 e o que cada um está dizendo.</li>
+</ul>
+</div>
+
+<h2>1. GET lê, POST entrega</h2>
+<p>Os métodos do HTTP são verbos, e cada verbo responde a uma pergunta diferente. <code>GET</code>:
+“me mostra o que você tem”. <code>POST</code>: “toma aqui uma coisa nova, guarda”. O GET leva a informação
+no endereço e pode ser repetido mil vezes sem consequência; o POST leva a informação no <strong>corpo</strong>
+e cada repetição cria mais uma coisa. Pense no cardápio pendurado na parede e na comanda que o atendente
+preenche: ler o cardápio não gasta nada, escrever na comanda gera um pedido.</p>
+<p>É por isso que o POST não é idempotente. Se a rede cair no meio e o celular do entregador repetir a
+chamada, dois pedidos podem nascer do mesmo clique. O servidor não tem como adivinhar que aquelas duas
+requisições são a mesma intenção — a não ser que você ensine. Nas aulas seguintes você vai ver o caminho
+para isso (um campo de identificação, uma verificação antes de gravar), mas o problema nasce aqui, no dia
+em que o primeiro POST é escrito.</p>
+<p>Na prática, o POST é o verbo de tudo que muda o mundo: criar pedido, cadastrar produto, dar baixa no
+estoque, enviar o formulário de contato. E é o verbo que mais aparece em integração: o sistema do contador
+manda as notas por POST, o gateway de pagamento avisa que o Pix caiu por POST. A aula de webhooks é toda
+sobre esse último caso.</p>
+
+<h2>2. <code>export async function POST(request)</code></h2>
+<p>O arquivo é o mesmo de sempre: <code>route.js</code> dentro de uma pasta de <code>app</code>. O que muda
+é o nome da função exportada. Onde você escrevia <code>GET</code>, agora escreve <code>POST</code> — e o
+Next passa a chamar essa função quando alguém faz um POST naquele endereço. Se a função não existe, a
+resposta é <code>405 Method Not Allowed</code>, do mesmo jeito que no GET.</p>
+<p>O parâmetro <code>request</code> deixa de ser enfeite: é dele que sai o corpo. A requisição que chega é
+um objeto com <code>url</code>, <code>headers</code> e um <strong>fluxo</strong> de bytes no corpo. Você
+não lê o fluxo na mão; usa um dos métodos prontos, que interpreta os bytes para você:
+<code>request.json()</code> devolve um objeto, <code>request.text()</code> devolve texto,
+<code>request.formData()</code> devolve um formulário e <code>request.arrayBuffer()</code> devolve bytes
+crus, para arquivo. Todos devolvem promessas, então todos pedem <code>await</code>.</p>
+<dl class="anatomy">
+<dt>export async function</dt>
+<dd>A função precisa ser exportada pelo nome e pode esperar coisas; o Next chama direto.</dd>
+<dt>POST</dt>
+<dd>O nome do método, em maiúsculas. É o que o Next procura quando chega um POST no endereço.</dd>
+<dt>(request)</dt>
+<dd>A requisição que chegou: de onde saem o corpo, os headers e a URL.</dd>
+<dt>Response.json</dt>
+<dd>O que a função devolve: o corpo em JSON, com status e headers.</dd>
+</dl>
+<pre class="syntax">// app/api/pedidos/route.js
+export async function POST(request) {
+  const corpo = await request.json();
+  const pedido = {
+    id: 1,
+    sabor: corpo.sabor,
+    quantidade: corpo.quantidade
+  };
+  return Response.json({ pedido }, { status: 201 });
+}</pre>
+<p>Repare no que o exemplo <em>não</em> faz: não confere se o corpo tem as chaves, não converte texto em
+número, não valida nada. É de propósito — primeiro a mecânica, depois o cuidado. Só saiba que essa versão
+ingênua é exatamente o tipo de código que quebra na primeira vez que alguém manda um pedido sem sabor. A
+aula de corpo e validação existe para isso.</p>
+<p>Um detalhe do dia a dia: o mesmo <code>route.js</code> pode ter <code>GET</code> e <code>POST</code>
+juntos. Não há conflito — são métodos diferentes no mesmo endereço. O que não pode é
+<code>page.jsx</code> e <code>route.js</code> na mesma pasta, como você viu na aula do GET.</p>
+
+<h2>3. O corpo só pode ser lido uma vez</h2>
+<p>Esse é o erro que mais aparece nas primeiras semanas, e a mensagem é estranha:
+<em>Body is unusable: Body has already been read</em>. O corpo de uma requisição é um fluxo, e fluxo se
+consome uma vez só. Se você chama <code>await request.json()</code> para validar e depois chama de novo
+para montar a resposta, a segunda leitura falha.</p>
+<p>A solução é simples e você já viu em outras linguagens: leia uma vez, guarde numa variável e trabalhe
+com ela.</p>
+<pre class="syntax">export async function POST(request) {
+  const corpo = await request.json();   // lê uma vez
+  const sabor = corpo.sabor;            // daqui para baixo, só a variável
+  const quantidade = corpo.quantidade;
+  return Response.json({ sabor, quantidade }, { status: 201 });
+}</pre>
+<p>Vale o mesmo para <code>request.text()</code>. Se você precisa do texto cru — porque a assinatura de um
+webhook é calculada sobre os bytes originais, por exemplo —, leia o texto e faça
+<code>JSON.parse(texto)</code> depois. O objeto que sai dali é seu, e você pode usá-lo quantas vezes
+quiser. O que não se recupera é o fluxo.</p>
+<p>Outro detalhe do mesmo território: o corpo pode estar vazio. Um POST sem corpo é perfeitamente válido
+para o HTTP, e <code>request.json()</code> nele lança um erro de sintaxe. Isso não é bug do Next nem do
+navegador: é o interpretador de JSON dizendo que a string vazia não é JSON. Quem decide o que fazer com
+isso é o seu handler, e a resposta certa é <code>400</code>, nunca <code>500</code>.</p>
+<div class="cenario">
+<p class="cen-titulo">“Unexpected end of JSON input” no terminal</p>
+<p>O cliente mandou o POST sem corpo, ou com um corpo que não é JSON — um formulário
+<code>application/x-www-form-urlencoded</code>, por exemplo. O <code>request.json()</code> estoura, o Next
+devolve 500 e o terminal mostra a mensagem. O conserto é envolver a leitura em
+<code>try/catch</code> e responder 400 com uma frase em português. Vale conferir também o
+<code>content-type</code> que o cliente mandou: se não é <code>application/json</code>, não é JSON.</p>
+</div>
+
+<h2>4. 201, o status de quem criou alguma coisa</h2>
+<p>Quando o POST dá certo e cria um recurso novo, o status não é 200. É <code>201 Created</code>. A
+diferença parece cosmética, mas não é: o 201 avisa ao cliente que <em>algo passou a existir</em>, e vem
+acompanhado de um header <code>Location</code> com o endereço desse algo. O cliente que respeita o
+protocolo lê o <code>Location</code>, faz um GET lá e confirma que o recurso está de pé — sem precisar
+adivinhar o endereço nem parsear o corpo.</p>
+<pre class="syntax">return Response.json(
+  { pedido: { id: 1, sabor: "pão de queijo", quantidade: 2 } },
+  { status: 201, headers: { Location: "/api/pedidos/1" } }
+);</pre>
+<p>O <code>Location</code> costuma ser um caminho relativo à própria API (<code>/api/pedidos/1</code>), o
+que funciona bem atrás de proxy e em qualquer domínio. Se você devolver o objeto do pedido no corpo,
+melhor ainda: o cliente já tem os dados e evita a segunda chamada. Corpo com o recurso <em>e</em>
+<code>Location</code> é o pacote completo.</p>
+<p>E quando nada é criado? Um POST que só dispara um processamento assíncrono — “recebi, vou gerar o
+relatório” — responde <code>202 Accepted</code>, que quer dizer “aceitei, ainda não terminei”. Um POST que
+não devolve conteúdo nenhum pode responder <code>204 No Content</code>, mas nesse caso não mande corpo: o
+204 diz explicitamente que não há corpo, e um corpo ali confunde cliente antigo. No guia, a regra é
+simples: criou, 201 com o objeto e o <code>Location</code>; aceitou para depois, 202; só confirmou, 200 com
+um <code>{ ok: true }</code>.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Status</th><th>Nome</th><th>Quando usar num POST</th></tr></thead>
+<tbody>
+<tr><td><code>200</code></td><td>OK</td><td>o POST rodou e não criou recurso nenhum</td></tr>
+<tr><td><code>201</code></td><td>Created</td><td>criou o pedido; mande o objeto e o <code>Location</code></td></tr>
+<tr><td><code>202</code></td><td>Accepted</td><td>recebeu e vai processar depois (fila, relatório)</td></tr>
+<tr><td><code>400</code></td><td>Bad Request</td><td>corpo quebrado, vazio ou sem os campos obrigatórios</td></tr>
+<tr><td><code>405</code></td><td>Method Not Allowed</td><td>o <code>route.js</code> não exporta <code>POST</code></td></tr>
+<tr><td><code>500</code></td><td>Internal Server Error</td><td>o seu código quebrou depois de ler o corpo</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="trynext" data-goal="texto:status: 201;;texto:pão de queijo">
+  <p class="try-task">O painel chama o <code>POST</code> mandando um pedido de pão de queijo, mas a
+  resposta sai <code>status: 200</code> e sem o pedido. Leia o corpo com <code>await request.json()</code>
+  e devolva <code>201</code> com o pedido montado — no handler e no painel.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/pedidos/route.js
+export async function POST(request) {
+  return Response.json({ ok: true });
+}
+
+// app/page.jsx
+const req = new Request("http://loja.test/api/pedidos", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ sabor: "pão de queijo", quantidade: 2 })
+});
+
+async function POST(request) {
+  return Response.json({ ok: true });
+}
+
+export default async function Painel() {
+  const res = await POST(req.clone());
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;pre&gt;{JSON.stringify(dados, null, 2)}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/pedidos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;status: 200&lt;/p&gt;&lt;pre&gt;{
+  &amp;quot;ok&amp;quot;: true
+}&lt;/pre&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/pedidos/route.js
+export async function POST(request) {
+  const corpo = await request.json();
+  const pedido = { id: 1, sabor: corpo.sabor, quantidade: corpo.quantidade };
+  return Response.json({ pedido }, { status: 201 });
+}
+
+// app/page.jsx
+const req = new Request("http://loja.test/api/pedidos", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ sabor: "pão de queijo", quantidade: 2 })
+});
+
+async function POST(request) {
+  const corpo = await request.json();
+  const pedido = { id: 1, sabor: corpo.sabor, quantidade: corpo.quantidade };
+  return Response.json({ pedido }, { status: 201 });
+}
+
+export default async function Painel() {
+  const res = await POST(req.clone());
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;pre&gt;{JSON.stringify(dados, null, 2)}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Como na aula do GET, a caixa mantém o mesmo corpo em dois lugares: no <code>route.js</code>, que é o
+handler de verdade e faz a rota aparecer na tabela, e numa função do painel, que executa esse corpo e
+imprime a resposta — afinal, o motor da caixa não abre um servidor HTTP. O <code>req.clone()</code> existe
+para o painel poder repetir a chamada sem consumir o corpo antes da hora; é o mesmo cuidado da seção
+anterior, agora do lado de quem chama.</p>
+
+<h2>5. Formulário e JSON são corpos diferentes</h2>
+<p>Nem todo POST chega em JSON. Um formulário HTML tradicional, sem JavaScript, manda o corpo como
+<code>application/x-www-form-urlencoded</code> e o navegador navega para a resposta. Se o seu formulário é
+assim, o método de leitura é <code>await request.formData()</code>, e você pega os campos com
+<code>get</code>:</p>
+<pre class="syntax">export async function POST(request) {
+  const dados = await request.formData();
+  const sabor = dados.get("sabor");
+  const quantidade = Number(dados.get("quantidade"));
+  return Response.json({ pedido: { sabor, quantidade } }, { status: 201 });
+}</pre>
+<p>Um arquivo enviado também vem por <code>formData()</code>: o valor do campo é um <code>File</code>, com
+<code>name</code>, <code>size</code> e <code>type</code>, e você pode ler o conteúdo com
+<code>await arquivo.arrayBuffer()</code>. Isso não é upload para disco: você decide se grava, se manda
+para um serviço de arquivos ou se transforma em outra coisa. O guia trata upload numa aula própria do
+nível 2.</p>
+<p>Já o <code>fetch</code> moderno manda JSON, e o front da padaria vai fazer isso. A regra que evita 90%
+da confusão: <strong>o método de leitura tem de casar com o content-type</strong>. Corpo JSON se lê com
+<code>json()</code>; formulário, com <code>formData()</code>; texto puro, com <code>text()</code>. Se o
+seu handler responde “JSON inválido” para um formulário, provavelmente ele está chamando
+<code>json()</code> no lugar errado.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O cliente mandou</th><th>Content-type</th><th>Como ler no handler</th></tr></thead>
+<tbody>
+<tr><td><code>fetch</code> com <code>JSON.stringify</code></td><td><code>application/json</code></td><td><code>await request.json()</code></td></tr>
+<tr><td>formulário HTML comum</td><td><code>application/x-www-form-urlencoded</code></td><td><code>await request.formData()</code></td></tr>
+<tr><td>formulário com arquivo</td><td><code>multipart/form-data</code></td><td><code>await request.formData()</code></td></tr>
+<tr><td>texto colado, CSV, assinatura</td><td><code>text/plain</code></td><td><code>await request.text()</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. O POST que não pode derrubar a rota</h2>
+<p>A leitura do corpo é a parte frágil de qualquer POST, porque o conteúdo vem de fora e você não controla
+o cliente. Três coisas dão errado com frequência: o corpo não existe, o corpo não é JSON, o corpo é JSON
+mas não tem o campo que você espera. As duas primeiras são problemas de <em>formato</em> e pedem
+<code>400 Bad Request</code>. A terceira é problema de <em>conteúdo</em> e pede <code>400</code> ou
+<code>422</code>, dependendo do gosto do time — o importante é não devolver 500.</p>
+<p>500 significa “eu quebrei”, e é o que acontece quando a exceção sobe sem tratamento. O cliente recebe
+uma página feia, o seu log recebe um stack trace, e a pessoa do painel não faz ideia do que digitou
+errado. Envolver a leitura num <code>try/catch</code> é uma linha de código que muda o dia de todo
+mundo.</p>
+<p>Um cuidado extra que vale a pena desde o começo: não devolva a mensagem crua do erro. O texto de um
+erro de JSON pode incluir um pedaço do corpo, e o corpo pode ter dados pessoais. Devolva uma frase sua,
+curta, e guarde o detalhe no log do servidor.</p>
+
+<div class="trynext" data-goal="texto:status: 400;;texto:JSON inválido">
+  <p class="try-task">O painel manda um corpo que não é JSON e o handler responde <code>500</code> — o
+  servidor assumindo a culpa de um pedido malformado. Envolva a leitura em <code>try/catch</code> e
+  responda <code>400</code> com a mensagem <code>JSON inválido</code>, nos dois lugares.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/pedidos/route.js
+export async function POST(request) {
+  try {
+    const corpo = await request.json();
+    return Response.json({ pedido: corpo }, { status: 201 });
+  } catch (erro) {
+    return Response.json({ erro: "erro no servidor" }, { status: 500 });
+  }
+}
+
+// app/page.jsx
+const req = new Request("http://loja.test/api/pedidos", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: "{sabor: pao"
+});
+
+async function POST(request) {
+  try {
+    const corpo = await request.json();
+    return Response.json({ pedido: corpo }, { status: 201 });
+  } catch (erro) {
+    return Response.json({ erro: "erro no servidor" }, { status: 500 });
+  }
+}
+
+export default async function Painel() {
+  const res = await POST(req.clone());
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;mensagem: {dados.erro}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/pedidos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;status: 500&lt;/p&gt;&lt;p&gt;mensagem: erro no servidor&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/pedidos/route.js
+export async function POST(request) {
+  try {
+    const corpo = await request.json();
+    return Response.json({ pedido: corpo }, { status: 201 });
+  } catch (erro) {
+    return Response.json({ erro: "JSON inválido" }, { status: 400 });
+  }
+}
+
+// app/page.jsx
+const req = new Request("http://loja.test/api/pedidos", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: "{sabor: pao"
+});
+
+async function POST(request) {
+  try {
+    const corpo = await request.json();
+    return Response.json({ pedido: corpo }, { status: 201 });
+  } catch (erro) {
+    return Response.json({ erro: "JSON inválido" }, { status: 400 });
+  }
+}
+
+export default async function Painel() {
+  const res = await POST(req.clone());
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;mensagem: {dados.erro}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. O <code>Location</code> que o cliente agradece</h2>
+<p>Na seção 4 você viu o status 201 e o header <code>Location</code>. Vale ver o efeito prático: o cliente
+que cria um pedido faz um POST, recebe 201 e um endereço, e a partir dali pode consultar, atualizar e
+cancelar sempre no mesmo lugar. Sem o <code>Location</code>, cada cliente inventa a sua convenção — um lê
+o <code>id</code> do corpo, outro monta a URL com o nome do sabor — e a API vira um folclore.</p>
+<p>O valor do header não precisa ser absoluto. <code>/api/pedidos/1</code> é relativo ao host que recebeu a
+chamada, o que funciona igual em <code>localhost</code> e em produção, e evita o clássico bug de ambiente
+com <code>http://192.0.2.10:3000</code> hardcoded. Se você precisar do endereço completo,
+<code>new URL("/api/pedidos/1", request.url)</code> resolve usando a própria requisição como base.</p>
+<p>E não esqueça do par: o <code>Location</code> só faz sentido junto de um status de criação. Um
+<code>Location</code> com 200 confunde; um 201 sem <code>Location</code> é uma promessa pela metade.</p>
+
+<div class="trynext" data-goal="texto:location: /api/pedidos/1">
+  <p class="try-task">A criação responde <code>201</code> certinho, mas o cliente não sabe onde o pedido
+  nasceu. Acrescente o header <code>Location</code> com <code>/api/pedidos/1</code> nas duas funções e
+  rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/pedidos/route.js
+export async function POST(request) {
+  const corpo = await request.json();
+  return Response.json({ pedido: { id: 1, ...corpo } }, { status: 201 });
+}
+
+// app/page.jsx
+const req = new Request("http://loja.test/api/pedidos", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ sabor: "pão de queijo", quantidade: 2 })
+});
+
+async function POST(request) {
+  const corpo = await request.json();
+  return Response.json({ pedido: { id: 1, ...corpo } }, { status: 201 });
+}
+
+export default async function Painel() {
+  const res = await POST(req.clone());
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;location: {res.headers.get("location") || "(nenhum)"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/pedidos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;status: 201&lt;/p&gt;&lt;p&gt;location: (nenhum)&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/pedidos/route.js
+export async function POST(request) {
+  const corpo = await request.json();
+  return Response.json(
+    { pedido: { id: 1, ...corpo } },
+    { status: 201, headers: { Location: "/api/pedidos/1" } }
+  );
+}
+
+// app/page.jsx
+const req = new Request("http://loja.test/api/pedidos", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ sabor: "pão de queijo", quantidade: 2 })
+});
+
+async function POST(request) {
+  const corpo = await request.json();
+  return Response.json(
+    { pedido: { id: 1, ...corpo } },
+    { status: 201, headers: { Location: "/api/pedidos/1" } }
+  );
+}
+
+export default async function Painel() {
+  const res = await POST(req.clone());
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;location: {res.headers.get("location") || "(nenhum)"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. Testando um POST com <code>curl</code></h2>
+<p>Testar GET é fácil: abrir no navegador. POST não tem esse luxo — a barra de endereços só faz GET. O
+<code>curl</code> resolve com três flags: <code>-X POST</code> escolhe o método, <code>-H</code> manda um
+header e <code>-d</code> manda o corpo. O <code>-i</code> mostra a resposta com status e headers, como na
+aula anterior.</p>
+<pre class="term">$ curl -i -X POST http://localhost:3000/api/pedidos \
+    -H "content-type: application/json" \
+    -d '{"sabor":"pão de queijo","quantidade":2}'
+
+HTTP/1.1 201 Created
+content-type: application/json
+location: /api/pedidos/1
+date: Tue, 10 Jun 2025 13:24:02 GMT
+
+{"pedido":{"id":1,"sabor":"pão de queijo","quantidade":2}}</pre>
+<p>A linha de status agora diz <code>201 Created</code>, e o header <code>location</code> aparece com o
+endereço do pedido novo. O corpo repete o pedido com o <code>id</code> que o servidor atribuiu. Se você
+esquecer o <code>-H</code>, o <code>curl</code> manda o corpo como formulário e o seu
+<code>request.json()</code> vai reclamar — é a causa mais comum de “funciona no front e não funciona no
+curl”.</p>
+<p>A barra invertida no fim da linha é continuação: o comando é um só, quebrado em três linhas para caber
+na tela. Se colar num terminal, cole as três juntas. E, no Windows, o PowerShell trata aspas de um jeito
+diferente; o guia usa o terminal do Linux da Ana, onde o exemplo funciona como está.</p>
+<p>Um segundo comando que vale ter à mão: <code>curl -i http://localhost:3000/api/pedidos/1</code>. Se o
+seu POST devolveu <code>Location: /api/pedidos/1</code>, esse GET tem de encontrar o pedido. Quando não
+encontra, o problema quase sempre é que o POST respondeu o endereço certo mas não gravou nada — o famoso
+“criei na resposta, não no banco”.</p>
+
+<h2>9. Os erros do POST, um por um</h2>
+<p>Com GET você via 404 e 405. Com POST aparecem mais dois números, e cada um aponta para uma camada
+diferente do problema.</p>
+<pre class="term">$ curl -i -X POST http://localhost:3000/api/pedidos -d 'sabor=pao'
+
+HTTP/1.1 400 Bad Request
+content-type: application/json
+
+{"erro":"JSON inválido"}
+
+$ curl -i -X PUT http://localhost:3000/api/pedidos -d '{}'
+
+HTTP/1.1 405 Method Not Allowed
+allow: GET, POST</pre>
+<p>O primeiro comando esqueceu o <code>-H</code> e mandou o corpo como formulário: o handler tentou ler
+JSON, não conseguiu e respondeu 400 com a frase que ele mesmo escolheu. O segundo pediu um método que o
+arquivo não exporta, e o Next respondeu sozinho — repare no header <code>allow</code>, que lista os métodos
+que aquela rota aceita. É a informação mais útil do 405: ela diz o que você <em>pode</em> pedir.</p>
+<div class="cenario">
+<p class="cen-titulo">405 — o arquivo existe, o POST não</p>
+<p>O endereço responde 405 quando o <code>route.js</code> existe mas não exporta <code>POST</code>. É o
+caso clássico de uma rota que só lê e de repente precisa criar. Confira o nome: <code>POST</code> em
+maiúsculas, export nomeado, sem <code>default</code>. E confira se você não criou um arquivo novo por
+engano — <code>app/api/pedidos/route.js</code> é o mesmo arquivo do GET, não um
+<code>post.js</code>.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">400 — o corpo chegou, mas não dá para usar</p>
+<p>O cliente mandou um corpo que não é JSON, mandou vazio ou esqueceu o <code>content-type</code>. O
+handler deve responder 400 com uma frase clara, e o terminal não deve mostrar stack trace. Se você está
+vendo 500 no lugar do 400, a leitura ainda não está dentro de um <code>try/catch</code>. Se está vendo 400
+num corpo que você jura que é JSON, imprima <code>await request.text()</code> numa cópia: quase sempre o
+corpo veio com aspas simples ou com uma vírgula sobrando.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">500 — o seu código quebrou depois de ler o corpo</p>
+<p>A leitura funcionou e o erro veio depois: um <code>corpo.itens.map</code> quando <code>itens</code> não
+veio, um <code>Number(undefined)</code> virando <code>NaN</code>, uma consulta ao banco com a conexão
+fechada. O 500 é honesto: a culpa é do servidor. O conserto é validar antes de usar, e o próximo capítulo
+do guia — corpo e validação — é dedicado a isso.</p>
+</div>
+
+<h2>10. O POST que a padaria precisa</h2>
+<p>Juntando tudo, o POST de pedidos da Ana tem seis passos e nenhum deles é opcional: ler o corpo com
+proteção, conferir se os campos existem, converter o que é número, gravar (ou fingir que grava, enquanto
+não há banco), responder 201 com o objeto e o <code>Location</code>. Seis passos, e a rota fica previsível
+o suficiente para o painel do caixa confiar nela.</p>
+<p>O passo que quase todo mundo esquece é o segundo. Um handler que confia no corpo é uma porta aberta:
+alguém manda <code>quantidade: -5</code> e o estoque fica negativo; alguém manda <code>preco: 0</code> e o
+pão sai de graça. Validação não é desconfiança do seu front — é a certeza de que a API continua correta
+quando o front muda, quando o cliente é um script e quando alguém chama a rota na mão.</p>
+<p>E há uma questão de segurança que nasce com o POST e não com o GET: qualquer pessoa que descubra o
+endereço pode mandar um POST. Uma rota que cria pedido sem conferir quem está chamando é um brinquedo nas
+mãos de quem quiser encher o banco de pedidos falsos. No nível 2 você vai ver sessão e cookies; por
+enquanto, guarde a ideia: <em>o GET mostra, o POST muda, e o que muda precisa de dono</em>.</p>
+<p>Por último, uma escolha de arquitetura que a Ana fez sem drama: o POST devolve o pedido inteiro, com
+id. O painel do caixa não precisa de uma segunda chamada para saber o número do pedido — ele já vem na
+resposta de criação. Menos ida e volta, menos chance de erro, e o <code>Location</code> continua ali para
+quem preferir buscar de novo.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a leitura do corpo</p>
+<div class="ex-code">export async function POST(request) {
+  const corpo = await request.<input data-answer="json">();
+  return Response.json({ pedido: corpo }, { status: <input data-answer="201"> });
+}</div>
+<p class="ex-dica">Dica: o método que interpreta o corpo como JSON se chama <code>json</code>, e o status
+de “criei alguma coisa” é <code>201</code>.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Por que um POST não é idempotente?</p>
+<label><input type="radio" name="q1"> porque o Next apaga o corpo depois da resposta</label>
+<label><input type="radio" name="q1"> porque o navegador não deixa repetir a chamada</label>
+<label><input type="radio" name="q1"> porque cada chamada pode criar um recurso novo</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. O terminal mostrou <em>Body has already been read</em>.
+O que aconteceu?</p>
+<label><input type="radio" name="q2"> o corpo foi lido duas vezes; leia uma vez e guarde numa variável</label>
+<label><input type="radio" name="q2"> o cliente esqueceu o header <code>content-type</code></label>
+<label><input type="radio" name="q2"> o arquivo <code>route.js</code> está na pasta errada</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Qual é a resposta completa de uma criação bem-sucedida?</p>
+<label><input type="radio" name="q3"> status 200 e o texto “criado com sucesso”</label>
+<label><input type="radio" name="q3"> status 201, o objeto criado e o header <code>Location</code></label>
+<label><input type="radio" name="q3"> status 204, sem corpo e sem headers</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>POST</code> entrega dados para o servidor e, por isso, tem corpo — e cada chamada pode criar
+alguma coisa, o que o torna não idempotente. Ele mora no mesmo <code>route.js</code> do GET, exportado com
+o nome exato <code>POST</code>: sem essa função, a resposta é 405. O corpo se lê com
+<code>await request.json()</code> para JSON, <code>await request.formData()</code> para formulário e
+<code>await request.text()</code> para texto cru — sempre uma vez só, guardando o resultado numa variável,
+porque o fluxo não volta. A leitura pode falhar, e falha de formato é culpa do cliente: <code>400</code>
+com uma frase curta, nunca <code>500</code> com stack trace. Deu certo e criou? <code>201</code>, o objeto
+criado no corpo e o endereço no header <code>Location</code>. O teste é no terminal, com
+<code>curl -X POST</code>, <code>-H "content-type: application/json"</code> e <code>-d</code>; a barra de
+endereços do navegador não faz POST. Na próxima aula o foco é justamente o que ficou de fora aqui:
+conferir o corpo campo por campo e responder todos os erros de uma vez.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

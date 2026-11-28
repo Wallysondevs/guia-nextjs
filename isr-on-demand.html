@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISR sob demanda | Guia Next.js</title>
+<meta name="description" content="ISR sob demanda no Next.js: revalidatePath e revalidateTag, revalidação em cascata, webhook com route handler, cache de página e de dados, onde chamar e como testar.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>ISR sob <span class="hl">demanda</span></h1>
+<p class="intro">As ofertas da padaria estavam com <code>revalidate = 60</code>, e a Ana achou que estava
+resolvido. Na sexta, o fornecedor baixou o preço do queijo às 9h47 e a página só mudou às 9h48 — um minuto de
+clientes lendo o preço errado. O problema não é o minuto: é o relógio mandando no negócio. O ISR sob demanda
+troca o relógio por um aviso: alguém sabe que o dado mudou e chama o Next naquele instante. Nesta aula a Ana
+aprende as duas ferramentas que fazem isso — <code>revalidatePath</code> e <code>revalidateTag</code> —, onde
+elas podem ser chamadas e como o fornecedor aciona a revalidação por um webhook.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que <code>revalidate</code> por tempo não resolve dado que muda fora de hora.</li>
+  <li>Como <code>revalidatePath</code> marca uma página para ser refeita.</li>
+  <li>Como <code>revalidateTag</code> invalida tudo o que depende do mesmo dado.</li>
+  <li>A diferença entre revalidar um caminho, um segmento inteiro e um assunto.</li>
+  <li>Onde chamar: Server Action, route handler e os lugares onde não funciona.</li>
+  <li>Como montar o webhook que o fornecedor chama, com segredo e resposta correta.</li>
+</ul>
+</div>
+
+<h2>1. O relógio não sabe quando o pão sai do forno</h2>
+<p>O ISR por tempo é uma aposta estatística: “esse dado muda de vez em quando, então refaça a página a cada
+tanto”. Funciona muito bem para o que envelhece devagar — a lista de produtos, a página de contato, as ofertas
+da semana. Falha feio quando a mudança tem hora marcada e alguém está olhando: o preço que caiu agora, o
+estoque que zerou, a notícia que acabou de sair.</p>
+<p>A revalidação sob demanda resolve isso invertendo o comando. Em vez de o Next perguntar “já passou tempo
+suficiente?”, alguém avisa “mudou, refaça”. Esse alguém é o seu código, em dois momentos possíveis: quando uma
+pessoa salva algo no painel (uma Server Action) ou quando um sistema externo avisa que o dado mudou (um route
+handler que recebe um webhook).</p>
+<p>O efeito é o melhor dos dois mundos. A página continua estática — entregue como arquivo, rapidíssima —, mas
+deixa de ser refém do relógio. A Ana troca o preço no painel, e a próxima visita já lê o novo. Ninguém precisa
+esperar sessenta segundos nem publicar o site de novo.</p>
+
+<h2>2. <code>revalidatePath</code>: refaça esta página</h2>
+<p>A primeira ferramenta é a mais direta. <code>revalidatePath</code> recebe um caminho e marca como velho o HTML
+guardado daquele endereço. Na próxima visita, o Next monta de novo e guarda a versão nova. A função vem de
+<code>next/cache</code> e não devolve nada útil: você chama e segue.</p>
+<pre class="term">// app/painel/ofertas/actions.js
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+export async function salvarOferta(formData) {
+  await atualizarOferta(formData.get("id"), formData.get("preco"));
+
+  revalidatePath("/ofertas");
+  revalidatePath("/produtos/7");
+  revalidatePath("/");
+}</pre>
+<p>Três chamadas, três páginas. Repare que o caminho é o endereço público, e não o caminho do arquivo: escreve-se
+<code>"/ofertas"</code>, não <code>"app/ofertas/page.jsx"</code>. Repare também que nada acontece na tela do
+painel — a revalidação é silenciosa. Quem quiser ver o resultado abre a página em outra aba.</p>
+<p>Existe um segundo argumento, opcional, que muda o alcance. <code>revalidatePath("/produtos", "page")</code>
+marca só a página daquele endereço. <code>revalidatePath("/produtos", "layout")</code> marca a página, o layout
+do segmento e <strong>todas as páginas abaixo dele</strong>. É a diferença entre “limpe esta gaveta” e “limpe o
+armário inteiro”. Com <code>"layout"</code> na raiz — <code>revalidatePath("/", "layout")</code> — você invalida
+o site todo, o que é útil depois de uma importação grande e perigoso como hábito.</p>
+<p>Um detalhe que causa confusão: revalidar um caminho que não existe não dá erro. O Next simplesmente não
+encontra nada para marcar. É por isso que a página precisa estar no endereço certo antes de você chamar
+<code>revalidatePath</code> — e é o assunto de uma das caixas desta aula.</p>
+
+<h2>3. <code>revalidateTag</code>: refaça tudo que depende deste dado</h2>
+<p>A segunda ferramenta trabalha com assuntos, não com endereços. A ideia é simples: quando você busca um dado,
+dá um nome ao resultado; quando o dado muda, invalida aquele nome e todos os lugares que o usaram. Quem dá o
+nome é o <code>fetch</code>, com a opção <code>next.tags</code>.</p>
+<pre class="term">// app/ofertas/page.jsx
+const resposta = await fetch("http://192.0.2.10:4000/ofertas", {
+  next: { tags: ["ofertas", "produtos"] }
+});
+
+// app/produtos/page.jsx
+const resposta = await fetch("http://192.0.2.10:4000/produtos", {
+  next: { tags: ["produtos"] }
+});
+
+// em qualquer Server Action:
+import { revalidateTag } from "next/cache";
+revalidateTag("produtos");</pre>
+<p>O <code>revalidateTag("produtos")</code> atinge as duas buscas, mesmo estando em páginas diferentes. A lista de
+ofertas também usa o dado de produtos, então também é refeita. A página que busca só ofertas, sem a tag
+<code>produtos</code>, continua como estava. Esse é o ganho: você pensa no dado, não na lista de páginas que
+precisam ser lembradas.</p>
+<p>Escolher as tags é a parte que exige cabeça. Uma tag por entidade — <code>produtos</code>, <code>ofertas</code>,
+<code>pedidos</code> — é o começo. Uma tag por item — <code>produto-7</code> — permite invalidar cirurgicamente,
+mas obriga a lembrar de todas. O costume saudável é marcar os dois níveis: o item e a coleção. Assim o painel
+pode revalidar só o produto 7 depois de corrigir uma descrição e a coleção inteira depois de uma importação.</p>
+<p>Atenção a uma pegadinha: a tag não existe no banco nem na URL. Ela só vale para buscas que a declararam. Se
+uma página lê do banco com uma biblioteca que não passa pelo <code>fetch</code> do Next, a tag não a alcança — e
+o jeito é usar <code>revalidatePath</code> ou envolver a leitura em <code>unstable_cache</code> com a tag.</p>
+
+<div class="trynext" data-goal="texto:tag: produtos → a listagem e as buscas">
+  <p class="try-task">O laboratório lista as tags que a atualização de um preço manda revalidar. Hoje ele
+  invalida só o produto 7, e a listagem da loja continua com o preço velho. Acrescente a tag da coleção,
+  apontando para a listagem e as buscas, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const tags = [
+  { tag: "produto-7", motivo: "a página do produto 7" }
+];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;O que a atualização revalida&lt;/h1&gt;
+      &lt;ul&gt;
+        {tags.map((t) =&gt; (
+          &lt;li key={t.tag}&gt;tag: {t.tag} → {t.motivo}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;O que a atualização revalida&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;tag: produto-7 → a página do produto 7&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const tags = [
+  { tag: "produto-7", motivo: "a página do produto 7" },
+  { tag: "produtos", motivo: "a listagem e as buscas" }
+];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;O que a atualização revalida&lt;/h1&gt;
+      &lt;ul&gt;
+        {tags.map((t) =&gt; (
+          &lt;li key={t.tag}&gt;tag: {t.tag} → {t.motivo}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>4. Onde chamar (e onde não funciona)</h2>
+<p>As duas funções precisam de um contexto que possa responder a uma requisição. Isso exclui uma coisa e
+autoriza três. O que não funciona é chamar durante a renderização: uma página que chama
+<code>revalidatePath("/")</code> no meio do componente cria um ciclo — para renderizar a página, o Next teria de
+invalidar a página que está renderizando. Se você tentar, o erro fala em revalidação durante o render.</p>
+<p>Os três contextos que funcionam são: <strong>Server Action</strong> (o caso mais comum, disparado por um
+formulário do painel), <strong>route handler</strong> (o caso do webhook) e <strong>após a resposta</strong>, com
+o <code>after()</code> do Next, quando você quer avisar depois de responder ao cliente. Client Component não
+entra na lista: o código do navegador não tem acesso ao cache do servidor, e a importação de
+<code>next/cache</code> em um arquivo com <code>"use client"</code> simplesmente não compila.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Lugar</th><th>Funciona?</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>Server Action</td><td>sim</td><td>é uma requisição POST com contexto de servidor</td></tr>
+<tr><td>Route Handler</td><td>sim</td><td>é o lugar natural do webhook</td></tr>
+<tr><td>Depois da resposta, com <code>after()</code></td><td>sim</td><td>roda com o contexto ainda vivo</td></tr>
+<tr><td>Durante a renderização da página</td><td>não</td><td>criaria um ciclo: invalidar o que está sendo montado</td></tr>
+<tr><td>Client Component</td><td>não</td><td>o cache vive no servidor, não no navegador</td></tr>
+</tbody>
+</table>
+</div>
+<p>Repare na diferença entre “não funciona” e “não faz sentido”. Chamar a revalidação em um <code>useEffect</code>
+do navegador até poderia ser transformado em uma chamada de API, mas seria uma volta desnecessária: quem sabe que
+o dado mudou é o servidor, no momento em que ele gravou. A revalidação pertence ao mesmo lugar em que a escrita
+acontece.</p>
+
+<h2>5. O webhook do fornecedor</h2>
+<p>Nem toda mudança passa pelo painel da padaria. O fornecedor de queijo tem um sistema próprio, e quando ele
+muda o preço, avisa. O aviso é uma requisição HTTP para um endereço que você publica. No App Router, esse
+endereço é um <strong>route handler</strong>: um arquivo <code>route.js</code> dentro de uma pasta em
+<code>app</code>.</p>
+<pre class="term">// app/api/revalidar/route.js
+import { revalidateTag } from "next/cache";
+
+export async function POST(request) {
+  const segredo = request.headers.get("x-webhook-segredo");
+
+  if (segredo !== process.env.SEGREDO_WEBHOOK) {
+    return Response.json({ erro: "não autorizado" }, { status: 401 });
+  }
+
+  const corpo = await request.json();
+  revalidateTag("produtos");
+  revalidateTag(corpo.tag || "ofertas");
+
+  return Response.json({ ok: true, revalidado: corpo.tag || "ofertas" });
+}</pre>
+<p>Quatro decisões moram nesse arquivo. A primeira é o método: só <code>POST</code>, porque um
+<code>GET</code> pode ser disparado por um navegador ou por um robô de pré-visualização de link. A segunda é o
+segredo no cabeçalho, comparado com uma variável de ambiente — sem isso, qualquer pessoa que descubra o endereço
+consegue derrubar o cache do site em looping. A terceira é responder rápido e sem detalhes: <code>200</code> com
+um JSON curto, ou <code>401</code> sem explicar o motivo. A quarta é não confiar no corpo: o valor que vem de
+fora serve para escolher a tag, não para escolher o que apagar.</p>
+<dl class="anatomy">
+<dt>app/api/revalidar/route.js</dt>
+<dd>O arquivo. O caminho das pastas é o endereço público: <code>/api/revalidar</code>.</dd>
+<dt>export async function POST(request)</dt>
+<dd>A função que atende o método. Cada verbo tem a sua: <code>GET</code>, <code>POST</code>,
+<code>DELETE</code>.</dd>
+<dt>request.headers.get("x-webhook-segredo")</dt>
+<dd>Lê o cabeçalho combinado com o fornecedor. Sem ele, qualquer um dispara a revalidação.</dd>
+<dt>process.env.SEGREDO_WEBHOOK</dt>
+<dd>O segredo guardado no ambiente do servidor, nunca no código e nunca no repositório.</dd>
+<dt>Response.json(dados, { status })</dt>
+<dd>A resposta. Curta, com o status certo: <code>200</code> quando revalidou, <code>401</code> quando o
+segredo não bate.</dd>
+</dl>
+
+<p>O endereço público do handler é o caminho das pastas. <code>app/api/revalidar/route.js</code> responde em
+<code>/api/revalidar</code> — e é esse texto que você entrega ao fornecedor. Errar a pasta é o mesmo que publicar
+um endereço que não existe: o fornecedor recebe <code>404</code>, a página nunca atualiza e ninguém percebe, porque
+o fornecedor costuma registrar o erro no log dele, não no seu.</p>
+
+<h2>6. Revalidação em cascata</h2>
+<p>Quando você revalida um caminho com o tipo <code>"layout"</code>, o efeito desce a árvore. A explicação é
+estrutural: o layout do segmento é compartilhado por todas as páginas abaixo dele, então invalidá-lo invalida o
+que depende dele. Na prática, <code>revalidatePath("/produtos", "layout")</code> atinge
+<code>/produtos</code>, <code>/produtos/7</code>, <code>/produtos/cafe</code> e assim por diante.</p>
+<p>Esse comportamento é a salvação em dois casos. O primeiro é a mudança global: o preço do pão mudou e aparece
+em dez páginas; em vez de listar dez caminhos, invalide o segmento. O segundo é a página que você esqueceu que
+existia: a cascata pega tudo, inclusive o que não estava na sua lista.</p>
+<p>O preço da cascata é o custo de reconstruir. Revalidar o site inteiro obriga o Next a montar de novo cada
+página na próxima visita, e uma importação grande pode gerar uma fila de renderizações. A regra prática: use
+<code>revalidateTag</code> quando o dado tem nome; use <code>revalidatePath</code> com caminho exato quando a
+mudança é pontual; use <code>"layout"</code> quando a mudança é realmente estrutural.</p>
+
+<div class="trynext" data-goal="texto:/ofertas → revalidada">
+  <p class="try-task">A listagem abaixo é o que cada chamada de <code>revalidatePath</code> atinge. Hoje o
+  código usa só a página da raiz, e as ofertas ficam velhas. Faça a revalidação descer para o segmento inteiro,
+  incluindo <code>/ofertas</code>, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+// revalidatePath("/")            → só a página da raiz
+// revalidatePath("/", "layout")  → o segmento e tudo abaixo
+const afetadas = ["/"];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;O que a revalidação atinge&lt;/h1&gt;
+      &lt;ul&gt;
+        {afetadas.map((p) =&gt; (
+          &lt;li key={p}&gt;{p} → revalidada&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;O que a revalidação atinge&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;/ → revalidada&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+      &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+// revalidatePath("/")            → só a página da raiz
+// revalidatePath("/", "layout")  → o segmento e tudo abaixo
+const afetadas = ["/", "/produtos", "/produtos/7", "/ofertas"];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;O que a revalidação atinge&lt;/h1&gt;
+      &lt;ul&gt;
+        {afetadas.map((p) =&gt; (
+          &lt;li key={p}&gt;{p} → revalidada&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. ISR manual: <code>revalidate = false</code></h2>
+<p>Existe um modo de operação em que a página é estática e nunca envelhece sozinha: <code>export const
+revalidate = false</code>. O HTML é gerado no build e fica lá até alguém pedir a revalidação. É o ISR sob demanda
+no estado puro — útil para páginas caras de montar, que mudam só quando um humano decide: a página de um produto
+importado, o relatório mensal, a lista de ofertas do dia.</p>
+<p>A combinação com o webhook é natural: a página congela, e o evento de mudança a descongela. O risco é o
+esquecimento. Uma página com <code>revalidate = false</code> e nenhuma chamada de revalidação fica velha para
+sempre, e o sintoma é o pior possível: nada quebra, nada avisa, o site só mente devagar. Por isso, quando usar
+esse modo, escreva ao lado a frase “quem revalida isto?” e responda com um nome de arquivo.</p>
+<p>Vale lembrar que <code>revalidate = false</code> não é o mesmo que ausência de <code>revalidate</code>. Sem a
+declaração, a página entra no padrão do Next e pode ser considerada estática com revalidação automática em
+alguns casos. Com <code>false</code>, você diz explicitamente “não mexa nisto por conta própria”.</p>
+
+<div class="trynext" data-goal="texto:○ /ofertas;;texto:Ofertas do dia" data-rota="/ofertas">
+  <p class="try-task">A caixa abre em <code>/ofertas</code>, que é o caminho que o webhook do fornecedor chama.
+  A página existe, mas mora em <code>/promocoes</code> — e <code>revalidatePath("/ofertas")</code> não encontra
+  nada. Coloque a página no endereço certo e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/promocoes/page.jsx
+export const revalidate = false;
+
+const ofertas = [
+  { id: 1, nome: "Pão de queijo", preco: "3,50" },
+  { id: 2, nome: "Café com leite", preco: "5,00" }
+];
+
+export default function Ofertas() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Ofertas do dia&lt;/h1&gt;
+      &lt;ul&gt;
+        {ofertas.map((o) =&gt; (
+          &lt;li key={o.id}&gt;{o.nome} — R$ {o.preco}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /promocoes
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /promocoes ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Ofertas do dia&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Pão de queijo — R$ 3,50&lt;/li&gt;&lt;li&gt;Café com leite — R$ 5,00&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+      &lt;/html&gt;
+  );
+}
+
+// app/ofertas/page.jsx
+export const revalidate = false;
+
+const ofertas = [
+  { id: 1, nome: "Pão de queijo", preco: "3,50" },
+  { id: 2, nome: "Café com leite", preco: "5,00" }
+];
+
+export default function Ofertas() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Ofertas do dia&lt;/h1&gt;
+      &lt;ul&gt;
+        {ofertas.map((o) =&gt; (
+          &lt;li key={o.id}&gt;{o.nome} — R$ {o.preco}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. Cache de página e cache de dados</h2>
+<p>Existem dois caches no caminho e confundi-los é a fonte da maioria dos “revalidei e não mudou”. O primeiro é o
+<strong>cache de página</strong>: o HTML pronto daquela rota. O segundo é o <strong>cache de dados</strong>: o
+resultado do <code>fetch</code> que a página usou. Uma página pode estar marcada como velha e continuar
+mostrando o dado velho, porque a busca que ela faz ainda está no cache de dados.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Ferramenta</th><th>O que atinge</th><th>O alvo é declarado</th><th>Bom para</th></tr></thead>
+<tbody>
+<tr><td><code>revalidate = 60</code></td><td>uma página</td><td>no arquivo da página</td><td>dado que envelhece em ritmo previsível</td></tr>
+<tr><td><code>revalidatePath("/ofertas")</code></td><td>uma página</td><td>no código, pelo caminho</td><td>mudança pontual e conhecida</td></tr>
+<tr><td><code>revalidatePath("/", "layout")</code></td><td>o segmento e tudo abaixo</td><td>no código, pelo caminho</td><td>mudança estrutural, importação grande</td></tr>
+<tr><td><code>revalidateTag("produtos")</code></td><td>toda busca marcada com a tag</td><td>no <code>fetch</code></td><td>mesmo dado em várias páginas</td></tr>
+</tbody>
+</table>
+</div>
+<p>A leitura da tabela em ordem resolve o diagnóstico. Se a página não mudou, comece pela pergunta “o caminho
+está certo?”. Depois, “o dado vem de um <code>fetch</code> com tag?”. Se a resposta for sim e você chamou
+<code>revalidatePath</code>, talvez o cache de dados tenha ficado; se você chamou <code>revalidateTag</code>,
+provavelmente a tag não foi declarada na busca. As duas falhas são silenciosas, e é por isso que a tabela vale
+mais do que a documentação de cada função.</p>
+<p>Uma dica de organização: escolha uma convenção e escreva no README. Na padaria, ficou assim —
+<code>produtos</code> e <code>ofertas</code> são tags; <code>revalidatePath</code> só é usado com o caminho
+exato; <code>"layout"</code> só depois de importação. Convenção escrita é o que impede que a próxima pessoa
+revalide o site inteiro para atualizar um preço.</p>
+
+<h2>9. Os erros que não avisam</h2>
+<p>Quase tudo nesta aula falha em silêncio: a página abre, o painel salva, e o dado continua velho. Estes são os
+quatro casos que aparecem com mais frequência.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A revalidação no lugar errado</p>
+<p>A função foi chamada no meio do componente da página, com a esperança de que o painel a executasse. O Next
+recusa a revalidação durante a renderização e o build quebra com uma mensagem sobre revalidar no render.
+Conserto: mover a chamada para a Server Action que salvou o dado.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O caminho do arquivo em vez do endereço</p>
+<p><code>revalidatePath("app/ofertas/page.jsx")</code> não faz nada: a função espera o endereço público,
+<code>"/ofertas"</code>. Não há erro, porque um caminho que não é rota simplesmente não encontra alvo. Conserto:
+usar barra no começo e o mesmo texto que o navegador mostra.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A tag sem <code>fetch</code></p>
+<p>A busca é feita com uma biblioteca de banco, que ignora o cache do Next, e a tag foi declarada em outro
+lugar. <code>revalidateTag("produtos")</code> roda, responde sucesso, e nada muda. Conserto: usar
+<code>revalidatePath</code> na página ou envolver a leitura em <code>unstable_cache</code> com a mesma tag.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O webhook aberto</p>
+<p>O route handler aceita qualquer POST e revalida o site inteiro. Um robô descobre o endereço e passa a chamá-lo
+em laço; o servidor reconstroi as páginas sem parar e a conta de CPU sobe. Conserto: segredo no cabeçalho,
+método POST, e revalidar só as tags que o corpo pedir — com uma lista de permitidas.</p>
+</div>
+
+<h2>10. A rotina de teste</h2>
+<p>Revalidação se testa olhando o resultado em duas visitas, e o teste honesto é no servidor de produção local,
+com <code>next build</code> e <code>next start</code>. No <code>next dev</code> o cache é mais permissivo e a
+revalidação quase não aparece, o que engana muita gente: o teste passa em desenvolvimento e falha no ar.</p>
+<pre class="term">$ npx next build &amp;&amp; npx next start
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 421ms
+
+$ curl -s http://localhost:3000/ofertas | grep -o "R$ [0-9,]*" | head -1
+R$ 3,50
+
+$ curl -s -X POST http://localhost:3000/api/revalidar \
+    -H "content-type: application/json" \
+    -H "x-webhook-segredo: pao-quente" \
+    -d '{"tag":"ofertas"}'
+
+{"ok":true,"revalidado":"ofertas"}
+
+$ curl -s http://localhost:3000/ofertas | grep -o "R$ [0-9,]*" | head -1
+R$ 4,00</pre>
+<p>O roteiro tem quatro passos e vale para qualquer projeto. Um: suba o build de produção. Dois: leia a página e
+anote o valor. Três: mude o dado no banco e chame o webhook. Quatro: leia a página de novo e confira se mudou. Se
+não mudou, o problema está na declaração — caminho errado, tag sem <code>fetch</code> ou handler que não chegou a
+rodar. O terminal ajuda: o Next escreve uma linha começando com <code>✓ Revalidated path</code> ou
+<code>Revalidated tag</code> quando a chamada encontra alvo.</p>
+<p>Para o webhook, teste também o caminho do erro: um POST sem o cabeçalho precisa responder <code>401</code> e
+não revalidar nada. É o teste que ninguém faz e que separa um endpoint de um brinquedo.</p>
+<p>Por fim, uma recomendação de operação: deixe a revalidação sob demanda registrada em algum lugar visível, como
+um log de auditoria com hora e tag. Quando alguém perguntar “por que a oferta mudou às 9h47?”, você tem a
+resposta.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o webhook</p>
+<div class="ex-code">import { <input data-answer="revalidateTag"> } from "next/cache";
+
+export async function <input data-answer="POST">(request) {
+  const segredo = request.headers.get("x-webhook-segredo");
+  if (segredo !== process.env.SEGREDO_WEBHOOK) {
+    return Response.json({ erro: "não autorizado" }, { status: 401 });
+  }
+  revalidateTag("produtos");
+  return Response.json({ ok: true });
+}</div>
+<p class="ex-dica">Dica: a primeira lacuna é a função de <code>next/cache</code> que invalida por assunto. A
+segunda é o método HTTP que aceita corpo — o mesmo que o fornecedor vai usar.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Você chamou <code>revalidatePath("/ofertas")</code> e a página
+continua velha. Qual é a primeira coisa a conferir?</p>
+<label><input type="radio" name="q1"> se o servidor foi reiniciado</label>
+<label><input type="radio" name="q1"> se a página realmente responde em <code>/ofertas</code></label>
+<label><input type="radio" name="q1"> se o cookie de sessão está válido</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. <code>revalidateTag("produtos")</code> atinge o quê?</p>
+<label><input type="radio" name="q2"> toda página que tenha a palavra produtos no texto</label>
+<label><input type="radio" name="q2"> a pasta <code>app/produtos</code></label>
+<label><input type="radio" name="q2"> toda busca que declarou a tag <code>produtos</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Onde a revalidação sob demanda funciona?</p>
+<label><input type="radio" name="q3"> em Server Actions e route handlers</label>
+<label><input type="radio" name="q3"> em Client Components com <code>useEffect</code></label>
+<label><input type="radio" name="q3"> dentro do componente da página, antes do <code>return</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>O ISR por tempo aposta que o dado envelhece devagar; o ISR sob demanda espera um aviso. <code>revalidatePath</code>
+marca um endereço — ou um segmento inteiro, com o tipo <code>"layout"</code> — para ser montado de novo;
+<code>revalidateTag</code> invalida todas as buscas que declararam aquela tag em <code>next.tags</code>. As duas
+vêm de <code>next/cache</code> e só rodam em Server Actions, route handlers ou depois da resposta com
+<code>after()</code>: nunca durante a renderização e nunca no navegador. O webhook é um <code>route.js</code> cujo
+caminho de pastas é o endereço público, com método POST, segredo no cabeçalho e resposta curta. A cascata do
+<code>"layout"</code> resolve mudanças estruturais e cobra o preço em reconstrução. Página e dado têm caches
+separados, então revalidar um caminho não invalida necessariamente a busca que a página fez. Use
+<code>revalidate = false</code> para congelar de propósito, e sempre responda por escrito quem vai descongelar.
+Teste com <code>next build</code> e <code>next start</code>, em duas visitas. Na próxima aula, o controle fino:
+<code>dynamic</code> e <code>force-static</code>, e o que eles fazem quando o resto do site insiste em ser
+dinâmico.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

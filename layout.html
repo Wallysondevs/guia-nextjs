@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>layout.jsx | Guia Next.js</title>
+<meta name="description" content="layout.jsx no App Router: o layout raiz com html e body, a prop children, layouts aninhados, o cabeçalho que aparece em todas as páginas e os erros comuns na padaria.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>O arquivo <span class="hl">layout.jsx</span></h1>
+<p class="intro">Toda padaria tem uma fachada que não muda: o toldo verde, o letreiro, a porta de vidro.
+Muda o que está na vitrine. No Next.js, o <code>layout.jsx</code> é essa fachada — o arquivo que embrulha
+todas as páginas de uma pasta e sobrevive à troca de uma para outra. Nesta aula a Ana aprende as três
+responsabilidades do layout (o documento, o <code>children</code> e o que fica em volta), vê por que o layout
+raiz precisa de <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>, cria um layout dentro de uma área do
+painel e descobre o que um layout não pode fazer.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um layout e por que ele não é uma página.</li>
+  <li>O papel do layout raiz e a exigência de <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>.</li>
+  <li>Como a prop <code>children</code> abre o buraco onde a página entra.</li>
+  <li>Como colocar cabeçalho e menu num lugar só e ver o resultado em todas as rotas.</li>
+  <li>Como criar layouts aninhados, um para cada área do site.</li>
+  <li>O que o layout recebe, o que ele não recebe e quando ele é desenhado de novo.</li>
+</ul>
+</div>
+
+<h2>1. O embrulho que não muda</h2>
+<p>Quando a Ana navega da página inicial para o cardápio, o cabeçalho continua no mesmo lugar, o rodapé
+continua no mesmo lugar, e só o miolo troca. Se cada página tivesse o seu próprio cabeçalho escrito à mão, a
+troca de página apagaria e redesenharia tudo, o que pisca na tela e quebra a sensação de continuidade. O
+layout existe para evitar isso: ele é desenhado uma vez e permanece.</p>
+<p>Um layout é um componente como qualquer outro, com uma diferença de contrato: ele recebe a página do
+momento dentro de uma prop chamada <code>children</code> e devolve essa página embrulhada no que for comum.
+O Next monta a árvore de fora para dentro — primeiro o layout raiz, depois os layouts das pastas, por último a
+página — e entrega o HTML pronto. O navegador recebe uma coisa só, já encaixada.</p>
+<p>Na prática, o layout é o lugar de: o documento HTML, o cabeçalho com o nome da padaria, o menu de
+navegação, o rodapé, o aviso de cookies, o contêiner que centraliza o conteúdo. Tudo o que é igual em duas ou
+mais páginas da mesma pasta pertence a ele. Tudo o que muda de endereço para endereço pertence à página.</p>
+<p>Vale saber o que o layout <em>não</em> é: ele não tem endereço próprio. Criar <code>app/layout.jsx</code>
+não cria a rota <code>/</code>; quem cria rota é o <code>page.jsx</code>. Um layout sem página na mesma pasta
+é um embrulho vazio — existe, é lido, mas ninguém chega nele.</p>
+
+<h2>2. O layout raiz e o documento</h2>
+<p>O arquivo <code>app/layout.jsx</code> tem um trabalho exclusivo: escrever o documento. Toda página da web
+precisa de <code>&lt;html&gt;</code>, <code>&lt;head&gt;</code> e <code>&lt;body&gt;</code>, e no App Router
+é você quem escreve isso, uma vez, nesse arquivo. Nas páginas você escreve só o miolo; se esquecer o layout
+raiz, o Next para com a mensagem que já apareceu na primeira aula — <em>page.jsx doesn't have a root
+layout</em>.</p>
+<p>A exigência de <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code> não é capricho. O Next precisa saber
+onde colocar o idioma do documento, as meta tags, as folhas de estilo e os scripts. Como o layout raiz é o
+único arquivo que envolve tudo, é nele que essas decisões moram. Se você devolver uma <code>&lt;div&gt;</code>
+no lugar do documento, o Next avisa: <em>The root layout must contain &lt;html&gt; and &lt;body&gt;
+tags</em>.</p>
+<p>É também o lugar do <code>lang</code>. Numa padaria em São Paulo, <code>&lt;html lang="pt-BR"&gt;</code>
+avisa aos leitores de tela que o texto é português do Brasil, e isso muda a pronúncia. Detalhe pequeno, que
+custa uma linha e ajuda muita gente.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria">
+  <p class="try-task">O layout raiz devolve uma <code>&lt;div&gt;</code> e o Next recusa a página. Leia a
+  mensagem no painel e conserte: o layout raiz precisa devolver <code>&lt;html lang="pt-BR"&gt;</code> com
+  <code>&lt;body&gt;</code> em volta de <code>{children}</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;div className="site"&gt;{children}&lt;/div&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The root layout must contain &lt;html&gt; and &lt;body&gt; tags.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Repare que a mensagem aparece antes de qualquer HTML: o motor do Next valida as convenções antes de
+renderizar. É por isso que, no projeto de verdade, esse erro chega no terminal sem que a página chegue a
+abrir. Consertar é rápido; o que custa tempo é não saber que o problema é de estrutura, e não de CSS.</p>
+<p>Uma confusão comum: o layout raiz também tem <code>&lt;head&gt;</code>? Tecnicamente o Next monta o
+<code>&lt;head&gt;</code> a partir das suas meta tags, e você não o escreve à mão na maioria dos casos — escreve <code>export const metadata</code> e o Next monta o resto. O que você precisa
+garantir é <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>.</p>
+
+<h2>3. <code>children</code>: o buraco onde a página entra</h2>
+<p>O layout recebe a página como prop. Essa prop se chama <code>children</code> e tem esse nome em todo o
+React: é o conteúdo que ficou entre a etiqueta de abertura e a de fechamento de um componente. No caso do
+layout, o Next preenche esse conteúdo com a página que o visitante pediu.</p>
+<p>A consequência mais importante é que o layout não sabe qual página está dentro dele, e não precisa saber.
+Ele não pergunta a URL, não olha o nome do arquivo, não tem <code>if</code> por rota. Ele só reserva o lugar.
+Quem sabe qual é a página é o Next, que monta a árvore antes de renderizar.</p>
+
+<dl class="anatomy">
+<dt>export default</dt>
+<dd>O layout precisa ser exportado como padrão, como a página. Sem isso o Next não consegue importá-lo e a
+validação para antes de desenhar.</dd>
+<dt>{ children }</dt>
+<dd>A desestruturação da prop que traz a página. Se você receber <code>props</code>, o acesso é
+<code>props.children</code>; a forma desestruturada é a mais comum.</dd>
+<dt>&lt;html lang="pt-BR"&gt;</dt>
+<dd>O documento. Só no layout raiz. Um layout de pasta interna devolve uma <code>&lt;div&gt;</code>, porque o
+documento já existe em volta.</dd>
+<dt>&lt;body&gt;</dt>
+<dd>Onde o conteúdo visível mora. É o pai de <code>children</code> e de tudo o que aparece em todas as
+páginas.</dd>
+<dt>app/layout.jsx</dt>
+<dd>O caminho do layout raiz. As pastas de dentro podem ter o seu próprio <code>layout.jsx</code>, que
+embrulha só aquela área.</dd>
+</dl>
+
+<p>Se você esquecer o <code>{children}</code> no meio do layout, o resultado é uma página vazia com cabeçalho
+e rodapé — e nenhum erro. O Next não tem como saber que você esqueceu; para ele, o layout simplesmente não
+quis mostrar a página. É um dos tropeços da seção 9, e o mais chato de encontrar, porque o código parece
+certo.</p>
+
+<h2>4. Escrever uma vez, aparecer em todas</h2>
+<p>Agora o ganho prático. A Ana tem duas páginas: a inicial, com o pão do dia, e o cardápio. Nas duas, o nome
+da padaria aparece no topo. No código abaixo, o cabeçalho está <em>dentro</em> da página inicial — então ele
+existe só ali. Abrir o cardápio mostra o título do cardápio, sem fachada nenhuma.</p>
+<p>A correção é mover o cabeçalho para o layout e deixar a página com o seu próprio miolo. Depois disso, cada
+página nova da padaria ganha o cabeçalho de graça, sem copiar uma linha. E, mais importante, na navegação
+entre uma página e outra o navegador reaproveita o layout: o cabeçalho não é recriado.</p>
+
+<div class="trynext" data-goal="texto:&lt;header&gt;Padaria da Ana&lt;/header&gt;" data-rota="/cardapio">
+  <p class="try-task">A caixa abre em <code>/cardapio</code>, e o cabeçalho não aparece: ele está na página
+  inicial. Mova o <code>&lt;header&gt;Padaria da Ana&lt;/header&gt;</code> para o layout, antes de
+  <code>{children}</code>, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;header&gt;Padaria da Ana&lt;/header&gt;
+      &lt;h1&gt;Pão quentinho às 6h&lt;/h1&gt;
+    &lt;/div&gt;
+  );
+}
+
+// app/cardapio/page.jsx
+export default function Cardapio() {
+  return &lt;h1&gt;Cardápio do dia&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /cardapio
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Pão quentinho às 6h&lt;/h1&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Pão quentinho às 6h&lt;/h1&gt;
+    &lt;/div&gt;
+  );
+}
+
+// app/cardapio/page.jsx
+export default function Cardapio() {
+  return &lt;h1&gt;Cardápio do dia&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>O painel da solução mostra o cabeçalho <em>antes</em> do título do cardápio, na ordem em que o layout
+escreveu. A ordem é sua: cabeçalho antes de <code>children</code> fica em cima; depois, fica embaixo, como um
+rodapé. E veja a tabela de rotas: <code>/cardapio</code> aparece ali porque existe um
+<code>page.jsx</code> na pasta — o layout não criou rota, só vestiu a rota que já existia.</p>
+<pre class="term">$ curl -s http://localhost:3000/cardapio
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;
+&lt;h1&gt;Cardápio do dia&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<p>Essa é a prova de que o layout fez o trabalho: o HTML do cardápio começa com o cabeçalho que não está
+escrito no arquivo do cardápio. Se você acrescentar uma terceira página amanhã, ela sai igual.</p>
+
+<h2>5. Layouts aninhados</h2>
+<p>A padaria tem uma área interna: o painel do padeiro, com encomendas, estoque e avisos. Essa área tem um
+menu próprio, que não deve aparecer para o cliente. A solução do Next é natural: um
+<code>layout.jsx</code> dentro da pasta <code>app/painel</code>. Ele embrulha tudo o que estiver naquela
+pasta, e só isso.</p>
+<p>A ordem de montagem é de fora para dentro: o layout raiz recebe o layout do painel, que recebe a página. O
+que está no layout raiz continua valendo; o layout do painel acrescenta. E o layout de pasta interna não
+escreve <code>&lt;html&gt;</code> nem <code>&lt;body&gt;</code> — o documento já foi escrito na raiz. Ele
+devolve uma <code>&lt;div&gt;</code>, um <code>&lt;nav&gt;</code>, uma <code>&lt;section&gt;</code>, o que
+fizer sentido.</p>
+<p>Os nomes das pastas viram pedaços da URL: <code>app/painel/layout.jsx</code> vale para
+<code>/painel</code> e para qualquer coisa dentro dela, como <code>/painel/encomendas</code>. Isso permite
+montar o site em camadas, cada uma com o seu embrulho, sem repetir código.</p>
+
+<div class="trynext" data-goal="texto:Área do padeiro" data-rota="/painel">
+  <p class="try-task">A caixa abre em <code>/painel</code>, mas não há layout na pasta. Crie
+  <code>app/painel/layout.jsx</code> com um <code>&lt;nav&gt;Área do padeiro&lt;/nav&gt;</code> antes de
+  <code>{children}</code>, devolvendo uma <code>&lt;div&gt;</code> — o documento já vem do layout raiz.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/painel/page.jsx
+export default function Painel() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Painel do dia&lt;/h1&gt;
+      &lt;p&gt;3 encomendas para hoje.&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /painel
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /painel ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Painel do dia&lt;/h1&gt;&lt;p&gt;3 encomendas para hoje.&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/painel/layout.jsx
+export default function PainelLayout({ children }) {
+  return (
+    &lt;div&gt;
+      &lt;nav&gt;Área do padeiro&lt;/nav&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/painel/page.jsx
+export default function Painel() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Painel do dia&lt;/h1&gt;
+      &lt;p&gt;3 encomendas para hoje.&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>O HTML final tem as duas camadas: o <code>&lt;body&gt;</code> do layout raiz, e dentro dele a
+<code>&lt;div&gt;</code> do layout do painel com o <code>&lt;nav&gt;</code> e a página. Na página inicial, o
+menu do padeiro não aparece, porque ele está no layout de outra pasta. Esse é o mecanismo que permite ter
+uma área administrativa com cara própria dentro do mesmo projeto.</p>
+<p>Se amanhã a Ana quiser que <code>/painel/encomendas</code> tenha ainda um terceiro embrulho, basta criar
+<code>app/painel/encomendas/layout.jsx</code>. A pilha cresce para dentro, e cada nível só se preocupa com o
+seu pedaço.</p>
+
+<h2>6. O que o layout recebe e o que ele não recebe</h2>
+<p>O layout recebe <code>children</code> e, quando o endereço tem parâmetros dinâmicos, recebe também
+<code>params</code> — aquele objeto que nas versões novas do Next chega como promessa e precisa de
+<code>await</code>. O que ele <strong>não</strong> recebe é <code>searchParams</code>: a parte da URL que vem
+depois da interrogação não chega ao layout, porque o layout não é redesenhado quando só os parâmetros de
+busca mudam.</p>
+<p>Essa última frase explica a diferença de comportamento mais importante da aula. O layout é desenhado uma
+vez e reaproveitado na navegação entre páginas irmãs. Se ele dependesse de algo que muda a cada navegação, o
+reaproveitamento seria impossível. Quem precisa ler a URL inteira é a página, não o embrulho.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O layout recebe</th><th>Serve para</th><th>Recebe?</th></tr></thead>
+<tbody>
+<tr><td><code>children</code></td><td>encaixar a página ou o layout de dentro</td><td>sempre</td></tr>
+<tr><td><code>params</code></td><td>saber o id de uma rota dinâmica daquela área</td><td>sim, como promessa</td></tr>
+<tr><td><code>searchParams</code></td><td>ler <code>?ordem=preco</code> e afins</td><td>não: use na página</td></tr>
+<tr><td>a URL da navegação</td><td>destacar o item do menu</td><td>não direto: use um componente de cliente</td></tr>
+</tbody>
+</table>
+</div>
+<p>O caso do menu é o que mais confunde. Para pintar de verde o link da página atual, o layout não tem a
+informação — e não deveria ter. A solução é um componente de cliente, com <code>usePathname</code>, que lê a
+URL no navegador e se desenha de novo a cada navegação. O layout continua parado; o pedacinho que precisa
+mudar é que se mexe. Essa separação aparece na aula de <code>usePathname</code>.</p>
+
+<h2>7. Layout e as meta tags</h2>
+<p>Como o layout raiz é o único que envolve todas as páginas, é o lugar natural das informações que valem
+para o site inteiro: idioma, folha de estilo global, título padrão, descrição, ícone. No App Router isso é
+feito com um objeto exportado, chamado <code>metadata</code>, e o Next monta o <code>&lt;head&gt;</code> por
+você.</p>
+<p>Uma página pode sobrescrever o título padrão exportando o seu próprio <code>metadata</code>. Assim o
+título da aba muda por endereço sem que você escreva <code>&lt;title&gt;</code> em cada arquivo. O
+resultado é o mesmo HTML de sempre, com as tags no lugar:</p>
+<pre class="term">$ npm run build
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /cardapio
+
+$ curl -s http://localhost:3000/ | head -4
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;title&gt;Padaria da Ana&lt;/title&gt;
+&lt;meta name="description" content="Pão quentinho todas as manhãs"/&gt;&lt;/head&gt;
+</pre>
+<p>Repare que o <code>&lt;title&gt;</code> saiu do layout e não do arquivo da página, embora o texto seja da
+padaria inteira. Se uma página do cardápio exportar <code>metadata</code> com outro título, ela vence para
+aquele endereço. É o mesmo princípio de camadas: o de fora dá o padrão, o de dentro pode
+sobrescrever.</p>
+<p>Fora das meta tags, o layout raiz costuma carregar a fonte, o CSS global e o rodapé. É o “esqueleto” do
+site, na acepção mais literal da palavra — e, como todo esqueleto, é melhor que ele seja pequeno e
+estável.</p>
+
+<h2>8. O layout não é a página</h2>
+<p>Colocar conteúdo de página dentro do layout é o erro conceitual mais frequente. O sintoma é curioso: o
+texto aparece em todos os endereços, inclusive onde não deveria. Isso acontece porque o layout não sabe qual
+página está em volta — e o que ele escrever vale para a pasta inteira.</p>
+<p>A regra é simples: no layout vai só o que se repete; na página vai só o que muda. Um título como “Bem-vindo
+à padaria” é conteúdo da página inicial; o nome “Padaria da Ana” no topo é do layout. O menu com os links é do
+layout; a lista de pães do dia é da página.</p>
+<p>Outro mal-entendido é querer que o layout guarde estado da aplicação — o carrinho, por exemplo. O layout é
+um componente de servidor por padrão e não sobrevive a um recarregamento; guardar o carrinho ali não funciona
+como “memória global”. Essa memória é assunto de contexto e de componentes de cliente, adiante no guia.</p>
+<p>Por último: o layout não impede a página de ter o seu próprio layout visual. Ele só é a moldura. Se a
+página precisa de uma grade de duas colunas, ela monta a grade; o layout continua sendo o fundo.</p>
+
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que você quer escrever</th><th>Onde vai</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>nome da padaria no topo</td><td><code>app/layout.jsx</code></td><td>aparece em todos os endereços</td></tr>
+<tr><td>menu com os links do site</td><td><code>app/layout.jsx</code></td><td>é o mesmo em toda navegação</td></tr>
+<tr><td>título “Pão quentinho às 6h”</td><td><code>app/page.jsx</code></td><td>é o conteúdo daquele endereço</td></tr>
+<tr><td>lista de produtos do dia</td><td><code>app/page.jsx</code></td><td>muda com o dia e com o endereço</td></tr>
+<tr><td>menu próprio do painel</td><td><code>app/painel/layout.jsx</code></td><td>só vale dentro daquela pasta</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>9. Os tropeços do layout</h2>
+<p>Três sintomas cobrem quase tudo o que dá errado com layout no começo. Os dois primeiros não geram erro
+vermelho — geram uma página estranha.</p>
+<div class="cenario">
+<p class="cen-titulo">“O site aparece, mas a página não”</p>
+<p>A Ana via o cabeçalho, o rodapé e o menu, e nenhum conteúdo no meio. O layout existia e estava correto,
+mas faltava <code>{children}</code> dentro do <code>&lt;body&gt;</code>. O Next obedeceu: desenhou a moldura e
+não encaixou a página. O conserto é uma linha.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“O cabeçalho aparece duas vezes”</p>
+<p>Ao mover o cabeçalho para o layout, a Ana esqueceu de apagá-lo da página inicial. Resultado: duas cópias
+no endereço <code>/</code> e uma só nos outros. Sempre que mover algo para o embrulho, remova da página — e
+não confie na memória, abra os dois arquivos.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“The root layout must contain html and body tags”</p>
+<p>O layout raiz devolvia uma <code>&lt;div&gt;</code>, ou o arquivo estava em <code>app/layouts.jsx</code>,
+com “s” no fim. O nome é reservado: <code>layout.jsx</code>, no singular, direto dentro de <code>app</code>.
+E o conteúdo precisa ser o documento, não um pedaço dele.</p>
+</div>
+
+<h2>10. Checklist do layout</h2>
+<p>Antes de considerar um layout pronto: ele exporta <code>default</code>? Se é o raiz, devolve
+<code>&lt;html&gt;</code> com <code>&lt;body&gt;</code>? O <code>{children}</code> está no lugar certo, na
+posição em que a página deve aparecer? O que está nele se repete em todas as rotas da pasta? E o conteúdo
+que muda ficou na página?</p>
+<p>Depois de responder, faça o teste do endereço inesperado: abra uma rota secundária e veja se o embrulho
+aparece. É o teste que a caixa desta aula faz ao abrir <code>/cardapio</code> — e o que revela, em dois
+segundos, um cabeçalho que estava no arquivo errado.</p>
+<p>Na próxima aula o foco muda de dentro para fora da moldura: o <code>page.jsx</code>, o arquivo que dá
+endereço e conteúdo a cada tela. Layout e página são um par — um embrulha, o outro aparece — e o guia vai
+usar os dois em todas as aulas seguintes.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o layout raiz</p>
+<div class="ex-code">export default function RootLayout({ children }) {
+  return (
+    &lt;<input data-answer="html"> lang="pt-BR"&gt;
+      &lt;<input data-answer="body">&gt;{children}&lt;/<input data-answer="body">&gt;
+    &lt;/<input data-answer="html">&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: são as duas etiquetas de documento que o Next exige no layout raiz. Sem elas, o build
+para com a mensagem <em>The root layout must contain &lt;html&gt; and &lt;body&gt; tags</em>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o layout recebe para saber qual página mostrar?</p>
+<label><input type="radio" name="q1"> o nome do arquivo da página, como texto</label>
+<label><input type="radio" name="q1"> a prop <code>children</code>, já com a página montada</label>
+<label><input type="radio" name="q1"> a URL completa, para ele comparar com um <code>if</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Onde fica o cabeçalho que deve aparecer em todas as
+páginas da padaria?</p>
+<label><input type="radio" name="q2"> em cada <code>page.jsx</code>, copiado em todas</label>
+<label><input type="radio" name="q2"> no <code>page.jsx</code> da página inicial apenas</label>
+<label><input type="radio" name="q2"> no <code>layout.jsx</code> que embrulha essas páginas</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Um layout de pasta interna devolve o quê?</p>
+<label><input type="radio" name="q3"> uma <code>&lt;div&gt;</code> ou outro embrulho comum, sem
+<code>&lt;html&gt;</code></label>
+<label><input type="radio" name="q3"> <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code> de novo</label>
+<label><input type="radio" name="q3"> <code>null</code>, porque o layout raiz já resolve</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>layout.jsx</code> é o embrulho que sobrevive à navegação: recebe a página em
+<code>children</code> e devolve essa página dentro do que for comum. O layout raiz é obrigatório, mora em
+<code>app/layout.jsx</code> e é o único que devolve <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>;
+sem ele o Next para com <em>page.jsx doesn't have a root layout</em>. Layouts de pasta embrulham só a sua área
+e devolvem uma <code>&lt;div&gt;</code>, empilhando-se por dentro. O layout recebe <code>children</code> e
+<code>params</code>, mas não recebe <code>searchParams</code> nem redesenha a cada navegação — a parte que
+precisa mudar com a URL é um componente de cliente. Escreva no layout só o que se repete, e lembre que layout
+não cria rota: quem cria é o <code>page.jsx</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+<script src="assets/site.js"></script>
+</body>
+</html>

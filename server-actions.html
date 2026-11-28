@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server Actions | Guia Next.js</title>
+<meta name="description" content="Server Actions no Next.js: a diretiva use server, a função que recebe FormData, a validação no servidor, o revalidatePath depois de gravar e o que conferir antes de confiar.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Server <span class="hl">Actions</span></h1>
+<p class="intro">A Ana precisa que o cliente cadastre um produto pelo site, e até agora todo formulário
+dela exigia uma API no meio: uma rota para receber o <code>POST</code>, um <code>fetch</code> no navegador,
+um <code>try/catch</code> de cada lado. Nesta aula ela conhece a Server Action, a função marcada com
+<code>"use server"</code> que roda no servidor e é chamada direto pelo formulário. Ela vai ver o FormData
+chegando, a validação que impede o cadastro vazio, o número que volta como texto, o
+<code>revalidatePath</code> que atualiza a lista e as verificações que separam uma action correta de uma
+porta aberta.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é uma Server Action e o que a diretiva <code>"use server"</code> faz.</li>
+  <li>Onde declarar a action: arquivo próprio ou dentro do Server Component.</li>
+  <li>Como ler os campos com <code>formData.get()</code> e por que todo valor chega como texto.</li>
+  <li>Como validar antes de gravar e devolver uma mensagem para a tela.</li>
+  <li>Como avisar a página que o dado mudou, com <code>revalidatePath</code> e <code>revalidateTag</code>.</li>
+  <li>O que toda action precisa conferir — e por que ela é uma porta pública.</li>
+</ul>
+</div>
+
+<h2>1. O formulário que grava sem criar uma API</h2>
+<p>Antes das Server Actions, gravar um produto exigia quatro peças: um formulário no navegador, um
+<code>fetch</code> com <code>method: "POST"</code>, uma rota de API no servidor e um código de status para
+cada caso. Funciona, e é assim que muita gente ainda faz. Mas repare no que está no meio: uma URL que só
+existe para o seu próprio formulário, sem nenhum outro consumidor, e um <code>JSON.stringify</code> em cada
+ponta.</p>
+<p>A Server Action encurta o caminho. Você escreve uma função assíncrona no servidor, marca com
+<code>"use server"</code> e passa essa função para o <code>action</code> do formulário. O Next cria o
+endpoint sozinho, o navegador chama essa função com os campos do formulário e recebe o retorno. Não existe
+URL para inventar, nem rota para registrar, nem <code>fetch</code> para escrever. É a mesma ideia de
+chamar uma função, com a diferença de que a função mora do outro lado da rede.</p>
+<p>Apesar do nome, uma action é só uma função. Ela roda no servidor, tem acesso ao banco, aos cookies e
+aos segredos, e o navegador nunca vê o corpo dela. O que atravessa a rede é o nome da action (o Next
+manda um identificador), os campos do formulário e o valor que ela devolve. É por isso que o retorno
+precisa ser algo simples: texto, número, objeto com texto.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.2s
+
+ GET /cadastro 200 in 92ms
+[action] cadastrar({"nome":"Pão de queijo"})
+[banco] insert into produtos (nome) values ($1)
+ POST /cadastro 200 in 41ms
+</pre>
+<p>O log mostra o caminho inteiro em quatro linhas. O <code>GET</code> é a página aberta, com o
+formulário. A linha <code>[action]</code> é o log que a Ana colocou dentro da função. A linha
+<code>[banco]</code> é o <code>insert</code> de verdade. E o <code>POST</code> é a chamada da action vista
+pelo servidor: o mesmo endereço da página, com método diferente. Se você errar o método em algum lugar,
+esse <code>POST</code> nunca aparece — e aí o problema é no formulário, não na action.</p>
+
+<h2>2. A anatomia de uma action</h2>
+<p>A diretiva fica na primeira linha do arquivo ou na primeira linha do corpo da função. No corpo, ela
+transforma aquela função — e só ela — em action. No topo do arquivo, todas as funções exportadas viram
+actions. As duas formas funcionam; a diferença é de escopo, e a escolha depende de quantas actions o
+arquivo tem.</p>
+<pre class="syntax">// app/produtos/actions.js — a forma de arquivo inteiro
+"use server";
+
+import { consultar } from "@/lib/db";
+
+export async function cadastrar(formData) {
+  const nome = formData.get("nome");
+  await consultar("insert into produtos (nome) values ($1)", [nome]);
+  return "Produto cadastrado: " + nome;
+}</pre>
+<p>A segunda forma é a inline, dentro do Server Component, quando a action é curta e serve a uma página
+só. Repare que ela não é exportada: quem precisa dela é o formulário daquela página. Repare também que
+ela continua sendo <code>async</code> — a obrigação não é decorativa, é o que permite ao Next esperar o
+banco antes de responder.</p>
+
+<dl class="anatomy">
+<dt>"use server"</dt>
+<dd>A diretiva que marca a função (ou o arquivo) como código de servidor. Ela precisa ser a primeira
+coisa, antes de qualquer import.</dd>
+<dt>async function cadastrar(formData)</dt>
+<dd>A action em si. Recebe o <code>FormData</code> do formulário e pode ser <code>async</code> para
+esperar o banco.</dd>
+<dt>formData.get("nome")</dt>
+<dd>Lê o campo cujo <code>name</code> é <code>nome</code>. Devolve texto — sempre texto — ou
+<code>null</code> se o campo não existir.</dd>
+<dt>formData.getAll("tag")</dt>
+<dd>Lê todos os valores de um campo repetido (checkbox, múltipla escolha) como array.</dd>
+<dt>return</dt>
+<dd>O valor que volta para a página. Precisa ser serializável: texto, número, booleano, array, objeto
+simples.</dd>
+<dt>revalidatePath("/produtos")</dt>
+<dd>Marca o cache daquele caminho como velho, para a próxima renderização buscar de novo. Vem de
+<code>next/cache</code>.</dd>
+<dt>redirect("/produtos")</dt>
+<dd>Navega depois da gravação. Vem de <code>next/navigation</code> e interrompe a função com uma
+exceção interna.</dd>
+</dl>
+
+<h2>3. A primeira action: validar antes de gravar</h2>
+<p>Toda action que grava precisa desconfiar do que recebe. O formulário pode ter sido alterado no
+navegador, um campo pode chegar vazio, um script pode chamar a action mil vezes. A validação mora no
+servidor, dentro da action, antes do <code>insert</code>. E ela devolve uma mensagem em vez de gravar
+lixo.</p>
+<p>A ordem é sempre a mesma: ler os campos, conferir, gravar, devolver. Quem inverte a ordem — grava
+primeiro e confere depois — acaba com produto sem nome no banco e uma mensagem de erro na tela. E o
+detalhe que muita gente esquece: a conferência precisa de um <code>return</code> antecipado. Sem ele, o
+código continua e grava mesmo assim.</p>
+<p>Na caixa abaixo, a action está sem a conferência. Ela recebe um nome vazio, grava e responde
+“Cadastrado:”. O motor das caixas não tem navegador para apertar o botão, então ela monta o
+<code>FormData</code> e chama a action direto — é exatamente o que o Next faz quando o formulário é
+enviado.</p>
+
+<div class="trynext" data-goal="texto:Informe o nome do pão;;texto:Produtos no banco: 0">
+  <p class="try-task">A action grava um produto sem nome. Antes do <code>push</code>, confira se o nome
+  veio vazio e devolva <code>"Informe o nome do pão"</code> sem gravar nada. O contador do banco tem de
+  ficar em zero.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = [];
+
+async function cadastrar(formData) {
+  "use server";
+  const nome = formData.get("nome");
+  banco.push({ id: banco.length + 1, nome });
+  return "Cadastrado: " + nome;
+}
+
+export default async function Home() {
+  const envio = new FormData();
+  envio.set("nome", "");
+  const recado = await cadastrar(envio);
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cadastrar produto&lt;/h1&gt;
+      &lt;p&gt;Resposta da action: {recado}&lt;/p&gt;
+      &lt;p&gt;Produtos no banco: {banco.length}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Cadastrar produto&lt;/h1&gt;&lt;p&gt;Resposta da action: Cadastrado: &lt;/p&gt;&lt;p&gt;Produtos no banco: 1&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = [];
+
+async function cadastrar(formData) {
+  "use server";
+  const nome = formData.get("nome");
+  if (!nome || !nome.trim()) {
+    return "Informe o nome do pão";
+  }
+  banco.push({ id: banco.length + 1, nome });
+  return "Cadastrado: " + nome;
+}
+
+export default async function Home() {
+  const envio = new FormData();
+  envio.set("nome", "");
+  const recado = await cadastrar(envio);
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cadastrar produto&lt;/h1&gt;
+      &lt;p&gt;Resposta da action: {recado}&lt;/p&gt;
+      &lt;p&gt;Produtos no banco: {banco.length}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>4. <code>FormData</code> é sempre texto</h2>
+<p>Quem vem de uma API com JSON estranha esse detalhe. No <code>JSON</code>, você manda
+<code>{ preco: 10 }</code> e o número chega como número. No <code>FormData</code>, não: tudo é texto,
+porque o formulário HTML manda texto. Um <code>10</code> chega como a string <code>"10"</code>, e a conta
+de soma vira concatenação sem aviso nenhum.</p>
+<p>O conserto é converter na leitura, na hora em que o valor entra no código:
+<code>Number(formData.get("preco"))</code>. E vale converter com cuidado: <code>Number("")</code> é
+<code>0</code>, <code>Number("dez")</code> é <code>NaN</code>. Antes de converter, confira se o campo veio;
+depois de converter, confira se o resultado é um número de verdade com
+<code>Number.isNaN</code>. É chato, e é o que separa o total certo do total absurdo.</p>
+
+<div class="trynext" data-goal="texto:Total: R$ 12">
+  <p class="try-task">A action soma o preço e a entrega, mas os dois chegam como texto e o total sai
+  <code>102</code>. Converta os dois com <code>Number()</code> antes da conta, para o total ser
+  <code>12</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function fecharPedido(formData) {
+  "use server";
+  const preco = formData.get("preco");
+  const entrega = formData.get("entrega");
+  const total = preco + entrega;
+  return "Total: R$ " + total;
+}
+
+export default async function Home() {
+  const envio = new FormData();
+  envio.set("preco", "10");
+  envio.set("entrega", "2");
+  const recado = await fecharPedido(envio);
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Fechar pedido&lt;/h1&gt;
+      &lt;p&gt;{recado}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Fechar pedido&lt;/h1&gt;&lt;p&gt;Total: R$ 102&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function fecharPedido(formData) {
+  "use server";
+  const preco = Number(formData.get("preco"));
+  const entrega = Number(formData.get("entrega"));
+  const total = preco + entrega;
+  return "Total: R$ " + total;
+}
+
+export default async function Home() {
+  const envio = new FormData();
+  envio.set("preco", "10");
+  envio.set("entrega", "2");
+  const recado = await fecharPedido(envio);
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Fechar pedido&lt;/h1&gt;
+      &lt;p&gt;{recado}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. Depois de gravar, a página precisa saber</h2>
+<p>Aqui está a confusão mais comum de quem começa. A action grava no banco, o formulário responde “ok”, e
+a lista continua mostrando o que mostrava antes. Isso não é bug do Next: é cache. O Next guarda o
+resultado da renderização de uma rota, e a action mexeu no banco, não no cache. Quem avisa é você, com um
+comando explícito.</p>
+<p>São três comandos, e cada um serve a um momento. <code>revalidatePath("/produtos")</code> diz que a
+renderização daquele caminho está velha. <code>revalidateTag("produtos")</code> diz o mesmo para um grupo
+de dados marcado com aquela tag. E <code>redirect("/produtos")</code> navega o visitante para outra tela —
+útil depois de um cadastro, quando a pessoa não precisa continuar no formulário. Os dois primeiros vêm de
+<code>next/cache</code>; o terceiro, de <code>next/navigation</code>.</p>
+<pre class="term">$ npm run dev
+
+[action] cadastrar({"nome":"Café"})
+[banco] insert into produtos (nome) values ($1)
+[revalidar] revalidatePath("/")
+ POST / 200 in 58ms
+
+[db] select id, nome from produtos (4 ms)
+ GET / 200 in 71ms
+</pre>
+<p>O que o log conta: a action rodou, gravou, pediu a revalidação e respondeu. Na renderização seguinte, o
+<code>select</code> apareceu de novo e trouxe a lista nova. Sem a linha <code>[revalidar]</code>, o
+<code>select</code> não acontece, e a lista fica velha por tempo indeterminado — até o cache vencer
+sozinho. Em desenvolvimento esse comportamento às vezes demora a aparecer, porque o Next limpa cache a
+cada arquivo salvo; em produção, ele é a regra.</p>
+
+<div class="trynext" data-goal="texto:Depois de cadastrar: 2 produtos">
+  <p class="try-task">A action grava o café, mas a segunda leitura da lista vem do cache e mostra um
+  produto só. Descomente a chamada de <code>revalidatePath("/")</code> dentro da action e veja a lista
+  nova na segunda leitura.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = [{ id: 1, nome: "Pão francês" }];
+let guardado = null;
+
+async function listarProdutos() {
+  if (!guardado) guardado = banco.slice();
+  return guardado;
+}
+
+function revalidatePath(rota) {
+  guardado = null;
+}
+
+async function cadastrar(formData) {
+  "use server";
+  const nome = formData.get("nome");
+  banco.push({ id: banco.length + 1, nome });
+  // revalidatePath("/");
+  return "Cadastrado: " + nome;
+}
+
+export default async function Home() {
+  const antes = await listarProdutos();
+  const envio = new FormData();
+  envio.set("nome", "Café");
+  const recado = await cadastrar(envio);
+  const depois = await listarProdutos();
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Produtos da padaria&lt;/h1&gt;
+      &lt;p&gt;Antes de cadastrar: {antes.length} produtos&lt;/p&gt;
+      &lt;p&gt;{recado}&lt;/p&gt;
+      &lt;p&gt;Depois de cadastrar: {depois.length} produtos&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Produtos da padaria&lt;/h1&gt;&lt;p&gt;Antes de cadastrar: 1 produtos&lt;/p&gt;&lt;p&gt;Cadastrado: Café&lt;/p&gt;&lt;p&gt;Depois de cadastrar: 1 produtos&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = [{ id: 1, nome: "Pão francês" }];
+let guardado = null;
+
+async function listarProdutos() {
+  if (!guardado) guardado = banco.slice();
+  return guardado;
+}
+
+function revalidatePath(rota) {
+  guardado = null;
+}
+
+async function cadastrar(formData) {
+  "use server";
+  const nome = formData.get("nome");
+  banco.push({ id: banco.length + 1, nome });
+  revalidatePath("/");
+  return "Cadastrado: " + nome;
+}
+
+export default async function Home() {
+  const antes = await listarProdutos();
+  const envio = new FormData();
+  envio.set("nome", "Café");
+  const recado = await cadastrar(envio);
+  const depois = await listarProdutos();
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Produtos da padaria&lt;/h1&gt;
+      &lt;p&gt;Antes de cadastrar: {antes.length} produtos&lt;/p&gt;
+      &lt;p&gt;{recado}&lt;/p&gt;
+      &lt;p&gt;Depois de cadastrar: {depois.length} produtos&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. Toda action é uma porta pública</h2>
+<p>Este é o parágrafo que separa um projeto que funciona de um projeto que vaza dados. Quando você marca
+uma função com <code>"use server"</code>, o Next cria um endereço que qualquer pessoa pode chamar, com um
+<code>POST</code> montado na mão. Não existe “só o meu formulário chama”: o identificador da action está
+no HTML da página, e quem quiser monta o pedido.</p>
+<p>Por isso a validação nunca é opcional e a autorização nunca é herdada da tela. Se a página só mostra o
+botão para o dono do pedido, a action ainda precisa conferir se aquele usuário é o dono. Se o formulário
+manda o preço, a action ainda precisa conferir se o preço é aceitável. O servidor não sabe o que estava na
+tela; ele sabe o que chegou.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Conferência</th><th>Como se faz</th><th>Se faltar</th></tr></thead>
+<tbody>
+<tr><td>campo obrigatório</td><td><code>if (!nome) return "…"</code></td><td>registro vazio no banco</td></tr>
+<tr><td>formato do número</td><td><code>Number(valor)</code> + <code>Number.isNaN</code></td><td>conta com texto, total absurdo</td></tr>
+<tr><td>tamanho do texto</td><td><code>nome.length &lt;= 80</code></td><td>banco recusa ou trunca</td></tr>
+<tr><td>quem está pedindo</td><td>ler a sessão com <code>cookies()</code></td><td>qualquer um grava em nome de outro</td></tr>
+<tr><td>dono do registro</td><td>comparar o id da sessão com o da linha</td><td>um cliente apaga o pedido do outro</td></tr>
+<tr><td>existência do id</td><td><code>select … where id = $1</code></td><td>erro feio ou registro órfão</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O campo escondido que virou preço</p>
+<p>A Ana colocou <code>&lt;input type="hidden" name="preco" value="12"&gt;</code> e achou que estava
+seguro, porque o visitante “não vê”. Campo escondido é texto no HTML: qualquer pessoa abre o inspetor,
+troca por 1 e envia. A action recebeu 1 e gravou 1. O conserto é não confiar no preço vindo do formulário:
+a action busca o preço no banco pelo id do produto e calcula com ele. Hidden serve para mandar
+<em>identificador</em>, nunca para mandar valor que importa.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A action sem conferência de dono</p>
+<p>A tela de pedidos só mostra o botão “cancelar” para o pedido de quem está logado. A action recebe o id
+e cancela — qualquer id. Numa tarde tranquila, alguém manda o id 41 e cancela o pedido de outro cliente. A
+tela é uma sugestão; a action é a regra. Antes de qualquer escrita, leia a sessão e confira se o registro
+pertence a quem está pedindo.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A action chamada no meio da renderização</p>
+<p>Chamar uma action durante a renderização de um componente dá erro: ela é para evento, formulário ou
+transição. Se a sua página precisa de um dado no meio do desenho, isso é uma consulta no Server Component,
+não uma action. Action é escrita (ou uma leitura disparada por interação), e o Next avisa quando você
+mistura os dois mundos.</p>
+</div>
+
+<h2>7. Server Action ou Route Handler?</h2>
+<p>As duas rodam no servidor, e é comum ficar em dúvida. A diferença está em quem chama. A action é
+chamada pelo seu próprio formulário ou por um componente seu; ela não tem URL pública estável para
+documentar. O Route Handler é uma rota de verdade, com caminho e método, feita para ser consumida por
+qualquer cliente — um aplicativo, um webhook, um <code>curl</code>.</p>
+<p>Na dúvida, pergunte: alguém de fora vai chamar isso? Se sim, Route Handler. Se é o seu formulário
+conversando com o seu banco, action. E há um caso em que o Route Handler ganha de lavada: upload grande. O
+corpo de uma action tem limite de 1 MB por padrão; arquivo de foto passa disso e o pedido é recusado antes
+de chegar na sua função.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Critério</th><th>Server Action</th><th>Route Handler</th></tr></thead>
+<tbody>
+<tr><td>Como é chamada</td><td>formulário ou função importada</td><td><code>fetch</code> para uma URL</td></tr>
+<tr><td>Endereço</td><td>identificador interno na página</td><td>caminho fixo, ex.: <code>/api/produtos</code></td></tr>
+<tr><td>Retorno</td><td>valor serializável para o seu código</td><td><code>Response</code>, com status e headers</td></tr>
+<tr><td>Cache</td><td>sempre dinâmica, nunca estática</td><td>você escolhe com <code>revalidate</code></td></tr>
+<tr><td>Upload grande</td><td>limitado a 1 MB por padrão</td><td>sem esse limite</td></tr>
+<tr><td>Cliente externo</td><td>não é o alvo</td><td>é exatamente o alvo</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. Limites, erros e o que não atravessa a rede</h2>
+<p>O retorno da action atravessa a rede, e nem tudo atravessa com ele. Funções, classes, instâncias de
+conexão e objetos com métodos não sobrevivem. Devolva dado simples: texto, número, booleano, array e
+objeto com esses tipos. Se a action devolve uma linha do banco, devolva o objeto da linha — mas lembre que
+<code>numeric</code> é string, como na aula de leitura, e que um <code>Date</code> pode chegar do outro
+lado de um jeito que não é o que você espera.</p>
+<p>O segundo limite é de tamanho: 1 MB de corpo por padrão. Passar disso gera erro no servidor, antes de
+sua função rodar, e o sintoma é um formulário que “não faz nada”. Arquivos grandes vão por Route Handler,
+que não tem esse teto. O terceiro limite é o de mensagem de erro: em produção, uma exceção dentro da
+action não chega ao navegador com a mensagem original — chega uma mensagem genérica, por segurança. É por
+isso que a mensagem amigável se devolve com <code>return</code>, e não com <code>throw</code>.</p>
+<p>E existe o erro de construção mais comum de todos: usar a diretiva no lugar errado. <code>"use
+server"</code> no topo de um arquivo com <code>"use client"</code> é contradição, e o build reclama. Um
+arquivo de actions não pode exportar constantes junto das funções — só funções assíncronas. E a diretiva
+precisa estar na primeira linha: um comentário antes dela é aceito, um <code>import</code> antes dela não
+é.</p>
+
+<h2>9. Acessibilidade e o formulário que funciona sem JavaScript</h2>
+<p>Um benefício que quase ninguém anuncia: o formulário com action funciona sem JavaScript. O navegador
+manda um <code>POST</code> comum, o Next executa a action no servidor e devolve a página já atualizada. Em
+celular com rede ruim, num aparelho antigo, num navegador que bloqueia scripts, o cadastro continua
+funcionando. É a diferença entre uma aplicação que depende de 200 KB de JavaScript para cadastrar um pão e
+uma que depende de um formulário.</p>
+<p>Para isso, dois cuidados. O primeiro é usar <code>&lt;form&gt;</code> de verdade, com
+<code>button type="submit"</code> e <code>name</code> em cada campo — campo sem <code>name</code> não
+viaja. O segundo é não depender de JavaScript para o essencial: validação com <code>required</code> ajuda,
+mas a validação que vale é a do servidor, que roda nos dois casos. Quando você adiciona
+<code>useActionState</code> (a próxima aula), o formulário ganha mensagem na tela sem perder a base que
+funciona sem script.</p>
+<p>Vale pensar também em quem usa leitor de tela. O retorno da action é uma mensagem nova na página;
+coloque-a em um elemento com <code>role="status"</code> ou <code>aria-live="polite"</code> para o leitor
+anunciar. E deixe o botão com texto, não só com ícone — “Cadastrar” é mais útil que uma engrenagem.</p>
+
+<h2>10. O roteiro para escrever uma action</h2>
+<p>Com tudo isso, o trabalho fica mecânico. A Ana precisa de um cadastro de produto; o roteiro é o mesmo
+para qualquer formulário que você escrever daqui para frente.</p>
+<ol>
+  <li>Decidir o nome e o lugar: uma action curta e de uma página só fica inline, no próprio
+  <code>page.jsx</code>; várias actions do mesmo assunto ficam em <code>actions.js</code>.</li>
+  <li>Escrever <code>"use server"</code> na primeira linha do arquivo ou do corpo, e declarar a função
+  como <code>async</code>.</li>
+  <li>Ler os campos com <code>formData.get("nome")</code>, convertendo números na hora.</li>
+  <li>Conferir tudo o que pode dar errado e devolver mensagem com <code>return</code> antes de gravar.</li>
+  <li>Gravar com consulta parametrizada, nunca com texto colado.</li>
+  <li>Revalidar o caminho ou a tag que mostra o dado, e redirecionar se fizer sentido.</li>
+  <li>Ligar no formulário com <code>action={cadastrar}</code> e conferir no terminal se o
+  <code>POST</code> aparece.</li>
+</ol>
+<p>Falta o passo que ninguém escreve no roteiro e todo mundo descobre na prática: testar o caminho ruim.
+Envie o formulário vazio, envie com número no lugar do nome, envie duas vezes seguidas, desligue o banco e
+envie. Se a página responde com uma frase clara em cada caso, a action está pronta. Se ela mostra a
+mensagem crua do driver, volte ao passo 4.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a action</p>
+<div class="ex-code">async function cadastrar(formData) {
+  "<input data-answer="use server">";
+  const nome = formData.get("nome");
+  await consultar("insert into produtos (nome) values ($1)", [nome]);
+  <input data-answer="revalidatePath">("/produtos");
+  return "Cadastrado: " + nome;
+}</div>
+<p class="ex-dica">Dica: a diretiva tem duas palavras separadas por espaço; a função que avisa a página
+vem de <code>next/cache</code> e tem “Path” no nome.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que a diretiva <code>"use server"</code> faz?</p>
+<label><input type="radio" name="q1"> deixa a função mais rápida no build</label>
+<label><input type="radio" name="q1"> marca a função como código de servidor, chamável pelo formulário</label>
+<label><input type="radio" name="q1"> transforma a função em rota de API com URL pública</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. A action grava no banco, mas a lista continua velha.
+O que faltou?</p>
+<label><input type="radio" name="q2"> um <code>fetch</code> para recarregar a página</label>
+<label><input type="radio" name="q2"> converter o valor com <code>Number()</code></label>
+<label><input type="radio" name="q2"> avisar o cache com <code>revalidatePath</code> ou
+<code>revalidateTag</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Por que não dá para confiar no
+<code>input type="hidden"</code> com o preço?</p>
+<label><input type="radio" name="q3"> porque o valor está no HTML e qualquer pessoa troca antes de
+enviar</label>
+<label><input type="radio" name="q3"> porque campo escondido não é enviado no formulário</label>
+<label><input type="radio" name="q3"> porque o Next apaga campos escondidos</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Server Action é uma função de servidor marcada com <code>"use server"</code>, chamada pelo formulário
+com <code>action={cadastrar}</code> e sem nenhuma rota de API no meio. Ela recebe um
+<code>FormData</code>, cujos valores são sempre texto — converta antes de somar. Valide e autorize no
+servidor, porque a action é uma porta pública e o formulário não é prova de nada. Depois de gravar, avise
+o cache com <code>revalidatePath</code> ou <code>revalidateTag</code>, ou navegue com
+<code>redirect</code>. Devolva mensagens com <code>return</code>, não com <code>throw</code>, e mantenha o
+retorno simples e pequeno. O formulário continua funcionando sem JavaScript, o que é um presente para quem
+está no celular com rede ruim. Na próxima aula a Ana olha o outro lado do balcão: o atributo
+<code>action</code> por dentro, quando ele recebe uma URL e quando recebe uma função.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

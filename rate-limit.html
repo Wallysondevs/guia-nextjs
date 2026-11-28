@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rate limit | Guia Next.js</title>
+<meta name="description" content="Limite de requisições na padaria da Ana: contador por janela, token bucket, o que responder com 429 e Retry-After, onde guardar o contador e como proteger o login.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Rate limit: o limite que <span class="hl">protege</span> a padaria</h1>
+<p class="intro">Numa terça-feira, o login da padaria recebeu quatro mil tentativas em vinte minutos. Nenhuma
+delas era da Ana: era um programa testando senhas comuns, uma atrás da outra, sem cansar. O servidor respondeu
+a todas, gastou processamento, encheu o log e quase derrubou o site para os clientes de verdade. A defesa tem
+nome — <em>rate limit</em>, limite de requisições — e não é um plugin: é uma decisão de projeto. Nesta aula a
+Ana aprende a contar pedidos por visitante, a escolher a janela, a responder o código certo quando o limite
+estoura e a guardar esse contador num lugar que sobrevive a um reinício.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é limite de requisições e por que ele é a primeira barreira contra força bruta.</li>
+  <li>Como funciona o contador por janela fixa e por que ele tem uma borda perigosa.</li>
+  <li>O que é <em>token bucket</em> e quando ele é melhor que contar.</li>
+  <li>O que responder quando o limite estoura: <code>429</code> e <code>Retry-After</code>.</li>
+  <li>Onde guardar o contador quando o app roda em mais de um processo.</li>
+  <li>Como escolher a chave do limite e como não bloquear clientes honestos.</li>
+</ul>
+</div>
+
+<h2>1. O que é um limite de requisições</h2>
+<p>Limitar requisições é decidir, antes de fazer o trabalho, se aquele pedido merece ser atendido. O servidor
+olha uma característica do pedido — de onde veio, quem está logado, qual rota pediu —, consulta quantas vezes
+aquilo aconteceu na janela de tempo recente e compara com um teto. Abaixo do teto, atende. Acima, recusa com
+uma resposta clara.</p>
+<p>A diferença em relação a outras defesas é que o limite não olha o conteúdo: ele não sabe se a senha está
+certa, se o comentário tem código ou se o pedido é honesto. Ele olha o <em>ritmo</em>. É por isso que funciona
+contra programas: um humano erra a senha três vezes e pede ajuda; um programa erra dez mil vezes por minuto e
+não se cansa. O limite transforma “dez mil tentativas” em “cinco tentativas e uma espera”.</p>
+<p>Na padaria, limites úteis são: cinco tentativas de login por minuto por origem, sessenta buscas por minuto
+por visitante, três pedidos por minuto por cliente, e um teto geral por IP para qualquer rota. Nenhum desses
+números é sagrado — são pontos de partida que você ajusta olhando o tráfego real.</p>
+<p>Existe também o efeito colateral econômico. Cada requisição custa CPU, memória e banco. Uma rota que faz
+três consultas e não tem limite é uma alavanca para derrubar o site inteiro sem nenhuma vulnerabilidade: basta
+pedir muitas vezes. Limitar é, além de segurança, controle de custo.</p>
+
+<h2>2. O vocabulário do limite</h2>
+<p>Quatro palavras aparecem em toda receita de rate limit, e vale fixá-las antes do código. Elas são a
+diferença entre uma implementação que funciona e uma que dá falsa segurança.</p>
+<dl class="anatomy">
+<dt>Janela</dt>
+<dd>O período em que as requisições são contadas: 60 segundos, 15 minutos, uma hora. Janela curta reage rápido
+e perdoa logo; janela longa é mais dura e mais difícil de calibrar.</dd>
+<dt>Chave</dt>
+<dd>O que identifica quem está pedindo: o IP, o id do usuário, o token da sessão, ou uma combinação como
+<code>login:192.0.2.44</code>. Tudo o que acontece com a mesma chave divide o mesmo contador.</dd>
+<dt>Teto</dt>
+<dd>Quantas requisições a chave pode fazer dentro da janela. Também chamado de <em>limite</em> ou de
+<em>capacidade</em>, dependendo do algoritmo.</dd>
+<dt>Retry-After</dt>
+<dd>O cabeçalho da resposta que diz em quantos segundos vale tentar de novo. Sem ele, o cliente que respeita
+regras fica tentando no escuro e piora o problema.</dd>
+</dl>
+<p>Com essas quatro peças você descreve qualquer política em uma frase: “cinco tentativas de login por IP a
+cada sessenta segundos, com <code>Retry-After</code> de sessenta”. O algoritmo é detalhe de implementação; a
+política é a decisão.</p>
+<p>E a política precisa estar escrita em algum lugar, porque limite invisível é limite que ninguém entende.
+Quando um cliente ligar dizendo que não consegue entrar, você precisa saber qual regra ele bateu e em quanto
+tempo isso passa.</p>
+
+<h2>3. O contador por janela fixa</h2>
+<p>O algoritmo mais simples é o que a Ana escreveu na primeira tentativa: guardar, por chave, quantas
+requisições aconteceram desde o início da janela atual. Se o horário atual passou do fim da janela, zera o
+contador e começa outra. Se o contador passou do teto, recusa.</p>
+<p>Na caixa abaixo, a página de login decide se mostra o formulário ou a mensagem de bloqueio. O contador já
+está em quatro e o teto é três. Hoje a página ignora o contador e deixa o formulário na tela.</p>
+
+<div class="trynext" data-goal="texto:Limite atingido: tente novamente em 60 segundos">
+  <p class="try-task">Quando <code>tentativas</code> for maior ou igual a <code>limite</code>, não mostre mais
+  o formulário: devolva apenas <code>Limite atingido: tente novamente em 60 segundos</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const tentativas = 4;
+const limite = 3;
+
+export default function Login() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Entrar na padaria&lt;/h1&gt;
+      &lt;form&gt;
+        &lt;input name="usuario" /&gt;
+        &lt;input name="senha" type="password" /&gt;
+        &lt;button type="submit"&gt;Entrar&lt;/button&gt;
+      &lt;/form&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Entrar na padaria&lt;/h1&gt;&lt;form&gt;&lt;input name="usuario"/&gt;&lt;input type="password" name="senha"/&gt;&lt;button type="submit"&gt;Entrar&lt;/button&gt;&lt;/form&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const tentativas = 4;
+const limite = 3;
+
+export default function Login() {
+  if (tentativas &gt;= limite) {
+    return &lt;p&gt;Limite atingido: tente novamente em 60 segundos&lt;/p&gt;;
+  }
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Entrar na padaria&lt;/h1&gt;
+      &lt;form&gt;
+        &lt;input name="usuario" /&gt;
+        &lt;input name="senha" type="password" /&gt;
+        &lt;button type="submit"&gt;Entrar&lt;/button&gt;
+      &lt;/form&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Duas coisas boas nesse desenho: o contador é conferido <strong>antes</strong> de qualquer trabalho caro, e a
+decisão é uma função pura do estado — o que facilita testar. Duas coisas ruins: o estado mora na memória do
+processo, e a janela tem uma borda. Vamos às duas, porque são elas que derrubam implementações de verdade.</p>
+
+<h2>4. A borda da janela e o dobro de tráfego</h2>
+<p>Imagine a janela de 60 segundos começando ao meio-dia em ponto, com teto de dez. Um visitante faz dez
+requisições às 12h00min59 e mais dez às 12h01min00, quando a janela virou. Em dois segundos ele fez vinte
+requisições, e o servidor esteve tecnicamente correto nas duas janelas. O programa que ataca aprende isso rápido:
+ele espera a virada e concentra o esforço na borda.</p>
+<p>A <strong>janela deslizante</strong> resolve o problema sem mágica: em vez de contar “desde o início da
+janela”, conta “nos últimos sessenta segundos”, sempre. A implementação comum guarda o instante de cada
+requisição numa lista pequena e descarta o que passou do prazo. Custa um pouco mais de memória e resolve a
+borda.</p>
+<p>Outra solução é o <strong>token bucket</strong>, que troca contagem por taxa. O balde começa com a capacidade
+cheia e ganha fichas a uma taxa fixa — uma ficha por segundo, por exemplo. Cada requisição retira uma ficha.
+Sem ficha, recusa. O balde permite uma rajada curta (até a capacidade) e limita a média (a taxa de reabastecimento),
+o que costuma ser exatamente o comportamento desejado: o cliente pode abrir cinco páginas rápido ao chegar, mas
+não pode viver de fazer isso.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Algoritmo</th><th>Como conta</th><th>Vantagem</th><th>Problema</th></tr></thead>
+<tbody>
+<tr><td>Janela fixa</td><td>zera a cada período</td><td>simples, cabe em duas colunas</td><td>permite o dobro na virada</td></tr>
+<tr><td>Janela deslizante</td><td>últimos N segundos, sempre</td><td>sem borda, previsível</td><td>guarda o histórico recente</td></tr>
+<tr><td>Token bucket</td><td>capacidade + taxa</td><td>aceita rajada boa, limita a média</td><td>duas variáveis para calibrar</td></tr>
+</tbody>
+</table>
+</div>
+<p>Para a padaria, o token bucket é o que combina com o uso real: o cliente que chega e navega rápido não pode
+ser bloqueado, mas o programa que tenta senhas não pode continuar. Um balde com capacidade 5 e reabastecimento
+de uma ficha a cada 12 segundos dá exatamente “cinco tentativas e espera” sem punir quem só abriu o site.</p>
+<p>Nada disso exige biblioteca: são três números e duas operações aritméticas. A biblioteca vale quando você
+precisa de contador compartilhado, que é o assunto da seção 7.</p>
+
+<h2>5. Onde o contador mora</h2>
+<p>Um <code>Map</code> na memória do processo é o lugar mais rápido e o mais frágil. Ele funciona no notebook da
+Ana e falha em produção por dois motivos. Primeiro, reinício: cada deploy zera todos os contadores, e um ataque
+que dura dez minutos pode ser reiniciado junto. Segundo, múltiplas instâncias: se o site roda em três processos,
+cada um conta um terço do tráfego e o limite efetivo é três vezes maior — ou, pior, o cliente é bloqueado em uma
+instância e atendido em outra, com comportamento aleatório.</p>
+<div class="cenario">
+<p class="cen-titulo">O contador que desapareceu no deploy</p>
+<p>A Ana configurou cinco tentativas por minuto e foi dormir tranquila. Na manhã seguinte, o log mostrava
+tentativas de senha a noite inteira. O servidor tinha reiniciado duas vezes, e cada reinício entregou um
+contador novinho ao atacante. O limite existia no papel, mas o estado não sobrevivia ao processo. Ela mudou o
+contador para um lugar compartilhado e o ataque passou a bater no teto em poucos segundos.</p>
+</div>
+<p>As opções reais são três. A primeira é um armazenamento compartilhado em memória, como o Redis, com
+operações atômicas de incremento e expiração — a escolha mais comum. A segunda é o próprio banco de dados, numa
+tabela de contadores: funciona, custa uma escrita por requisição e pede cuidado com concorrência. A terceira é
+delegar ao proxy ou ao balanceador, que já vê todo o tráfego antes do app.</p>
+<p>Quando você usa Redis, a operação certa é a que incrementa e expira no mesmo passo, para não existir janela
+em que a chave fica sem prazo e o contador nunca zera. O terminal abaixo mostra o efeito de fora: o mesmo
+endereço recebe <code>200</code> três vezes e <code>429</code> nas seguintes, e a chave guardada tem prazo de
+expiração contado em segundos.</p>
+<pre class="term">ana@notebook:~/padaria$ for i in 1 2 3 4 5; do curl -s -o /dev/null -w "%{http_code}\n" \
+  https://loja.test/api/login; done
+200
+200
+200
+429
+429
+ana@notebook:~/padaria$ redis-cli INCR rl:login:192.0.2.44
+(integer) 4
+ana@notebook:~/padaria$ redis-cli TTL rl:login:192.0.2.44
+(integer) 42
+</pre>
+<p>Leia as duas últimas linhas juntas: o contador está em quatro e vai desaparecer em quarenta e dois segundos.
+Essa combinação — valor e prazo — é o que faz o limite ser uma janela em vez de uma punição eterna. Sem o
+prazo, um cliente bloqueado hoje estaria bloqueado para sempre, e o suporte da padaria viraria atendimento de
+gente presa.</p>
+
+<h2>6. O que responder quando o limite estoura</h2>
+<p>O código é <code>429 Too Many Requests</code>, e ele existe exatamente para isso. Usar <code>403</code> diz
+“você não tem permissão”, o que é falso; usar <code>500</code> diz “eu quebrei”, o que é pior ainda. O
+<code>429</code> diz a verdade: “entendi o pedido, mas agora não”.</p>
+<p>Junto com o código vai o cabeçalho <code>Retry-After</code>, com o número de segundos até a próxima chance.
+Clientes que respeitam regras — inclusive navegadores e bibliotecas — usam esse número para esperar. Sem ele, o
+cliente tenta de novo imediatamente, e você transformou um ataque em um ataque com retentativa automática.</p>
+<p>No corpo, seja breve e útil. Uma mensagem para pessoa (“muitas tentativas; espere um minuto e tente de
+novo”) e um campo para o programa. Nunca coloque o motivo detalhado a ponto de ensinar o atacante — “sua senha
+está errada, faltam 3 tentativas” já entrega informação demais sobre o estado da conta.</p>
+<p>A caixa abaixo é o painel que mostra a resposta que a API devolve hoje: status <code>200</code> e nenhum
+<code>Retry-After</code>. Sua tarefa é fazer o painel mostrar a resposta correta de recusa.</p>
+
+<div class="trynext" data-goal="texto:status: 429 Too Many Requests;;texto:Retry-After: 60">
+  <p class="try-task">Troque a resposta do painel: o status precisa ser
+  <code>429 Too Many Requests</code> e o cabeçalho <code>Retry-After</code> precisa valer <code>60</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Resposta() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Resposta de /api/login&lt;/h1&gt;
+      &lt;p&gt;status: 200 OK&lt;/p&gt;
+      &lt;p&gt;Retry-After: —&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Resposta de /api/login&lt;/h1&gt;&lt;p&gt;status: 200 OK&lt;/p&gt;&lt;p&gt;Retry-After: —&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Resposta() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Resposta de /api/login&lt;/h1&gt;
+      &lt;p&gt;status: 429 Too Many Requests&lt;/p&gt;
+      &lt;p&gt;Retry-After: 60&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare que a resposta certa não depende do corpo: um programa que chama a API olha o código e o cabeçalho.
+Se você devolver <code>200</code> com “muitas tentativas” no corpo, metade dos clientes vai entender que deu
+certo. O código HTTP é a parte da resposta que ninguém ignora.</p>
+
+<h2>7. Escolhendo a chave do limite</h2>
+<p>A chave decide quem é punido junto. Limitar por IP é o mais fácil e o mais injusto: numa padaria com wi-fi,
+todos os clientes saem pelo mesmo endereço, e um deles sozinho bloqueia os outros. Numa operadora de celular, o
+problema é maior ainda, porque milhares de pessoas compartilham o mesmo IP público.</p>
+<p>Por isso a escolha depende da rota. Rotas públicas, sem login, usam IP com teto generoso. Rotas de conta
+usam o id do usuário autenticado, que é preciso e individual. O login usa os dois: um teto baixo por conta (para
+proteger a conta) e um teto mais alto por IP (para proteger o servidor). Rotas de escrita usam a sessão. E
+sempre existe um teto global, que protege de um ataque distribuído e é o último a ser atingido.</p>
+<div class="cenario">
+<p class="cen-titulo">A padaria que bloqueou o próprio bairro</p>
+<p>Com teto de dez por IP, o wi-fi da praça ao lado derrubou o site para todos os clientes daquele endereço:
+dez pessoas abriram o cardápio ao mesmo tempo e a décima primeira recebeu <code>429</code>. O conserto foi
+combinar duas chaves: um teto alto por IP (oitenta por minuto) e um teto baixo por sessão de compra (dez por
+minuto). Quem navega normalmente nunca chega perto; quem varre o site bate no primeiro.</p>
+</div>
+<p>Há também a chave errada por construção: usar um valor que o cliente controla, como um cabeçalho que ele
+mesmo escreve. Se a chave é “o que o cliente disser que é”, o atacante troca a chave a cada requisição e o
+limite nunca fecha. IP e sessão autenticada são valores que o servidor observa, não que o cliente escolhe.</p>
+<p>Por último, uma decisão de produto: qual mensagem aparece? O <code>429</code> não deve ser uma tela branca.
+Uma frase curta com o tempo de espera e um caminho de saída (“se você é cliente da padaria, ligue para…”) evita
+que o bloqueio vire um problema de atendimento.</p>
+
+<h2>8. Protegendo o login de verdade</h2>
+<p>O login merece um desenho próprio porque é a porta mais valiosa. O ataque não tenta senhas aleatórias: ele
+testa listas de senhas vazadas, um usuário por vez ou muitos usuários com a mesma senha. Contra isso, o limite
+por IP ajuda pouco se o atacante tem muitos IPs; o limite por conta é o que segura, junto com atraso
+progressivo.</p>
+<p>Um desenho que funciona tem quatro peças. Contador por conta, com teto baixo (cinco tentativas em quinze
+minutos). Contador por IP, com teto mais alto (trinta em quinze minutos). Atraso progressivo a cada erro, que
+custa pouco ao servidor e muito ao atacante. E uma resposta uniforme: “usuário ou senha inválidos”, sem dizer
+qual dos dois errou, porque isso também é informação.</p>
+<p>O bloqueio precisa ter prazo e precisa ser reversível sem intervenção. “Conta bloqueada por quinze minutos”
+é melhor que “conta bloqueada até o suporte liberar”, tanto para quem foi atacado quanto para quem esqueceu a
+senha no domingo. E o log do bloqueio precisa registrar a chave, o horário e a rota — sem a senha, jamais.</p>
+<p>Na caixa abaixo, a padaria já tem a página de login, mas o limite mora só na tela: não existe endpoint que
+responda <code>429</code>. Sua tarefa é criar o Route Handler <code>/api/login</code> e a página de login que
+mostra o bloqueio.</p>
+
+<div class="trynext" data-goal="rota:/api/login;;texto:Conta bloqueada por 15 minutos" data-rota="/login">
+  <p class="try-task">Crie <code>app/api/login/route.js</code> com um <code>POST</code> que conta tentativas
+  por IP e devolve <code>429</code> com <code>Retry-After</code> quando passar de cinco. Crie também
+  <code>app/login/page.jsx</code>: com <code>tentativas</code> em seis, ele mostra
+  <code>Conta bloqueada por 15 minutos</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Inicio() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;form action="/entrar"&gt;
+        &lt;input name="usuario" /&gt;
+        &lt;input name="senha" type="password" /&gt;
+        &lt;button type="submit"&gt;Entrar&lt;/button&gt;
+      &lt;/form&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;form action="/entrar"&gt;&lt;input name="usuario"/&gt;&lt;input type="password" name="senha"/&gt;&lt;button type="submit"&gt;Entrar&lt;/button&gt;&lt;/form&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Inicio() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/api/login/route.js
+const contadores = new Map();
+const TETO = 5;
+const JANELA = 15 * 60 * 1000;
+
+export async function POST(request) {
+  const ip = request.headers.get("x-forwarded-for") || "desconhecido";
+  const agora = Date.now();
+  const atual = contadores.get(ip) || { n: 0, inicio: agora };
+  if (agora - atual.inicio &gt; JANELA) {
+    atual.n = 0;
+    atual.inicio = agora;
+  }
+  atual.n += 1;
+  contadores.set(ip, atual);
+  if (atual.n &gt; TETO) {
+    return Response.json(
+      { erro: "muitas tentativas" },
+      { status: 429, headers: { "Retry-After": "60" } }
+    );
+  }
+  return Response.json({ ok: true });
+}
+
+// app/login/page.jsx
+const tentativas = 6;
+const TETO = 5;
+
+export default function Login() {
+  if (tentativas &gt;= TETO) {
+    return &lt;p&gt;Conta bloqueada por 15 minutos&lt;/p&gt;;
+  }
+  return (
+    &lt;form action="/api/login" method="post"&gt;
+      &lt;input name="usuario" /&gt;
+      &lt;input name="senha" type="password" /&gt;
+      &lt;button type="submit"&gt;Entrar&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<pre class="term">ana@notebook:~/padaria$ npm run build
+
+  ▲ Next.js 16.4.6
+ ✓ Compiled successfully in 1613ms
+ ✓ Generating static pages (3/3)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /api/login
+└ ○ /login
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>Leia a tabela de rotas acima: <code>/api/login</code> aparece como rota própria, ao lado da página
+<code>/login</code>. Um arquivo <code>route.js</code> dentro de <code>app</code> não desenha tela — ele responde
+HTTP. É esse detalhe que faz o Route Handler ser o lugar natural para o limite de uma API, enquanto a página
+cuida da mensagem para a pessoa.</p>
+
+<h2>9. Medindo para calibrar</h2>
+<p>Limite sem medição é chute. Antes de escolher números, olhe o tráfego: quantas requisições por minuto o site
+recebe em média e no pico, quantas por visitante, quantas por rota. Uma consulta no log de acesso já responde
+isso; um gráfico por rota responde melhor. Só então escolha tetos que ficam acima do uso normal e abaixo do
+abuso.</p>
+<p>Depois de publicar, acompanhe três números: quantos <code>429</code> por hora, quais rotas geram esses
+bloqueios e quantos clientes distintos foram bloqueados. Um punhado de <code>429</code> por hora é sinal de que
+o limite está trabalhando; uma enxurrada na rota de produto é sinal de que o teto está baixo ou a chave está
+errada.</p>
+<p>Uma prática que economiza discussão: registrar no log a chave que bateu no limite, o teto aplicado e a rota.
+Quando alguém reclamar, você responde com dados em vez de memória. E deixe os números num arquivo de
+configuração, não espalhados pelo código — a próxima calibragem agradece.</p>
+<div class="cenario">
+<p class="cen-titulo">O limite que ninguém via</p>
+<p>O site da padaria tinha um limite de duas requisições por segundo por IP, aplicado no proxy. Ninguém sabia.
+Quando a Ana publicou a página de cardápio com seis imagens, cada visita passou a fazer oito pedidos, e metade
+dos clientes via imagens quebradas. O limite estava certo para o ataque e errado para o uso: faltava contar as
+imagens antes de escolher o número. Ela subiu o teto, separou um limite próprio para a API e escreveu a regra no
+README.</p>
+</div>
+<p>Vale também pensar no caminho de saída. Se o limite está no proxy, ele não conhece o usuário; se está no
+app, conhece. Muitas arquiteturas usam os dois: o proxy segura a onda bruta, o app aplica a regra fina por
+conta. É mais trabalho e é a diferença entre um site que sobrevive a um pico e um que cai na primeira
+reportagem.</p>
+
+<h2>10. A revisão do limite antes de publicar</h2>
+<p>A conferência é curta e cabe antes do café. Para cada rota que acessa banco ou autentica, existe um teto
+declarado? O contador está num lugar compartilhado, com prazo de expiração? A resposta de recusa é
+<code>429</code> com <code>Retry-After</code>? O log registra chave, rota e teto? As quatro perguntas cobrem o
+essencial.</p>
+<p>Depois, teste com as próprias mãos. Um laço de <code>curl</code> que dispara dez pedidos seguidos deve
+mostrar o comportamento esperado: alguns <code>200</code> e depois <code>429</code>. Se todos passarem, o
+contador não está sendo consultado. Se nenhum passar, o teto está baixo ou o teste anterior deixou o contador
+sujo.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Rota</th><th>Chave</th><th>Teto sugerido</th><th>Resposta</th></tr></thead>
+<tbody>
+<tr><td><code>/api/login</code></td><td>IP e conta</td><td>5 por 15 min (conta), 30 por 15 min (IP)</td><td>429 + <code>Retry-After: 60</code></td></tr>
+<tr><td><code>/cardapio</code></td><td>IP</td><td>60 por minuto</td><td>429 + <code>Retry-After: 10</code></td></tr>
+<tr><td>Busca</td><td>sessão</td><td>20 por minuto</td><td>429 + <code>Retry-After: 30</code></td></tr>
+<tr><td>Pedido (escrita)</td><td>sessão</td><td>3 por minuto</td><td>429 + <code>Retry-After: 60</code></td></tr>
+<tr><td>Webhook de pagamento</td><td>assinatura</td><td>sem limite por IP</td><td>200 ou 401, nunca 429</td></tr>
+</tbody>
+</table>
+</div>
+<p>A última linha é importante: webhook de parceiro não pode receber <code>429</code>, porque ele vai
+retentar e você perde o evento. Ali a defesa é a assinatura do corpo, não o limite. Cada rota tem o seu
+contrato, e o limite é uma peça do contrato — não uma coleira universal.</p>
+<p>Por fim, documente. Uma tabela como a acima no README responde, meses depois, a pergunta que sempre volta:
+“por que esse cliente recebeu 429?”.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o código de recusa</p>
+<div class="ex-code">// o limite estourou: o corpo do pedido está certo, o momento não
+return new Response("muitas tentativas", {
+  status: <input data-answer="429">,
+  headers: { "Retry-After": "60" }
+});</div>
+<p class="ex-dica">Dica: é o código HTTP de “pedidos demais”. Ele avisa que o pedido está bem formado, mas o
+ritmo não é aceito — e é diferente de <code>403</code>, que fala de permissão.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Por que o contador em memória do processo é frágil em
+produção?</p>
+<label><input type="radio" name="q1"> porque o Next não permite guardar estado no servidor</label>
+<label><input type="radio" name="q1"> porque reinícios e múltiplas instâncias fazem o limite valer menos</label>
+<label><input type="radio" name="q1"> porque a memória do servidor é sempre pequena</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual é o problema da janela fixa?</p>
+<label><input type="radio" name="q2"> ela não funciona com Redis</label>
+<label><input type="radio" name="q2"> ela nunca expira o contador</label>
+<label><input type="radio" name="q2"> na virada da janela, o cliente pode fazer o dobro de requisições</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que o cabeçalho <code>Retry-After</code> informa?</p>
+<label><input type="radio" name="q3"> em quantos segundos vale tentar de novo</label>
+<label><input type="radio" name="q3"> quantas tentativas ainda restam na conta</label>
+<label><input type="radio" name="q3"> qual é o teto configurado para aquela rota</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Limite de requisições é uma decisão de projeto tomada antes do trabalho: olhar a chave, contar na janela e
+comparar com o teto. As quatro peças são janela, chave, teto e <code>Retry-After</code>. O contador por janela
+fixa é o mais simples e tem uma borda explorável; a janela deslizante e o token bucket resolvem, sendo o balde
+o que combina com uso real de padaria — rajada curta permitida, média limitada. Guarde o estado fora do processo
+quando houver mais de uma instância, sempre com prazo de expiração. Responda <code>429 Too Many Requests</code>
+com <code>Retry-After</code>, nunca <code>403</code> e nunca <code>200</code> com erro no corpo. Escolha a chave
+com cuidado: IP para o público, conta para o login, sessão para escrita, e um teto global como última camada.
+No login, combine contador por conta, contador por IP, atraso progressivo e mensagem uniforme; o Route Handler
+<code>route.js</code> é o lugar do limite da API, e a página é o lugar da mensagem. Meça antes de calibrar,
+registre no log quem bateu no teto e documente a tabela de limites. Na próxima aula o assunto muda de segurança
+para qualidade: como o TypeScript entra no projeto e o que ele pega antes de o site ir ao ar.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

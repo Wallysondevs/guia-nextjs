@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Imagens (next/image) | Guia Next.js</title>
+<meta name="description" content="Imagens no Next.js com next/image: srcset, sizes, width e height, fill, priority, alt, remotePatterns e os erros que fazem a foto sumir ou empurrar o layout.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Imagens <span class="hl">(next/image)</span></h1>
+<p class="intro">A Ana fotografou o pão francês, salvou a foto em <code>public/pao.jpg</code> com dois
+megabytes e colou um <code>&lt;img&gt;</code> na vitrine. No computador dela ficou ótimo. No celular de um
+cliente, a página abriu sem a foto, o texto se ajeitou de um jeito e, quando a imagem chegou, tudo pulou para
+baixo. Nesta aula ela conhece o <code>next/image</code>, o componente que resolve tamanho, formato, espera e
+espaço reservado — com o mesmo cenário da padaria e sem exigir que você já tenha programado.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que uma foto de 2 MB atrapalha mais do que uma página inteira de texto.</li>
+  <li>O que o <code>&lt;Image&gt;</code> gera de diferente de uma <code>&lt;img&gt;</code> comum.</li>
+  <li>Para que servem <code>width</code>, <code>height</code>, <code>sizes</code> e <code>srcset</code>.</li>
+  <li>Como preencher um espaço com <code>fill</code> sem quebrar a proporção.</li>
+  <li>Quando usar <code>priority</code> — e quando ele só piora a vida.</li>
+  <li>Como liberar imagens de outro domínio e o que fazer quando a foto não aparece.</li>
+</ul>
+</div>
+
+<h2>1. A foto de dois megabytes</h2>
+<p>O celular da Ana tira fotos de 4000 pixels de largura. Ela escolheu uma, salvou como <code>pao.jpg</code> e
+colocou em <code>public/</code>, a pasta de arquivos estáticos do Next: tudo que está ali é servido a partir
+da raiz do site, então <code>public/pao.jpg</code> responde em <code>/pao.jpg</code>. Na vitrine, o
+<code>&lt;img src="/pao.jpg"&gt;</code> funciona. O problema é o que vai junto: 2,3 MB atravessando a conexão
+do cliente, num tamanho que ele não precisa.</p>
+<p>O navegador do celular vai exibir a foto em um espaço de 320 pixels. Ele baixa 4000 e reduz na hora de
+pintar. É como pedir um pão de dois quilos para comer dois pães de cem gramas: chega, mas custa caro. Some a
+isso o segundo problema, que é o pulo: antes de a imagem chegar, o navegador não sabe a altura dela, então
+reserva zero. O texto ocupa o lugar, a foto chega, empurra tudo. Os leitores perdem a linha que estavam lendo;
+o Google anota mais um ponto ruim na métrica de estabilidade visual.</p>
+<p>A terceira dor é a espera. Imagem é o arquivo mais pesado de quase toda página. Enquanto ela não chega, o
+navegador mostra o que tem — e o que ele tem, muitas vezes, é um retângulo vazio ocupando meia tela. Quem
+resolve os três problemas de uma vez é o componente <code>Image</code>, que já vem no Next.</p>
+
+<h2>2. O que o <code>next/image</code> faz</h2>
+<p>O <code>Image</code> não é um componente mágico que substitui a tag: ele gera uma <code>&lt;img&gt;</code>
+normal, com atributos a mais. A diferença está no que esses atributos fazem. Primeiro, ele aponta o
+<code>src</code> para o otimizador do próprio Next (<code>/_next/image</code>), que entrega a imagem no
+tamanho pedido, em formato moderno (WebP ou AVIF quando o navegador aceita) e com compressão de qualidade 75
+por padrão. Segundo, ele monta o <code>srcset</code> com vários tamanhos, e o navegador escolhe o menor que
+serve. Terceiro, ele exige <code>width</code> e <code>height</code> — ou <code>fill</code> —, e é isso que
+reserva o espaço antes de a foto chegar.</p>
+<p>Quarto: ele adiciona <code>loading="lazy"</code> por padrão. “Preguiçoso” quer dizer que a imagem só é
+baixada quando está perto de aparecer na tela. Numa página com vinte produtos, isso economiza dezenove
+downloads para quem só olhou o primeiro. Quinto: ele guarda as imagens otimizadas em cache, então a segunda
+visita é instantânea. E sexto: como é um componente React, aceita <code>className</code>, <code>style</code> e
+as props que você já conhece.</p>
+<p>O ganho é grande, mas o componente não adivinha nada: se você passar uma imagem enorme e pedir um
+<code>width</code> pequeno, o Next entrega o tamanho certo; se você esquecer o <code>alt</code>, ele deixa
+passar e a sua página fica pior para quem usa leitor de tela. As seções abaixo cobrem o que ele cobra de
+você.</p>
+
+<h2>3. A anatomia do componente</h2>
+<p>O uso mínimo tem quatro props. No projeto da Ana, a vitrine fica assim: <code>import Image from
+"next/image";</code> no topo do arquivo e, no JSX,
+<code>&lt;Image src="/pao.jpg" alt="Pão francês na vitrine" width={320} height={200} /&gt;</code>. Repare nas
+chaves em volta dos números: são valores de JavaScript, não texto entre aspas.</p>
+
+<dl class="anatomy">
+<dt>import Image</dt>
+<dd>O componente vem de <code>next/image</code>, não de <code>react</code>. Em projetos antigos você pode ver
+<code>next/legacy/image</code>; não use, é a versão antiga.</dd>
+<dt>src</dt>
+<dd>O caminho da imagem. Para arquivo em <code>public/</code>, começa com barra: <code>/pao.jpg</code>. Também
+aceita um <code>import</code> da imagem, que traz largura e altura junto.</dd>
+<dt>alt</dt>
+<dd>A descrição em texto. É o que o leitor de tela lê e o que aparece se a imagem não carregar. Deixe vazio
+(<code>alt=""</code>) só quando a imagem é puramente decorativa.</dd>
+<dt>width e height</dt>
+<dd>A largura e a altura <em>em pixels</em>, usadas para calcular a proporção e reservar o espaço. Não são o
+tamanho na tela: quem manda nisso é o CSS.</dd>
+<dt>className</dt>
+<dd>A classe que estiliza a imagem como qualquer elemento. <code>w-full h-auto</code> é o par mais comum para
+a foto acompanhar a largura do cartão.</dd>
+</dl>
+
+<p>Uma armadilha de leitura: <code>width={320}</code> não quer dizer “a imagem terá 320 pixels na tela”. Quer
+dizer “a proporção é 320 por 200”, e o navegador usa isso para reservar o espaço. Se o CSS mandar a imagem
+ocupar 100% da largura, ela ocupa e mantém a proporção. Sem o par, o Next não consegue reservar nada — e o
+pulo volta.</p>
+
+<h2>4. O HTML que ele gera</h2>
+<p>Vale ver o resultado antes de decorar props. No site rodando, o componente entrega uma tag com
+<code>srcset</code>, <code>sizes</code> e um caminho que passa pelo otimizador. É este HTML que você vai
+inspecionar quando algo der errado:</p>
+<pre class="term">$ curl -s http://localhost:3000 | grep -o '&lt;img[^&gt;]*&gt;'
+&lt;img alt="Pão francês na vitrine" loading="lazy" width="320" height="200"
+  decoding="async" srcset="/_next/image?url=%2Fpao.jpg&amp;w=384&amp;q=75 1x,
+  /_next/image?url=%2Fpao.jpg&amp;w=640&amp;q=75 2x"
+  src="/_next/image?url=%2Fpao.jpg&amp;w=640&amp;q=75"&gt;
+</pre>
+<p>Três coisas para ler nesse bloco. O <code>srcset</code> com <code>1x</code> e <code>2x</code> diz ao
+navegador: “tenho uma versão de 384 para tela comum e uma de 640 para tela de alta densidade; escolha”. O
+<code>loading="lazy"</code> confirma a espera inteligente. E o <code>src</code> com
+<code>url=%2Fpao.jpg</code> é o caminho original codificado dentro do otimizador — por isso ele “não parece”
+com o seu arquivo, mas é o seu arquivo.</p>
+<p>A versão escrita à mão, sem o componente, serve para entender o mecanismo. É o que a caixa abaixo pede:
+montar o <code>srcset</code> e o <code>sizes</code> que o navegador usa para escolher. Rode, compare com o
+bloco acima e clique em Verificar.</p>
+
+<div class="trynext" data-goal="texto:srcSet=&quot;/pao-320.jpg 320w, /pao-640.jpg 640w&quot;;;texto:sizes=&quot;(max-width: 600px) 100vw, 320px&quot;">
+  <p class="try-task">A foto está servida em um tamanho só. Acrescente <code>srcSet</code> com as duas versões
+  (<code>/pao-320.jpg 320w</code> e <code>/pao-640.jpg 640w</code>) e <code>sizes</code> com
+  <code>(max-width: 600px) 100vw, 320px</code>, para o navegador escolher a menor que serve.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;figure&gt;
+      &lt;img src="/pao-320.jpg" alt="Pão francês na vitrine" width="320" height="200" /&gt;
+      &lt;figcaption&gt;Pão saindo do forno às 6h&lt;/figcaption&gt;
+    &lt;/figure&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;link rel="preload" as="image" href="/pao-320.jpg"/&gt;&lt;/head&gt;&lt;body&gt;&lt;figure&gt;&lt;img src="/pao-320.jpg" alt="Pão francês na vitrine" width="320" height="200"/&gt;&lt;figcaption&gt;Pão saindo do forno às 6h&lt;/figcaption&gt;&lt;/figure&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;figure&gt;
+      &lt;img
+        src="/pao-320.jpg"
+        alt="Pão francês na vitrine"
+        width="320"
+        height="200"
+        srcSet="/pao-320.jpg 320w, /pao-640.jpg 640w"
+        sizes="(max-width: 600px) 100vw, 320px"
+      /&gt;
+      &lt;figcaption&gt;Pão saindo do forno às 6h&lt;/figcaption&gt;
+    &lt;/figure&gt;
+  );
+}</pre>
+</div>
+
+<p>Com o <code>srcset</code> e o <code>sizes</code> no lugar, o navegador do celular baixa a versão de 320
+porque a tela tem 375 pixels; o do computador baixa a de 640. É exatamente o que o <code>Image</code> monta
+sozinho quando você informa <code>width</code> e <code>height</code> — a diferença é que ele ainda converte o
+formato e guarda em cache.</p>
+
+<h2>5. <code>alt</code>: a frase que o leitor de tela ouve</h2>
+<p>O atributo <code>alt</code> é a descrição da imagem. Ele aparece em três situações: quando o leitor de tela
+narra a página para uma pessoa cega, quando a imagem falha e o navegador mostra o texto no lugar, e quando o
+Google indexa a página. Não é enfeite nem opcional por educação: é o único jeito de a foto existir para quem
+não vê.</p>
+<p>Como escrever? Descreva o que a imagem mostra <em>no contexto</em>, sem começar com “imagem de”. Na vitrine
+da padaria, <code>alt="Pão francês na vitrine"</code> resolve. Se a foto é decorativa — um padrão de bolinhas
+no fundo —, <code>alt=""</code> é o correto: o leitor de tela pula, e é isso que se quer. O que não se faz é
+deixar sem <code>alt</code> nenhum: aí o leitor lê o nome do arquivo, e alguém ouve “pao ponto jpg”.</p>
+<p>O componente <code>Image</code> pede <code>alt</code> em toda imagem, mas não impede o esquecimento. Por
+isso o hábito vale mais que a regra: ao colar um <code>&lt;Image&gt;</code>, escreva as quatro props na mesma
+ordem — <code>src</code>, <code>alt</code>, <code>width</code>, <code>height</code>. Na caixa abaixo, a foto
+está sem <code>alt</code> e sem tamanho: conserte as duas coisas de uma vez.</p>
+
+<div class="trynext" data-goal="texto:alt=&quot;Pão francês na vitrine&quot;;;texto:width=&quot;320&quot;">
+  <p class="try-task">A foto do pão está sem descrição e sem dimensões — o layout vai pular quando ela
+  chegar. Acrescente <code>alt="Pão francês na vitrine"</code> e o par <code>width="320" height="200"</code>.
+  Rode e confira o HTML.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;img src="/pao.jpg" /&gt;
+      &lt;p&gt;Pão quentinho todos os dias, das 6h às 19h.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;link rel="preload" as="image" href="/pao.jpg"/&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;img src="/pao.jpg"/&gt;&lt;p&gt;Pão quentinho todos os dias, das 6h às 19h.&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;img src="/pao.jpg" alt="Pão francês na vitrine" width="320" height="200" /&gt;
+      &lt;p&gt;Pão quentinho todos os dias, das 6h às 19h.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare num detalhe da saída: o React 19 coloca um <code>&lt;link rel="preload"&gt;</code> no
+<code>&lt;head&gt;</code> quando encontra uma imagem. Isso é o navegador começando a baixar antes de terminar
+de ler o corpo. Com o <code>Image</code>, o mesmo aviso aparece quando você usa <code>priority</code> — e é
+sobre ele que a seção 8 fala.</p>
+
+<h2>6. <code>width</code> e <code>height</code>: reservar o espaço</h2>
+<p>O par de números existe por uma razão só: dizer ao navegador a proporção da imagem antes de ela chegar. Com
+<code>width="320"</code> e <code>height="200"</code>, o navegador sabe que a caixa é 1,6 vez mais larga que
+alta e reserva essa área. Quando a foto chega, ela entra no espaço já reservado e nada abaixo se mexe. Esse é
+o conserto do pulo que a Ana viu no celular.</p>
+<p>Na tela, quem decide o tamanho é o CSS. A combinação clássica é largura total e altura automática, mantendo
+a proporção: <code>className="w-full h-auto"</code>. Se você fixar largura e altura no CSS, a imagem estica e
+fica achatada — o famoso “pão esparramado”. Se só a largura for fixada e a altura também, a proporção se
+perde. Deixe o navegador calcular a altura a partir da proporção declarada.</p>
+<p>Quando as dimensões não são conhecidas de antemão — foto de um produto que vem do banco, por exemplo —,
+existe o caminho do <code>fill</code>, na próxima seção. E quando a imagem é importada do próprio projeto
+(<code>import pao from "./pao.jpg"</code>), o Next lê o arquivo no build e preenche largura e altura sozinho:
+você escreve só <code>src={pao}</code> e <code>alt</code>.</p>
+
+<h2>7. <code>fill</code>: ocupar o espaço do pai</h2>
+<p>Há casos em que a imagem precisa preencher um bloco cujo tamanho é definido pelo layout — o banner do topo,
+o cartão de produto com altura fixa, a foto de capa. Aí você não quer largura e altura, quer
+<code>fill</code>. Com <code>fill</code>, o componente gera a imagem com posição absoluta, cobrindo todo o
+elemento pai. E aí vem a parte que quase todo mundo esquece: <strong>o pai precisa ter posição relativa</strong>
+e um tamanho definido. Sem isso, a imagem procura o próximo ancestral posicionado e sai voando pela página.</p>
+<p>A marcação fica assim: um <code>&lt;div&gt;</code> com classe e <code>style={{ position: "relative" }}</code>,
+altura definida, e dentro dele o <code>&lt;Image src="/pao.jpg" alt="…" fill sizes="…" /&gt;</code>. O
+<code>sizes</code> é obrigatório na prática: sem ele, o navegador assume que a imagem ocupa a tela inteira e
+baixa uma versão grande demais. A regra é descrever, entre parênteses, como a largura muda — por exemplo
+<code>(max-width: 600px) 100vw, 320px</code>.</p>
+<pre class="term">// app/page.jsx
+&lt;div className="foto" style={{ position: "relative", height: 200 }}&gt;
+  &lt;Image
+    src="/pao.jpg"
+    alt="Pão francês na vitrine"
+    fill
+    sizes="(max-width: 600px) 100vw, 320px"
+  /&gt;
+&lt;/div&gt;
+</pre>
+<p>Na caixa abaixo, a marcação escrita à mão mostra o que o <code>fill</code> produz por baixo: posição
+absoluta, largura e altura em 100% e <code>object-fit: cover</code> para a foto preencher sem achatar. Complete
+o estilo da imagem e veja o HTML.</p>
+
+<div class="trynext" data-goal="texto:object-fit:cover">
+  <p class="try-task">A foto está dentro do bloco, mas com tamanho próprio: sobra espaço e ela não cobre a
+  área. Aplique no <code>&lt;img&gt;</code> o estilo que o <code>fill</code> usa — <code>position: absolute</code>,
+  <code>inset: 0</code>, <code>width</code> e <code>height</code> em <code>100%</code> e
+  <code>objectFit: "cover"</code> — e rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;div className="foto" style={{ position: "relative", height: 200 }}&gt;
+      &lt;img src="/pao.jpg" alt="Pão francês na vitrine" width="320" height="200" /&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;link rel="preload" as="image" href="/pao.jpg"/&gt;&lt;/head&gt;&lt;body&gt;&lt;div class="foto" style="position:relative;height:200px"&gt;&lt;img src="/pao.jpg" alt="Pão francês na vitrine" width="320" height="200"/&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;div className="foto" style={{ position: "relative", height: 200 }}&gt;
+      &lt;img
+        src="/pao.jpg"
+        alt="Pão francês na vitrine"
+        width="320"
+        height="200"
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "cover"
+        }}
+      /&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>O valor <code>cover</code> é o que faz a foto preencher o espaço sem deformar: o navegador corta o excesso
+nas laterais. <code>contain</code> faria o contrário — caberia inteira, com faixas vazias. Para foto de
+produto em cartão, <code>cover</code>; para logotipo, <code>contain</code>. E note que o
+<code>width</code>/<code>height</code> continuam ali: mesmo com <code>fill</code>, eles ajudam o navegador a
+conhecer a proporção original.</p>
+
+<h2>8. <code>priority</code>: a foto do topo</h2>
+<p>O <code>loading="lazy"</code> padrão é ótimo para o que está abaixo da dobra. Para a imagem principal —
+aquela que o cliente vê primeiro, chamada de LCP nas métricas do Google —, esperar é o pior negócio: ela é a
+última a ser pedida e a primeira a ser notada. Nesses casos, o componente aceita <code>priority</code>, que
+faz três coisas: tira o <code>loading="lazy"</code>, coloca prioridade alta na requisição e adiciona um
+<code>&lt;link rel="preload"&gt;</code> no <code>&lt;head&gt;</code>.</p>
+<pre class="term">// a foto principal da vitrine
+&lt;Image
+  src="/pao.jpg"
+  alt="Pão francês na vitrine"
+  width={320}
+  height={200}
+  priority
+/&gt;
+
+// o que aparece no &lt;head&gt; do HTML:
+&lt;link rel="preload" as="image" imagesrcset="/_next/image?url=%2Fpao.jpg&amp;amp;w=384&amp;amp;q=75 1x,
+  /_next/image?url=%2Fpao.jpg&amp;amp;w=640&amp;amp;q=75 2x"&gt;
+</pre>
+<p>A regra prática é uma imagem por página com <code>priority</code>, no máximo duas. Se você marcar todas,
+nenhuma é prioridade: o navegador disputa as conexões, a rede do cliente engasga e o tempo até a primeira
+pintura piora. As demais — a foto do segundo produto, o selo do rodapé, o ícone da promoção — ficam com o
+comportamento padrão e baixam quando chegam perto da tela.</p>
+<p>No Next 16, o <code>priority</code> passou a ser considerado obsoleto em favor de <code>preload</code>: a
+prop nova faz o mesmo trabalho (requisição prioritária e <code>&lt;link rel="preload"&gt;</code> no
+<code>&lt;head&gt;</code>) e aceita ser escrita sem valor. O <code>priority</code> continua funcionando e é o
+nome que você vai encontrar em quase todo código existente, então não se assuste ao vê-lo em tutorial antigo.
+A regra prática é escolher um dos dois por projeto e não misturar os dois na mesma imagem: o efeito é o mesmo,
+e a mistura só gera aviso no console.</p>
+
+<h2>9. Imagens de fora e os erros de cada dia</h2>
+<p>Imagem que mora em outro domínio precisa de autorização explícita no <code>next.config.mjs</code>. O motivo
+é segurança e desempenho: o otimizador só busca de endereços que você declarou, então ninguém usa a sua
+infraestrutura para redimensionar arquivos alheios. A configuração atual usa <code>remotePatterns</code>:</p>
+<pre class="term">// next.config.mjs
+const nextConfig = {
+  images: {
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "cdn.padariadaana.test",
+        pathname: "/fotos/**",
+      },
+    ],
+  },
+};
+
+export default nextConfig;
+</pre>
+<p>Com isso, <code>src="https://cdn.padariadaana.test/fotos/pao.jpg"</code> funciona. Qualquer outro domínio
+falha com uma mensagem que cita <code>hostname</code> e manda configurar — é o erro mais comum de quem copia um
+código de exemplo com imagens externas. Depois de mexer nesse arquivo, reinicie o servidor de desenvolvimento:
+<code>next.config.mjs</code> não entra no recarregamento automático.</p>
+<div class="cenario">
+<p class="cen-titulo">A foto “não existe” mesmo estando na pasta</p>
+<p>A Ana salvou em <code>public/img/pao.jpg</code> e escreveu <code>src="public/img/pao.jpg"</code>. O
+navegador pede <code>/public/img/pao.jpg</code> e recebe 404, porque a pasta <code>public</code> é a raiz: o
+caminho certo é <code>/img/pao.jpg</code>. Regra: no <code>src</code>, o que está dentro de
+<code>public/</code> perde o nome da pasta.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O erro que fala de <code>width</code></p>
+<p><code>Image with src "/pao.jpg" is missing required "width" property</code> aparece quando falta
+<code>width</code> e <code>height</code> e a imagem não é <code>fill</code>. É um erro que interrompe a
+renderização, não um aviso. Conserto: informar os dois números (ou importar a imagem, que traz os dois, ou usar
+<code>fill</code> com pai posicionado).</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A imagem aparece esticada</p>
+<p>O HTML está certo e a foto parece um pão achatado. Quase sempre é CSS: uma regra com
+<code>width</code> e <code>height</code> fixos no arquivo de estilo vence a proporção calculada pelo
+componente. Deixe a altura automática — <code>height: auto</code> — e o navegador respeita a proporção
+declarada nas props.</p>
+</div>
+
+<h2>10. <code>&lt;img&gt;</code> ou <code>&lt;Image&gt;</code>?</h2>
+<p>Nem toda imagem precisa do componente. Um ícone que já é SVG, uma imagem que vem pronta de um sistema de
+terceiros, um GIF animado que o otimizador não deve tocar: nesses casos a <code>&lt;img&gt;</code> comum é a
+escolha certa, e o próprio componente aceita <code>unoptimized</code> quando você quer o componente mas não a
+otimização. A tabela ajuda a decidir.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Situação</th><th>Use</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>Foto de produto em <code>public/</code></td><td><code>&lt;Image&gt;</code></td><td>tamanhos, formato moderno e espaço reservado</td></tr>
+<tr><td>Ícone ou logotipo vetorial</td><td>SVG inline ou <code>&lt;Image&gt;</code></td><td>vetor não precisa de otimização de bitmap</td></tr>
+<tr><td>Imagem de outro domínio</td><td><code>&lt;Image&gt;</code> com <code>remotePatterns</code></td><td>passa pelo otimizador com autorização</td></tr>
+<tr><td>GIF animado</td><td><code>&lt;img&gt;</code> ou <code>unoptimized</code></td><td>a otimização quebra a animação</td></tr>
+<tr><td>Banner de fundo (CSS)</td><td><code>background-image</code></td><td>não é conteúdo; é decoração</td></tr>
+</tbody>
+</table>
+</div>
+<p>E as props que você vai usar de verdade, em ordem de frequência: <code>src</code>, <code>alt</code>,
+<code>width</code>, <code>height</code>, <code>className</code>, <code>sizes</code>, <code>priority</code>,
+<code>fill</code>, <code>quality</code> e <code>placeholder</code>. Só essas dez cobrem praticamente todo site
+de padaria, de loja e de blog.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Prop</th><th>Para que serve</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>width</code> / <code>height</code></td><td>proporção e espaço reservado</td><td>toda imagem com tamanho conhecido</td></tr>
+<tr><td><code>fill</code></td><td>ocupar o pai posicionado</td><td>banner, capa, cartão de altura fixa</td></tr>
+<tr><td><code>sizes</code></td><td>dizer a largura real na tela</td><td>sempre que usar <code>fill</code> ou largura fluida</td></tr>
+<tr><td><code>priority</code></td><td>baixar antes, sem esperar</td><td>a imagem principal do topo</td></tr>
+<tr><td><code>quality</code></td><td>compressão (75 por padrão)</td><td>quando a foto tem detalhe que a compressão perde</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a imagem da vitrine</p>
+<div class="ex-code">import Image from "next/image";
+
+export default function Home() {
+  return (
+    &lt;Image
+      src="/pao.jpg"
+      <input data-answer="alt">="Pão francês na vitrine"
+      width={<input data-answer="320">}
+      height={200}
+      <input data-answer="priority">
+    /&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: o primeiro buraco é a prop que descreve a imagem para leitores de tela; o segundo é a
+largura em pixels, sem aspas porque é número; o terceiro é a prop que tira a espera da imagem principal do
+topo.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Para que servem <code>width</code> e <code>height</code> no
+<code>&lt;Image&gt;</code>?</p>
+<label><input type="radio" name="q1"> para fixar o tamanho da imagem na tela, em pixels</label>
+<label><input type="radio" name="q1"> para declarar a proporção e reservar o espaço antes do download</label>
+<label><input type="radio" name="q1"> para o Next saber em que pasta a imagem está</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Você usou <code>fill</code> e a imagem saiu voando pela
+página. O que faltou?</p>
+<label><input type="radio" name="q2"> a prop <code>priority</code></label>
+<label><input type="radio" name="q2"> a prop <code>quality</code> com valor 100</label>
+<label><input type="radio" name="q2"> um pai com <code>position: relative</code> e altura definida</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual é o caminho certo para a foto em
+<code>public/img/pao.jpg</code>?</p>
+<label><input type="radio" name="q3"> <code>src="/img/pao.jpg"</code></label>
+<label><input type="radio" name="q3"> <code>src="public/img/pao.jpg"</code></label>
+<label><input type="radio" name="q3"> <code>src="./public/img/pao.jpg"</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Uma foto pesada custa três coisas ao visitante: bytes que ele não precisa, espaço não reservado e espera
+para o que ele veio ver. O <code>next/image</code> resolve as três gerando uma <code>&lt;img&gt;</code> com
+<code>srcset</code>, <code>sizes</code>, formato moderno e <code>loading="lazy"</code>, sempre a partir de
+<code>width</code> e <code>height</code> — que não são o tamanho na tela, e sim a proporção usada para reservar
+o espaço. O <code>alt</code> é obrigatório na prática: é a imagem para quem não vê. Quando o bloco manda no
+tamanho, use <code>fill</code> com um pai <code>position: relative</code> e dimensões definidas, mais
+<code>sizes</code> descrevendo a largura real. A imagem principal do topo ganha <code>priority</code>; todas as
+outras ficam na espera. Imagem de outro domínio pede <code>remotePatterns</code> no
+<code>next.config.mjs</code> e reinício do servidor. E, se a foto não aparece, confira o caminho sem
+<code>public</code> antes de qualquer outra coisa. Na próxima aula, os ícones: quando o SVG resolve o que a
+foto não resolve.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

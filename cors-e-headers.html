@@ -487,7 +487,7 @@ Handler. Tentar escrever cookie dentro de um Server Component dá erro, e isso �
 nome do método, em maiúsculas. O pedido chega como um objeto <code>Request</code> padrão da web; a
 resposta sai como <code>Response</code> (ou <code>NextResponse</code>, que é a versão do Next com
 açúcar).</p>
-<pre class="term">// app/api/pedidos/route.js
+<pre class="syntax">// app/api/pedidos/route.js
 import { NextResponse } from "next/server";
 
 const permitidas = ["https://painel.loja.test", "https://caixa.loja.test"];
@@ -629,9 +629,9 @@ mandou.</p>
     }
   });
 }</div>
-<p class="ex-dica">Dica: o nome da função é o método HTTP, em maiúsculas, e o header termina com a
-palavra que dá nome à trinca da seção 2. Sem o segundo, o navegador continua bloqueando a leitura mesmo
-com o status <code>200</code>.</p>
+<p class="ex-dica">Dica: o nome da função é o método HTTP, em maiúsculas; o header é
+<code>Access-Control-Allow-</code> seguido da palavra inglesa para “origem”, com maiúscula inicial. Sem o
+segundo, o navegador continua bloqueando a leitura mesmo com o status <code>200</code>.</p>
 </div>
 
 <div class="mc" data-answer="2"><p class="mc-q">1. O site está em <code>http://localhost:3000</code> e o

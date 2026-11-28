@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convenções de arquivo | Guia Next.js</title>
+<meta name="description" content="Consulta rápida das convenções de arquivo do Next.js: page, layout, loading, error, not-found, route, pastas privadas e os arquivos que ficam fora de app.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Convenções de <span class="hl">arquivo</span></h1>
+<p class="intro">A Ana passou uma tarde inteira com o app da padaria quebrado por causa de uma maiúscula: o
+arquivo se chamava <code>Page.jsx</code> e o Next esperava <code>page.jsx</code>. Nenhum erro vermelho, nenhuma
+pista — só uma página que não existia. Esta é a página de consulta sobre esse tipo de regra: os nomes que o
+Next reconhece, em que pasta cada um vive, o que cada um devolve e o que acontece quando o nome está quase
+certo. Quase certo, aqui, é errado. Guarde esta página ao lado do editor e consulte antes de inventar um nome
+novo.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>As sete convenções de arquivo dentro de <code>app</code> e o papel de cada uma.</li>
+  <li>Como o nome é lido: minúsculas, nome exato, extensão aceita.</li>
+  <li>O que o Next ignora — e como guardar código junto das rotas sem criar rota.</li>
+  <li>Os arquivos de metadado: ícone, imagem de compartilhamento, sitemap e robots.</li>
+  <li>Os arquivos que moram fora de <code>app</code> e configuram o projeto inteiro.</li>
+  <li>Os cinco erros de nome que custam mais tempo e como reconhecer cada um.</li>
+</ul>
+</div>
+
+<h2>1. Uma convenção é um contrato de nome</h2>
+<p>O Next não pergunta o que o seu arquivo faz: ele olha o nome. Se dentro de <code>app</code> existir um
+arquivo chamado <code>page.jsx</code>, aquela pasta é uma rota. Se existir <code>layout.jsx</code>, aquela
+pasta tem um embrulho. Se existir <code>bolo.jsx</code>, não acontece nada — e é bom que não aconteça, porque
+você pode guardar componentes ali sem virar endereço.</p>
+<p>Três regras valem para todos: o arquivo fica <strong>dentro de <code>app</code></strong> (ou na raiz do
+projeto, no caso dos arquivos de configuração), o nome é <strong>exatamente</strong> o da lista, e o nome é
+<strong>minúsculo</strong>. A extensão pode ser <code>.jsx</code>, <code>.js</code>, <code>.tsx</code> ou
+<code>.ts</code> — mas só uma por pasta: ter <code>page.jsx</code> e <code>page.tsx</code> juntos é erro de
+build.</p>
+<p>Por que convenção em vez de configuração? Porque o mapa do site fica visível no explorador de arquivos. Quem
+abre o projeto vê as rotas antes de abrir o código, e o editor consegue levar direto ao arquivo certo. O preço
+é a rigidez: um acento, uma maiúscula ou um “s” a mais transformam a rota em arquivo invisível.</p>
+<pre class="term">$ find app -type f | sort
+
+app/(loja)/page.jsx
+app/cartao/[id]/page.jsx
+app/layout.jsx
+app/loading.jsx
+app/not-found.jsx
+app/produtos/layout.jsx
+app/produtos/page.jsx
+app/api/cartoes/route.js
+</pre>
+<p>Repare no que <em>não</em> está na lista: nenhum arquivo de configuração de rota, nenhum registro. A pasta
+é o registro. E repare no <code>route.js</code> dentro de <code>app/api</code>: ele não devolve tela, devolve
+HTTP puro — voltamos a ele na seção 6.</p>
+
+<h2>2. <code>page.jsx</code>: é ele que faz a rota existir</h2>
+<p>Uma pasta sem <code>page.jsx</code> é um pedaço de caminho, não um endereço. Você pode ter
+<code>app/produtos/</code> com um <code>layout.jsx</code> e subpastas, e mesmo assim <code>/produtos</code>
+não existirá enquanto não houver <code>page.jsx</code> naquela pasta. A página é o arquivo que responde ao
+pedido.</p>
+<p>O componente exportado por padrão é o que aparece. Não há um <code>render</code> nem um retorno de string
+HTML: é uma função que devolve JSX (ou <code>null</code>, quando você não quer desenhar nada). Ela pode ser
+<code>async</code>, e no Next 16 quase sempre é, porque busca dados antes de desenhar.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Onde</th><th>O que faz</th></tr></thead>
+<tbody>
+<tr><td><code>page.jsx</code></td><td>pasta da rota</td><td>a tela do endereço; faz a rota existir</td></tr>
+<tr><td><code>layout.jsx</code></td><td>pasta da rota</td><td>embrulho que persiste; só o da raiz tem <code>&lt;html&gt;</code></td></tr>
+<tr><td><code>template.jsx</code></td><td>pasta da rota</td><td>embrulho que remonta a cada navegação</td></tr>
+<tr><td><code>loading.jsx</code></td><td>pasta da rota</td><td>esqueleto durante a busca de dados</td></tr>
+<tr><td><code>error.jsx</code></td><td>pasta da rota</td><td>tela de erro do segmento; exige <code>"use client"</code></td></tr>
+<tr><td><code>not-found.jsx</code></td><td>pasta da rota</td><td>tela para <code>notFound()</code> e para URL inexistente</td></tr>
+<tr><td><code>route.js</code></td><td>pasta da rota</td><td>resposta HTTP crua (JSON, texto, XML)</td></tr>
+</tbody>
+</table>
+</div>
+<dl class="anatomy">
+<dt>export default</dt>
+<dd>A obrigação de todo arquivo reservado. Sem <code>default</code>, o Next não encontra o componente e o build
+para com “must export a default React component”.</dd>
+<dt>async function</dt>
+<dd>O componente de página pode ser assíncrono, porque roda no servidor. É o que permite buscar dados com
+<code>await</code> antes de desenhar.</dd>
+<dt>return JSX</dt>
+<dd>O que sai do componente é a tela daquele endereço, já resolvida. Não existe arquivo HTML separado nem
+<code>document.getElementById</code>.</dd>
+<dt>props params</dt>
+<dd>Nas rotas com colchetes, o valor do segmento chega aqui — como promessa, no Next 16. Nas rotas estáticas,
+essa prop nem é usada.</dd>
+<dt>return null</dt>
+<dd>Devolver nada é permitido e desenha uma tela vazia dentro do layout. Serve para página que só redireciona
+ou que depende de checagem antes de existir.</dd>
+</dl>
+
+<p>A caixa abaixo mostra o erro mais bobo e mais caro: o arquivo está lá, o componente está certo, e a rota
+não existe porque o nome começa com maiúscula. Rode, leia a tabela de rotas e conserte o nome.</p>
+
+<div class="trynext" data-goal="texto:/produtos">
+  <p class="try-task">A pasta <code>app/produtos</code> existe, mas o arquivo dentro dela é
+  <code>Page.jsx</code> — maiúscula não é convenção. Renomeie para <code>page.jsx</code> e rode de novo: a
+  rota <code>/produtos</code> tem de aparecer na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/produtos/Page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Lista de pães&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Lista de pães&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Vale notar que o arquivo <code>Page.jsx</code> não gerou nem aviso. O Next o trata como código qualquer:
+não é rota, não é erro, não é nada. Quando uma rota “desaparece”, a primeira coisa a fazer é listar os
+arquivos e conferir letra por letra — inclusive a extensão, porque <code>page.js</code> serve, mas
+<code>page.jsxx</code> não.</p>
+
+<h2>3. <code>layout.jsx</code> e <code>template.jsx</code></h2>
+<p>Layout é embrulho. Ele recebe <code>children</code> e devolve o que fica em volta: cabeçalho, menu, rodapé,
+barra lateral. A diferença para uma página é que o layout <em>não</em> é desmontado quando o filho muda — se o
+visitante vai de <code>/produtos/7</code> para <code>/produtos/8</code>, o layout continua o mesmo e só o
+miolo troca.</p>
+<p>Só o layout da raiz pode devolver <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>. Um layout de
+subpasta devolve <code>&lt;div&gt;</code>, <code>&lt;section&gt;</code> ou
+<code>&lt;nav&gt;</code>. Se você repetir as tags de documento, o navegador recebe dois documentos na mesma
+resposta e o React reclama de aninhamento inválido.</p>
+<p>O <code>template.jsx</code> é o irmão impaciente do layout: mesma assinatura, mesma prop
+<code>children</code>, mas uma instância nova a cada navegação. Use quando precisar que o estado do embrulho
+zere — animação de entrada, formulário que não pode guardar valor entre páginas, contagem de visita por
+segmento.</p>
+<div class="cenario">
+<p class="cen-titulo">O menu que pisca a cada clique</p>
+<p>A Ana colocou a barra lateral num <code>template.jsx</code> e estranhou que ela recarregue a cada
+navegação, perdendo a posição de rolagem. Não era bug: era a diferença entre template e layout. Menu, que deve
+ficar parado, vai no <code>layout.jsx</code>; o que precisa renascer vai no template.</p>
+</div>
+<p>Um projeto pode ter vários layouts na mesma árvore: o da raiz, um de <code>app/produtos</code>, outro de
+<code>app/produtos/[id]</code>. Eles se aninham na ordem das pastas, e o <code>children</code> de cada um é o
+resultado do próximo. É a estrutura mais parecida com uma boneca russa que você vai encontrar no
+front-end.</p>
+
+<h2>4. <code>loading.jsx</code> e <code>error.jsx</code></h2>
+<p><code>loading.jsx</code> embrulha o segmento num <code>Suspense</code>: enquanto o servidor busca dados,
+aparece aquela tela. Ele funciona em navegação entre páginas; no primeiro carregamento, o navegador mostra o
+que veio do servidor — e, se a página for estática, nem existe espera para esconder.</p>
+<p><code>error.jsx</code> é a tela de erro do segmento e dos filhos. Precisa de <code>"use client"</code>,
+porque quem captura a exceção é o React no navegador. Recebe duas props: <code>error</code> (o que aconteceu) e
+<code>reset</code> (uma função que tenta desenhar de novo, útil para erro passageiro de rede).</p>
+<p>Existe ainda <code>global-error.jsx</code>, que substitui até o layout raiz quando o próprio documento
+quebra. Como ele toma o lugar de tudo, tem de devolver <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code> — a única exceção além do layout raiz.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Quando aparece</th><th>Cobre o quê</th></tr></thead>
+<tbody>
+<tr><td><code>loading.jsx</code></td><td>enquanto o segmento carrega</td><td>o segmento e os filhos</td></tr>
+<tr><td><code>error.jsx</code></td><td>quando algo lança erro abaixo dele</td><td>o segmento e os filhos, não o próprio layout</td></tr>
+<tr><td><code>global-error.jsx</code></td><td>quando o layout raiz quebra</td><td>o documento inteiro; devolve <code>&lt;html&gt;</code></td></tr>
+<tr><td><code>not-found.jsx</code></td><td>quando alguém chama <code>notFound()</code></td><td>o segmento e os filhos</td></tr>
+</tbody>
+</table>
+</div>
+<p>Um erro de nome comum nesta família: chamar o arquivo de <code>erro.jsx</code>. O Next não conhece essa
+palavra, o arquivo vira código comum e o visitante continua vendo a tela feia padrão. As convenções são em
+inglês e não têm tradução.</p>
+
+<h2>5. <code>not-found.jsx</code> e o <code>notFound()</code></h2>
+<p>Existem dois caminhos para a tela de “não encontrado”. O primeiro: o visitante digita um endereço que não
+casa com rota nenhuma, e o Next procura o <code>app/not-found.jsx</code> mais próximo. O segundo: o seu código
+decide que aquilo não existe — busca o produto, não acha e chama <code>notFound()</code>.</p>
+<p>A segunda forma é a que importa no dia a dia, porque transforma um 500 em 404. Sem ela, acessar
+<code>produto.nome</code> de um resultado vazio estoura, e o visitante recebe a tela de erro do servidor. Com
+ela, recebe uma página explicando o que houve e um link para continuar navegando.</p>
+<p>Você pode ter um <code>not-found.jsx</code> por segmento: um em <code>app/cartao</code> e outro na raiz. O
+mais próximo vence. Assim, quem se perde dentro do quadro volta para o quadro — e quem se perde no site todo
+volta para a página inicial.</p>
+<div class="cenario">
+<p class="cen-titulo">O 404 que virou 500</p>
+<p>O cartão 12 foi apagado e a Dona Inês abriu o link antigo. A página buscou o cartão, veio
+<code>undefined</code> e o componente estourou ao ler <code>cartao.titulo</code>. Resultado: tela de erro e
+status 500. O conserto é o <code>if (!cartao) notFound()</code> antes de qualquer leitura, e um
+<code>not-found.jsx</code> que ofereça o caminho de volta.</p>
+</div>
+<p>Detalhe de SEO que vale registrar: <code>notFound()</code> responde 404 de verdade. Uma tela bonita de “não
+encontramos” servida com status 200 é pior que a feia, porque robôs de busca entendem que a página existe e a
+indexam aos milhares.</p>
+
+<h2>6. <code>route.js</code> e o conflito com <code>page.jsx</code></h2>
+<p>Quando a resposta não é HTML, o arquivo é <code>route.js</code>. Ele exporta funções com nome de método
+HTTP — <code>GET</code>, <code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code>,
+<code>OPTIONS</code>, <code>HEAD</code> — e devolve uma <code>Response</code>. O método que não estiver
+exportado responde 405 automaticamente.</p>
+<p>A regra que mais gera erro: <code>page.jsx</code> e <code>route.js</code> não podem conviver na mesma
+pasta. O endereço responde uma coisa ou outra, e o build avisa com clareza. Se você tem
+<code>app/api/cartoes/route.js</code> e quer uma tela em <code>/api/cartoes</code>, escolha outro caminho para
+a tela.</p>
+<p>E a escolha entre os dois é conceitual: página quando o ser humano lê; route handler quando o programa lê.
+Para o próprio componente de cliente pedir dados, prefira Server Action — mais curto e sem URL pública. Para
+webhook, integração de terceiro e API que outras empresas consomem, <code>route.js</code>.</p>
+
+<h2>7. O que o Next ignora — e como isso ajuda</h2>
+<p>Todo arquivo com nome fora da lista é ignorado como rota. Isso permite co-localizar: guardar o componente
+do cartão em <code>app/cartao/_components/cartao.jsx</code> e importar de lá, sem criar endereço. A pasta com
+underscore, <code>_components</code>, é uma <strong>pasta privada</strong>: ela e todo o seu conteúdo ficam
+fora do roteamento, mesmo que tenham <code>page.jsx</code> dentro.</p>
+<p>São dois níveis de proteção. O nome do arquivo protege o arquivo; a pasta privada protege a árvore inteira.
+Use quando tiver componentes, utilitários, testes e arquivos de exemplo que pertencem visualmente à rota mas
+não devem ser acessíveis.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Caminho</th><th>Vira rota?</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td><code>app/produtos/page.jsx</code></td><td>sim, <code>/produtos</code></td><td>nome reservado na pasta certa</td></tr>
+<tr><td><code>app/produtos/pagina.jsx</code></td><td>não</td><td><code>pagina</code> não é convenção</td></tr>
+<tr><td><code>app/produtos/Page.jsx</code></td><td>não</td><td>convenção é minúscula</td></tr>
+<tr><td><code>app/_rascunhos/produtos/page.jsx</code></td><td>não</td><td>pasta privada sai do roteamento</td></tr>
+<tr><td><code>app/(loja)/produtos/page.jsx</code></td><td>sim, <code>/produtos</code></td><td>grupo organiza sem entrar na URL</td></tr>
+<tr><td><code>app/produtos/cartao.jsx</code></td><td>não</td><td>nome livre; é só um componente</td></tr>
+</tbody>
+</table>
+</div>
+<p>A caixa abaixo exercita a consequência mais surpreendente dessa lista: uma pasta com layout e sem página
+continua não sendo rota. O layout existe, o componente compila, e <code>/produtos</code> não responde. Crie o
+<code>page.jsx</code> que falta e o endereço aparece.</p>
+
+<div class="trynext" data-goal="texto:Lista de pães;;rota:/produtos" data-rota="/produtos">
+  <p class="try-task">A pasta <code>app/produtos</code> tem <code>layout.jsx</code>, mas nenhum
+  <code>page.jsx</code> — então a rota não existe e a tabela só mostra <code>/</code>. Acrescente
+  <code>app/produtos/page.jsx</code> com o título <code>Lista de pães</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/produtos/layout.jsx
+export default function ProdutosLayout({ children }) {
+  return (
+    &lt;section&gt;
+      &lt;h2&gt;Catálogo&lt;/h2&gt;
+      {children}
+    &lt;/section&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/produtos/layout.jsx
+export default function ProdutosLayout({ children }) {
+  return (
+    &lt;section&gt;
+      &lt;h2&gt;Catálogo&lt;/h2&gt;
+      {children}
+    &lt;/section&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Lista de pães&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Note o que a tabela dizia antes: <code>/</code> e <code>/_not-found</code>. Nem sinal de
+<code>/produtos</code>, apesar de a pasta existir e o layout estar impecável. É a prova de que no App Router a
+rota nasce do arquivo reservado, não da pasta. Corolário prático: antes de procurar erro no componente,
+confira se existe o <code>page.jsx</code> — e, se existir, se o nome está exatamente assim.</p>
+
+<h2>8. Arquivos de metadado</h2>
+<p>Dentro de <code>app</code> existem convenções que não desenham tela nem respondem JSON: elas geram metadados
+para o navegador e para quem compartilha o link. O Next reconhece o nome e monta a tag sozinho, sem você
+escrever <code>&lt;link&gt;</code> nenhum.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>O que gera</th></tr></thead>
+<tbody>
+<tr><td><code>icon.svg</code> ou <code>favicon.ico</code></td><td>o ícone da aba do navegador</td></tr>
+<tr><td><code>apple-icon.png</code></td><td>o ícone ao salvar na tela inicial do iPhone</td></tr>
+<tr><td><code>opengraph-image.png</code></td><td>a imagem de prévia ao compartilhar no WhatsApp e redes</td></tr>
+<tr><td><code>sitemap.js</code></td><td>a lista de endereços para os robôs de busca</td></tr>
+<tr><td><code>robots.js</code></td><td>as regras de quem pode rastrear o quê</td></tr>
+<tr><td><code>manifest.js</code></td><td>o manifesto de aplicativo instalável</td></tr>
+</tbody>
+</table>
+</div>
+<p>Esses arquivos também podem ficar na raiz do projeto, não só em <code>app</code>, e valem para o site
+inteiro. Os de imagem (<code>.png</code>, <code>.svg</code>) podem virar código quando o nome termina em
+<code>.js</code> — útil para gerar a imagem de compartilhamento com o título do produto, em vez de manter um
+arquivo parado no repositório.</p>
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully in 1611ms
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /produtos
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>A tabela de rotas não lista <code>icon.svg</code> nem <code>sitemap.js</code> — eles não são rotas de
+página, e sim metadados que o Next pendura no HTML ou publica em um endereço fixo. Se você espera ver
+<code>/sitemap.xml</code> na tabela e não vê, não é erro: o arquivo existe e responde, só não entra na lista
+de páginas.</p>
+
+<h2>9. Os arquivos que moram fora de <code>app</code></h2>
+<p>Nem tudo é convenção de rota. Alguns arquivos ficam na raiz do projeto, ao lado de
+<code>package.json</code>, e configuram o projeto inteiro. Eles não criam endereços e não aparecem na tabela
+de rotas.</p>
+<p>O mais conhecido é <code>next.config.js</code> (ou <code>next.config.mjs</code>,
+<code>next.config.ts</code>): redirecionamentos, cabeçalhos, pastas de imagens permitidas, prefixo de caminho.
+Depois vêm <code>middleware.js</code>, que roda antes das rotas para checar sessão e reescrever caminho;
+<code>instrumentation.js</code>, para inicializar monitoramento; e a pasta <code>public/</code>, cujos
+arquivos são servidos na raiz sem passar por rota — <code>public/logo.png</code> responde em
+<code>/logo.png</code>.</p>
+<pre class="term">$ ls -a
+
+.env.local       next.config.js     public/
+.gitignore       package.json       tsconfig.json
+app/             node_modules/      middleware.js
+</pre>
+<p>Uma confusão clássica: colocar <code>logo.png</code> dentro de <code>app</code> e esperar que ele responda
+em <code>/logo.png</code>. Não responde. Arquivo estático de site vai em <code>public/</code>; o que está em
+<code>app</code> só existe se for convenção. E <code>.env.local</code> guarda segredo — nunca entra no
+repositório, e variável sem o prefixo <code>NEXT_PUBLIC_</code> não chega ao navegador.</p>
+<dl class="anatomy">
+<dt>next.config.js</dt>
+<dd>A configuração do projeto: redirecionamentos, cabeçalhos, <code>basePath</code>, imagens permitidas.
+Mudou, reinicie o servidor.</dd>
+<dt>middleware.js</dt>
+<dd>Roda antes das rotas, em toda requisição que casa com o padrão. Serve para checar sessão, reescrever
+caminho e responder cedo.</dd>
+<dt>public/</dt>
+<dd>Arquivos servidos na raiz, sem rota: <code>public/logo.png</code> responde em <code>/logo.png</code>. Não
+entra na tabela de rotas e não passa por componente.</dd>
+<dt>instrumentation.js</dt>
+<dd>O gancho de inicialização do servidor: abre monitoramento, registra métrica, prepara conexão. Roda uma vez,
+quando o processo sobe.</dd>
+<dt>.env.local</dt>
+<dd>As variáveis de ambiente da máquina. Sem o prefixo <code>NEXT_PUBLIC_</code>, o valor existe só no servidor
+— e é assim que segredo continua segredo.</dd>
+</dl>
+
+<p>Outro ponto: mudar qualquer arquivo dessa lista exige reiniciar o servidor de desenvolvimento. O Next lê a
+configuração uma vez, na subida. Se você alterou <code>next.config.js</code> e o comportamento não mudou,
+<code>Ctrl+C</code> e <code>npm run dev</code> de novo antes de duvidar do código.</p>
+
+<h2>10. Consulta rápida e os erros de nome</h2>
+<p>A tabela final junta sintoma e conserto. Ela é a parte que você vai consultar mais vezes, porque erro de
+convenção raramente vem com mensagem clara — o arquivo simplesmente não existe para o Next.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Causa</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>a rota não aparece na tabela</td><td><code>Page.jsx</code> com maiúscula</td><td>renomear para <code>page.jsx</code></td></tr>
+<tr><td>a rota some quando entrou numa pasta nova</td><td>pasta começa com <code>_</code></td><td>tirar o underscore do caminho</td></tr>
+<tr><td>erro “must export a default React component”</td><td>componente exportado com nome</td><td>usar <code>export default</code></td></tr>
+<tr><td>erro “both page and route”</td><td><code>page.jsx</code> e <code>route.js</code> na mesma pasta</td><td>separar em endereços diferentes</td></tr>
+<tr><td>o menu aparece duas vezes</td><td>dois layouts devolvendo <code>&lt;html&gt;</code></td><td>só o layout raiz tem tags de documento</td></tr>
+<tr><td>o 404 aparece como erro de servidor</td><td>leitura de dado inexistente</td><td><code>notFound()</code> antes de ler</td></tr>
+</tbody>
+</table>
+</div>
+<p>A última caixa da página mostra o erro de exportação. O arquivo tem nome certo, a pasta está certa, e nada
+aparece — porque o componente foi exportado com nome, sem <code>default</code>. Leia a mensagem, conserte e
+veja a tela nascer.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria">
+  <p class="try-task">O <code>app/page.jsx</code> exporta <code>Home</code> com nome, não como padrão. O Next
+  não encontra o componente da página e responde com erro. Troque por <code>export default</code> e rode de
+  novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The page file must export a default React component: app/page.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O arquivo estava lá, com o nome quase certo</p>
+<p>A Ana criou <code>app/produtos/Pages.jsx</code>, com “s”. O editor mostrou, o git registrou, o build passou
+— e <code>/produtos</code> nunca existiu. Ela perdeu a tarde procurando um problema de importação que não
+havia. O hábito que salva: depois de criar uma rota, rode o build e confira a tabela. Se a rota não está lá, o
+problema é o nome do arquivo ou o caminho da pasta, não o componente.</p>
+</div>
+<p>Duas convenções que valem como higiene de projeto. A primeira: uma rota, uma pasta, com o nome do endereço
+em minúsculas e hífen (<code>app/lista-de-precos/page.jsx</code>). A segunda: tudo que não é rota fica em
+<code>_components</code>, <code>_lib</code> ou fora de <code>app</code> — assim o explorador de arquivos vira
+o mapa do site, e qualquer pessoa entende o projeto sem abrir o código.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o layout raiz</p>
+<div class="ex-code">export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;<input data-answer="body">&gt;{children}&lt;/<input data-answer="body">&gt;
+    &lt;/html&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: o layout raiz é a única convenção (junto com <code>global-error.jsx</code>) que
+devolve as duas tags de documento. A que falta aqui é a do corpo.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. A pasta <code>app/produtos</code> tem <code>layout.jsx</code>
+e <code>cartao.jsx</code>, mas nenhum <code>page.jsx</code>. O que acontece em <code>/produtos</code>?</p>
+<label><input type="radio" name="q1"> abre o layout, que já é a página</label>
+<label><input type="radio" name="q1"> a rota não existe; sem <code>page.jsx</code> não há endereço</label>
+<label><input type="radio" name="q1"> o Next usa <code>cartao.jsx</code> como página padrão</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Você quer um arquivo de componentes que pertença
+visualmente à rota <code>/produtos</code> e não vire endereço. O que fazer?</p>
+<label><input type="radio" name="q2"> nomeá-lo <code>page.jsx</code> em outra pasta</label>
+<label><input type="radio" name="q2"> colocá-lo em <code>public/</code></label>
+<label><input type="radio" name="q2"> usar nome livre ou uma pasta privada com <code>_</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual arquivo pode devolver <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>?</p>
+<label><input type="radio" name="q3"> <code>app/layout.jsx</code> e também <code>global-error.jsx</code></label>
+<label><input type="radio" name="q3"> qualquer <code>layout.jsx</code> de subpasta</label>
+<label><input type="radio" name="q3"> todo <code>page.jsx</code> da raiz</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Convenção é contrato de nome: dentro de <code>app</code>, <code>page.jsx</code> cria a rota,
+<code>layout.jsx</code> embrulha e persiste (<code>template.jsx</code> remonta),
+<code>loading.jsx</code> e <code>error.jsx</code> cuidam dos estados, <code>not-found.jsx</code> responde ao
+<code>notFound()</code> e <code>route.js</code> devolve HTTP cru — nunca junto de uma página na mesma pasta. O
+nome é minúsculo, exato, e a extensão é uma das quatro aceitas. Nome fora da lista vira código comum, e pasta
+com <code>_</code> sai do roteamento inteira: é assim que se guarda componente junto da rota sem criar
+endereço. Fora de <code>app</code> ficam <code>next.config.js</code>, <code>middleware.js</code> e
+<code>public/</code>. E, quando uma rota “desaparecer”, a resposta quase sempre está na tabela de rotas do
+build: se ela não está lá, o problema é o caminho do arquivo.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

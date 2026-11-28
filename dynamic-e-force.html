@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dynamic e force-static | Guia Next.js</title>
+<meta name="description" content="export const dynamic no Next.js: auto, force-dynamic, force-static e error, o papel de revalidate, o escopo da configuração, as APIs que furam e como decidir.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>dynamic e <span class="hl">force-static</span></h1>
+<p class="intro">Até aqui o Next.js decidiu sozinho quando cada página nasce, e quase sempre acertou. Mas a Ana
+chegou em dois casos em que a decisão automática atrapalha. O horário de funcionamento muda uma vez por ano e
+aparece como dinâmico por causa de uma leitura de cookie esquecida. O preço do dia precisa mudar a cada pedido,
+e a página insiste em ser gerada uma vez. Existe um botão para cada caso, e ele tem nome comprido:
+<code>export const dynamic</code>. Nesta aula a Ana aprende os quatro valores dele, o que cada um faz com a
+renderização e como não virar refém de uma configuração copiada de outro projeto.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Onde a configuração de segmento mora e em quais arquivos ela vale.</li>
+  <li>Os quatro valores de <code>dynamic</code>: <code>auto</code>, <code>force-dynamic</code>,
+  <code>force-static</code> e <code>error</code>.</li>
+  <li>O que <code>force-static</code> faz com <code>cookies()</code> e por que isso engana.</li>
+  <li>Como <code>revalidate</code> conversa com <code>dynamic</code>.</li>
+  <li>O escopo: página, layout e segmento inteiro.</li>
+  <li>Como escolher a configuração certa em sessenta segundos.</li>
+</ul>
+</div>
+
+<h2>1. A configuração que mora no arquivo da rota</h2>
+<p>O App Router não tem arquivo de configuração por página. O que existe são <strong>exports especiais</strong>
+no próprio arquivo da rota — <code>page.jsx</code>, <code>layout.jsx</code> ou <code>route.js</code>. O Next lê
+esses exports no build, antes de renderizar, e usa os valores para montar a estratégia daquela rota. São
+constantes: nada de função, nada de variável calculada na hora.</p>
+<p>Isso explica um erro comum. Quem vem de outros frameworks procura um <code>next.config.js</code> cheio de
+regras por página e não encontra. A configuração está no arquivo, junto do componente, e é isso que a torna
+legível: quem abre <code>app/horario/page.jsx</code> vê o componente e a estratégia na mesma tela.</p>
+<pre class="term">// app/horario/page.jsx
+export const dynamic = "force-static";
+export const revalidate = false;
+
+export default function Horario() {
+  return &lt;h1&gt;6h às 19h, de segunda a sábado&lt;/h1&gt;;
+}
+
+// app/precos/[dia]/page.jsx
+export const dynamic = "force-dynamic";
+
+export default async function Precos({ params }) {
+  const { dia } = await params;
+  return &lt;h1&gt;Preço de {dia}&lt;/h1&gt;;
+}</pre>
+<p>Quatro exports formam o conjunto. Você não precisa de todos em toda rota, e a maioria dos arquivos não
+tem nenhum — mas reconhecer os nomes evita confundir configuração com código.</p>
+
+<dl class="anatomy">
+<dt>export const dynamic</dt>
+<dd>A escolha explícita: <code>"auto"</code>, <code>"force-dynamic"</code>, <code>"force-static"</code> ou
+<code>"error"</code>. O assunto desta aula.</dd>
+<dt>export const revalidate</dt>
+<dd>Por quanto tempo o HTML gerado vale: <code>false</code>, <code>0</code> ou um número de segundos.</dd>
+<dt>export const dynamicParams</dt>
+<dd>Se um parâmetro fora da lista do <code>generateStaticParams</code> pode ser gerado na primeira visita ou
+deve responder <code>404</code>.</dd>
+<dt>export const fetchCache</dt>
+<dd>O controle fino do cache das buscas da rota, quando a página mistura dado que envelhece com dado que
+não.</dd>
+</dl>
+
+<p>Dois arquivos, duas estratégias, nenhuma configuração global. O primeiro diz “congele isto e não mexa”; o
+segundo diz “monte a cada pedido”. O build vai mostrar <code>○</code> para o primeiro e <code>ƒ</code> para o
+segundo — e é assim que você confere se o que você escreveu foi o que o Next entendeu.</p>
+
+<h2>2. <code>auto</code>: o padrão que decide sozinho</h2>
+<p>Antes de olhar cada valor de perto, vale ter o mapa. A tabela abaixo é o resumo que você vai consultar
+quando esquecer qual dos quatro escolher; as seções seguintes explicam cada linha com o efeito real.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Valor</th><th>O que faz</th><th>Na tabela do build</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>"auto"</code></td><td>decide pelo que a rota faz</td><td><code>○</code> ou <code>ƒ</code></td><td>o padrão de quase tudo</td></tr>
+<tr><td><code>"force-dynamic"</code></td><td>monta a cada pedido, sempre</td><td><code>ƒ</code></td><td>dado que precisa ser o de agora</td></tr>
+<tr><td><code>"force-static"</code></td><td>congela no build, mesmo com API dinâmica</td><td><code>○</code></td><td>retrato que muda só com deploy</td></tr>
+<tr><td><code>"error"</code></td><td>congela e falha o build se algo for dinâmico</td><td><code>○</code></td><td>congelar é requisito, não detalhe</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>export const dynamic = "auto"</code> é o valor padrão, e é o que está valendo quando você não escreve
+nada. Nele, o Next olha o que a rota faz e decide: se ela não usa nada do pedido, pré-gera; se usa, monta na
+hora. É o comportamento que você viu na aula de SSR, SSG e ISR, e para a maior parte do site ele basta.</p>
+<p>A vantagem do <code>auto</code> é acompanhar a evolução do código. No dia em que alguém adicionar um
+<code>cookies()</code> na página, ela passa a ser dinâmica sem ninguém precisar lembrar de mudar uma flag. A
+desvantagem é a mesma coisa vista do outro lado: uma linha esquecida em um componente distante pode tornar
+dinâmica uma página que deveria ser um arquivo parado, e o sintoma é só um <code>ƒ</code> na tabela do build e
+uma conta de servidor maior no fim do mês.</p>
+<p>Por isso a recomendação é: use <code>auto</code> como padrão, mas leia a tabela do build de vez em quando. As
+flags explícitas existem para os casos em que a decisão automática precisa ser corrigida ou garantida — e são
+esses casos que as próximas seções cobrem.</p>
+
+<h2>3. <code>force-dynamic</code>: eu quero a cada pedido</h2>
+<p><code>export const dynamic = "force-dynamic"</code> diz ao Next para não tentar pré-gerar nada: cada visita
+executa o componente no servidor e monta o HTML naquele instante. É o equivalente, no App Router, ao que o Pages
+Router chamava de <code>getServerSideProps</code>. A página passa a aparecer com <code>ƒ</code> na tabela, mesmo
+que não leia cookie nenhum.</p>
+<p>Quando usar? Quando o dado muda a cada segundo e o visitante precisa do valor de agora: o estoque da padaria,
+o painel de pedidos, a página que mostra o resultado de um sorteio. Também é a saída de emergência para quando
+uma página “às vezes” mostra dado velho e você ainda não descobriu por quê — melhor dinâmica do que mentindo,
+desde que você volte depois para entender.</p>
+<p>O custo é real e vale dizer em voz alta: cada visita renderiza. Em um site com mil visitas por minuto, são
+mil renderizações por minuto; o banco recebe mil consultas, o servidor gasta CPU mil vezes. Nada disso é
+problema para a padaria, e é problema para uma campanha que viraliza. Se a página só precisa de frescor a cada
+minuto, o ISR com <code>revalidate</code> entrega quase o mesmo resultado por uma fração do custo.</p>
+<p>Existe ainda <code>connection()</code>, de <code>next/server</code>, que força a renderização a esperar o
+pedido chegar sem declarar <code>force-dynamic</code>. Serve para páginas que mostram algo como “seu acesso
+começou agora” e não leem cookie. Na dúvida, prefira a flag: ela é mais fácil de encontrar quando alguém
+pergunta por que a página é dinâmica.</p>
+
+<div class="trynext" data-goal="texto:ƒ /precos/[dia];;texto:R$ 0,90" data-rota="/precos/terca">
+  <p class="try-task">A caixa abre em <code>/precos/terca</code> e o preço do dia precisa vir da URL. Hoje
+  existe uma página fixa em <code>/precos</code> que mostra sempre segunda-feira. Crie o endereço por dia e
+  mostre o dia que chegou no parâmetro.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/precos/page.jsx
+export const dynamic = "force-dynamic";
+
+const precos = {
+  segunda: "Pão francês: R$ 0,80",
+  terca: "Pão francês: R$ 0,90"
+};
+
+export default function Precos() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Preço de segunda&lt;/h1&gt;
+      &lt;p&gt;{precos.segunda}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /precos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /precos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Preço de segunda&lt;/h1&gt;&lt;p&gt;Pão francês: R$ 0,80&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/precos/[dia]/page.jsx
+export const dynamic = "force-dynamic";
+
+const precos = {
+  segunda: "Pão francês: R$ 0,80",
+  terca: "Pão francês: R$ 0,90"
+};
+
+export default async function Precos({ params }) {
+  const { dia } = await params;
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Preço de {dia}&lt;/h1&gt;
+      &lt;p&gt;{precos[dia] || "sem preço para este dia"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>4. <code>force-static</code>: congele isto</h2>
+<p><code>export const dynamic = "force-static"</code> faz o contrário: obriga a rota a ser pré-gerada no build,
+mesmo que ela use algo que normalmente a tornaria dinâmica. A intenção é declarar ao Next — e aos colegas — que
+aquela página é um retrato e deve continuar sendo um retrato.</p>
+<p>É a escolha certa para páginas institucionais, textos legais, horários e qualquer conteúdo que só muda quando
+alguém publica. Também é útil quando você quer garantir que um componente importado de uma biblioteca não torne
+a página dinâmica por acidente: a flag manda congelar. E é aqui que mora a maior pegadinha da aula.</p>
+<p>Com <code>force-static</code>, as APIs do pedido não dão erro: elas devolvem vazio. Um
+<code>cookies().get("tema")</code> no build não tem cookie para ler e devolve <code>undefined</code>; um
+<code>headers()</code> devolve um objeto vazio; um <code>searchParams</code> chega sem valor. O resultado é uma
+página que compila, publica e mostra “tema: undefined” para todo mundo. Se você não quer esse silêncio, o valor
+seguinte existe justamente para ele.</p>
+<div class="cenario">
+<p class="cen-titulo">O horário que virou dinâmico por causa de um cookie</p>
+<p>A página de horário tinha um cabeçalho que mostrava o nome da pessoa logada. Bastou um
+<code>cookies()</code> no layout para a rota inteira virar <code>ƒ</code> e perder a entrega por arquivo.
+Conserto: <code>force-static</code> na página do horário e o nome da pessoa em um componente separado, com
+suspense — ou simplesmente sem o nome, porque a página é a mesma para todos.</p>
+</div>
+
+<h2>5. <code>error</code>: a garantia de que ninguém vai estragar</h2>
+<p>O quarto valor é o mais interessante e o menos usado: <code>export const dynamic = "error"</code>. Ele obriga
+a rota a ser estática e <strong>transforma em erro de build</strong> qualquer uso de API dinâmica. Se alguém
+adicionar um <code>cookies()</code> na página daqui a seis meses, o build quebra na hora, com o nome da rota e da
+API. É a diferença entre descobrir o problema no dia da publicação e descobrir no fim do mês, olhando a conta.</p>
+<p>Use <code>error</code> nas páginas em que o congelamento é um requisito, e não um detalhe: a página inicial
+que precisa abrir em milissegundos durante uma promoção, a página de preços que o jurídico exige que seja fixa,
+o painel público de resultados. Nesses lugares, “virou dinâmica” não é um ajuste de desempenho, é um incidente
+esperando acontecer.</p>
+<p>O valor também serve como documentação executável. Quem abre o arquivo e vê
+<code>export const dynamic = "error"</code> entende, sem comentário nenhum, que aquela rota não pode depender do
+pedido. É a flag que explica a si mesma.</p>
+
+<h2>6. <code>revalidate</code>: o terceiro botão</h2>
+<p><code>dynamic</code> decide <em>se</em> a rota pode ser pré-gerada; <code>revalidate</code> decide <em>por
+quanto tempo</em> o resultado vale. Os dois se combinam, e a combinação confunde. Com
+<code>revalidate = false</code>, o HTML gerado não vence sozinho: só muda com revalidação sob demanda. Com
+<code>revalidate = 0</code>, ele nunca é reaproveitado — o efeito prático é o mesmo de
+<code>force-dynamic</code>. Com um número, ele vale por aquela quantidade de segundos.</p>
+<p>Uma consequência importante: <code>revalidate</code> só tem efeito em rota que o Next consegue pré-gerar. Se
+a página lê <code>cookies()</code>, ela é dinâmica e o número é ignorado — sem aviso no terminal, sem erro no
+build. É por isso que a ordem de leitura importa: primeiro descubra se a rota é estática (tabela do build),
+depois ajuste o prazo.</p>
+<p>Existe ainda <code>fetchCache</code>, que controla o cache das buscas individualmente, e a opção
+<code>next.revalidate</code> em cada <code>fetch</code>. São controles mais finos, para quando uma página mistura
+um dado que pode envelhecer com outro que não pode. Para começar, uma flag por rota resolve; o controle por
+busca vem depois, quando você tiver um problema que ele resolva.</p>
+
+<div class="trynext" data-goal="texto:○ /horario;;texto:Horário da matriz" data-rota="/horario">
+  <p class="try-task">O horário de funcionamento é o mesmo para todo mundo e muda duas vezes por ano. Hoje ele
+  mora em <code>/horario/[loja]</code>, o que obriga a página a ser dinâmica e some com o endereço
+  <code>/horario</code>. Crie o endereço único, congelado com <code>force-static</code>, mostrando o horário da
+  matriz.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/horario/[loja]/page.jsx
+export const dynamic = "force-static";
+
+const horarios = {
+  matriz: "6h às 19h, de segunda a sábado",
+  centro: "7h às 18h, de segunda a sexta"
+};
+
+export default async function Horario({ params }) {
+  const { loja } = await params;
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Horário da {loja}&lt;/h1&gt;
+      &lt;p&gt;{horarios[loja] || "loja não encontrada"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /horario/[loja]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /horario/[loja] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Horário da [loja]&lt;/h1&gt;&lt;p&gt;loja não encontrada&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/horario/page.jsx
+export const dynamic = "force-static";
+export const revalidate = false;
+
+export default function Horario() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Horário da matriz&lt;/h1&gt;
+      &lt;p&gt;6h às 19h, de segunda a sábado&lt;/p&gt;
+      &lt;p&gt;Domingo: fechado&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. O escopo da configuração</h2>
+<p>A flag vale para a rota em que foi escrita e, quando escrita em um <code>layout.jsx</code>, para todas as
+rotas abaixo dele — até que uma delas declare o contrário. Isso permite uma organização elegante: congele o site
+inteiro no layout raiz e abra exceções nas páginas que precisam de dado do pedido.</p>
+<p>O cuidado é com a herança invisível. Uma flag no layout do segmento <code>app/painel</code> afeta todas as
+páginas do painel, e quem chegar depois pode passar horas olhando a página sem entender por que ela não é
+dinâmica. Se você usa herança, escreva um comentário no layout explicando a intenção; se não usa, prefira
+declarar em cada página, mesmo que pareça repetição.</p>
+<p>Configuração em <code>route.js</code> também vale, e é o que permite ao webhook da aula anterior ser estável.
+E vale lembrar do óbvio: a flag precisa estar em um arquivo que o Next reconhece como rota. Um
+<code>export const dynamic</code> em <code>app/ajustes.js</code>, um arquivo comum importado pela página, não tem
+efeito nenhum — o Next não lê configuração de arquivo que não é rota. É um dos erros silenciosos da próxima
+seção.</p>
+
+<h2>8. As APIs que furam a configuração</h2>
+<p>Mesmo com <code>auto</code>, algumas leituras tornam a rota dinâmica na hora. Conhecê-las é o que permite ler a
+tabela do build sem susto. A tabela abaixo é a lista de suspeitos, com o efeito de cada um e o jeito de conviver
+com ele.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que a página usa</th><th>Efeito</th><th>Como conviver</th></tr></thead>
+<tbody>
+<tr><td><code>cookies()</code></td><td>dinâmica; com <code>force-static</code>, vem vazio</td><td>isolar em um componente próprio</td></tr>
+<tr><td><code>headers()</code></td><td>dinâmica; com <code>force-static</code>, vem vazio</td><td>mover para o middleware</td></tr>
+<tr><td><code>searchParams</code></td><td>dinâmica: toda combinação é diferente</td><td>aceitar SSR ou paginar por rota</td></tr>
+<tr><td><code>fetch</code> com <code>no-store</code></td><td>dinâmica, porque o dado nunca é reaproveitado</td><td>trocar por <code>revalidate</code></td></tr>
+<tr><td>parâmetro sem <code>generateStaticParams</code></td><td>dinâmica, porque o build não conhece os ids</td><td>entregar a lista ao build</td></tr>
+</tbody>
+</table>
+</div>
+<p>Repare que todas as linhas têm o mesmo formato de solução: reduzir o alcance da leitura dinâmica. Um
+<code>cookies()</code> que só serve para mostrar o nome da pessoa não precisa contaminar a página inteira —
+pode morar em um componente pequeno, com o resto da página congelado. Essa separação é a diferença entre um site
+que escala barato e um que renderiza tudo para descobrir um primeiro nome.</p>
+<p>Também vale saber o que <em>não</em> fura a configuração: <code>console.log</code>, importação de componente,
+leitura de arquivo local no build, cálculo com dados fixos. Nada disso depende do pedido, então nada disso torna
+a rota dinâmica. Se a sua página aparece como <code>ƒ</code> e você não usa nada da lista, procure no
+<code>layout.jsx</code> e nos componentes importados.</p>
+
+<h2>9. Os erros que passam no build</h2>
+<p>A maioria dos problemas com essas flags não gera erro: gera comportamento. Estes quatro são os que mais
+aparecem em revisão de código.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A flag no arquivo comum</p>
+<p>O <code>export const dynamic = "force-dynamic"</code> foi escrito em <code>app/precos/ajustes.js</code>, um
+arquivo de constantes importado pela página. O Next ignora: configuração de segmento só vale em
+<code>page</code>, <code>layout</code> e <code>route</code>. A página continua estática, e o autor jura que
+declarou. Conserto: mover a linha para o arquivo da rota.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O <code>force-static</code> que apaga o cookie</p>
+<p>A página de perfil declarou <code>force-static</code> e lê <code>cookies().get("sessao")</code>. No build não
+há cookie, então a página é gerada com “visitante” e é isso que todo mundo vê — inclusive quem está logado.
+Conserto: remover a flag ou mover a leitura para um componente dinâmico separado.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O <code>force-dynamic</code> que ninguém precisava</p>
+<p>Para “resolver” um dado que teimava em ficar velho, a flag foi colocada em todas as páginas do site. O
+problema sumiu e a conta dobrou: agora até a página de contato consulta o servidor a cada visita. Conserto:
+voltar ao <code>auto</code> e usar <code>revalidate</code> ou revalidação sob demanda onde o dado realmente
+muda.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A confusão entre <code>revalidate = 0</code> e <code>false</code></p>
+<p>Os dois parecem “sem revalidação”. O primeiro diz “nunca reaproveite”, e a página vira dinâmica; o segundo diz
+“reaproveite para sempre”, e a página congela até alguém pedir. Um é o oposto do outro. Conserto: relembrar a
+frase — <em>zero é sempre novo, falso é sempre o mesmo</em>.</p>
+</div>
+
+<h2>10. Como decidir em sessenta segundos</h2>
+<p>A decisão cabe em três perguntas, na ordem. Primeira: a página mostra algo que muda sozinho entre duas visitas
+— preço, estoque, nome de quem entrou? Se não, ela pode ser estática: deixe <code>auto</code> e confira o
+<code>○</code> na tabela; se algo a estiver tornando dinâmica, resolva a causa ou congele com
+<code>force-static</code>. Segunda: se muda, com que frequência? De minuto em minuto, use ISR com
+<code>revalidate</code>. Só quando a mudança é o ponto da página, use <code>force-dynamic</code>. Terceira: o
+congelamento é um requisito do negócio? Então <code>error</code>, para que ninguém o quebre sem perceber.</p>
+<p>Aplique à padaria. <code>/horario</code>: estática, com <code>force-static</code> e
+<code>revalidate = false</code>, porque muda duas vezes por ano. <code>/ofertas</code>: ISR de 60 segundos, sem
+flag nenhuma, porque o <code>auto</code> já resolve. <code>/precos/[dia]</code>: dinâmica, porque o preço vem do
+parâmetro e o dia é o dado. <code>/</code>: estática com <code>error</code>, para que a página mais visitada do
+site nunca vire dinâmica por acidente. <code>/painel</code>: <code>force-dynamic</code>, porque cada pedido é de
+uma pessoa e o frescor é o requisito.</p>
+<pre class="term">$ npx next build
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /painel
+├ ○ /horario
+├ ○ /ofertas
+└ ƒ /precos/[dia]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+$ curl -s -o /dev/null -w "%{time_total}s\n" http://localhost:3000/horario
+0.004s
+
+$ curl -s -o /dev/null -w "%{time_total}s\n" http://localhost:3000/precos/terca
+0.031s</pre>
+<p>Os dois últimos comandos são a tradução da tabela em tempo: quatro milissegundos para servir um arquivo
+pronto, trinta e um para montar a página com o dado do pedido. Nenhum dos dois números é “certo”. O que existe é
+a escolha, feita com consciência, e a tabela do build mostrando que o Next obedeceu.</p>
+<p>Uma última dica de manutenção: trate essa configuração como código de infraestrutura. Ela muda o custo do
+site, então merece comentário no arquivo e revisão quando alguém a altera — do mesmo jeito que você revisa uma
+migração de banco. Uma linha de <code>force-dynamic</code> colocada às pressas em uma sexta-feira pode custar
+caro no domingo.</p>
+
+<div class="trynext" data-goal="texto:○ /relatorio;;texto:Resumo do ano" data-rota="/relatorio">
+  <p class="try-task">A caixa abre em <code>/relatorio</code>. O relatório mensal já existe e é dinâmico, em
+  <code>/relatorio/[mes]</code>. Falta o resumo do ano, que é calculado uma vez e congelado com
+  <code>force-static</code>. Crie essa página no endereço <code>/relatorio</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/relatorio/[mes]/page.jsx
+export const dynamic = "force-dynamic";
+
+export default async function Mes({ params }) {
+  const { mes } = await params;
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Relatório de {mes}&lt;/h1&gt;
+      &lt;p&gt;Pedidos: 128&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /relatorio/[mes]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /relatorio/[mes] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Relatório de [mes]&lt;/h1&gt;&lt;p&gt;Pedidos: 128&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/relatorio/page.jsx
+export const dynamic = "force-static";
+export const revalidate = false;
+
+export default function Resumo() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Resumo do ano&lt;/h1&gt;
+      &lt;p&gt;Pedidos: 1.540&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}
+
+// app/relatorio/[mes]/page.jsx
+export const dynamic = "force-dynamic";
+
+export default async function Mes({ params }) {
+  const { mes } = await params;
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Relatório de {mes}&lt;/h1&gt;
+      &lt;p&gt;Pedidos: 128&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete as duas configurações</p>
+<div class="ex-code">// página que muda a cada pedido
+export const dynamic = "<input data-answer="force-dynamic">";
+
+// página que precisa ser congelada e falhar o build se virar dinâmica
+export const dynamic = "<input data-answer="error">";</div>
+<p class="ex-dica">Dica: o primeiro valor tem “force” e a palavra que significa dinâmico. O segundo é o valor
+que transforma qualquer uso de <code>cookies()</code> em erro de build.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. O que <code>export const dynamic = "force-static"</code> faz
+com <code>cookies()</code>?</p>
+<label><input type="radio" name="q1"> derruba o build com erro</label>
+<label><input type="radio" name="q1"> liga a renderização dinâmica</label>
+<label><input type="radio" name="q1"> devolve vazio, e a página mostra valor em branco</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. Qual é a diferença entre <code>revalidate = 0</code> e
+<code>revalidate = false</code>?</p>
+<label><input type="radio" name="q2"> zero nunca reaproveita; falso reaproveita até uma revalidação
+explícita</label>
+<label><input type="radio" name="q2"> os dois querem dizer a mesma coisa</label>
+<label><input type="radio" name="q2"> zero é para páginas estáticas e falso para dinâmicas</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Em quais arquivos a configuração de segmento vale?</p>
+<label><input type="radio" name="q3"> em qualquer arquivo dentro de <code>app</code></label>
+<label><input type="radio" name="q3"> em <code>page</code>, <code>layout</code> e <code>route</code></label>
+<label><input type="radio" name="q3"> em <code>next.config.js</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>A configuração de segmento mora no arquivo da rota — <code>page</code>, <code>layout</code> ou
+<code>route</code> — e viaja por herança para as rotas abaixo. <code>dynamic = "auto"</code> é o padrão e deixa o
+Next decidir pelo que a página faz. <code>"force-dynamic"</code> obriga a montar a cada pedido, com o custo de
+uma renderização por visita. <code>"force-static"</code> congela no build e, cuidado, devolve vazio para
+<code>cookies()</code>, <code>headers()</code> e <code>searchParams</code> em vez de reclamar.
+<code>"error"</code> congela e transforma qualquer leitura dinâmica em erro de build — o valor que documenta a
+intenção. <code>revalidate</code> cuida do prazo: zero é sempre novo, falso é sempre o mesmo, número é o meio. As
+flags não furam as APIs do pedido; elas só declaram a intenção, e o build mostra o resultado na tabela.
+Decida pelas três perguntas: o dado muda sozinho, com que frequência, e o congelamento é requisito? Depois
+confira no build, porque é ele quem diz a verdade.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

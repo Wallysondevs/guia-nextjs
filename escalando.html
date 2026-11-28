@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escalando o app | Guia Next.js</title>
+<meta name="description" content="Escalar o app da padaria: estado fora do processo, uploads que não moram na instância, o teto de conexões do banco, balanceador, fila e o que medir antes.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Escalando o app sem <span class="hl">quebrar</span> o que já funciona</h1>
+<p class="intro">A padaria da Ana cresceu: no sábado de manhã, o site recebe mais pedidos do que a única
+instância consegue atender. A solução parece óbvia — colocar outra instância no ar — e é justamente aí que
+aparecem os bugs mais confusos da carreira de quem programa: o carrinho esvazia, a foto do comprovante some,
+a sessão cai sem motivo. Nada disso é problema do Next. É o <em>estado</em> que estava morando dentro do
+processo. Nesta aula a Ana aprende a tirar o estado de lá, a fazer a conta das conexões e a medir antes de
+aumentar a conta do servidor.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que escalar é, antes de tudo, decidir onde cada dado mora.</li>
+  <li>A diferença entre crescer a máquina e crescer o número de instâncias.</li>
+  <li>Quais quatro coisas sobrevivem no processo e viram bug quando há duas instâncias.</li>
+  <li>Como fazer a conta de conexões do banco antes de o banco reclamar.</li>
+  <li>O papel do balanceador, do health check e da fila de trabalho.</li>
+  <li>O que medir para saber se o gargalo é o app, o banco ou o disco.</li>
+</ul>
+</div>
+
+<h2>1. Escalar é escolher onde guardar o estado</h2>
+<p>Uma instância é uma cópia do seu programa rodando: um processo do Next, com a sua memória, as suas
+variáveis e as suas conexões. Enquanto existe uma só, qualquer coisa guardada ali dentro parece funcionar
+para sempre — porque ninguém compara com outra cópia. No minuto em que existem duas, tudo o que morava dentro
+do processo começa a se dividir: a instância A sabe de uma coisa, a B sabe de outra, e o cliente vê uma
+terceira.</p>
+<p>É por isso que a frase “a aplicação não tem estado” (<em>stateless</em>, no jargão) não quer dizer que ela
+não guarda nada. Quer dizer que ela não guarda nada <strong>de importante entre uma requisição e a
+seguinte</strong>. Cada pedido chega, é atendido, e o processo pode até morrer no segundo seguinte sem que
+ninguém perca nada. O que precisa durar vai para um lugar comum: o banco, o cache compartilhado, o serviço de
+arquivos.</p>
+<p>O teste é simples e cruel: <em>se eu reiniciar esta instância agora, o que o cliente perde?</em> Se a
+resposta for “nada”, você pode escalar. Se for “a sessão”, “o carrinho” ou “o arquivo que ele acabou de
+enviar”, você tem trabalho pela frente — e ele é de código, não de servidor. Aumentar a máquina só adia o
+encontro com esse problema; colocar a segunda instância o traz para hoje.</p>
+
+<h2>2. Vertical ou horizontal</h2>
+<p>Existem dois jeitos de crescer, e eles não competem: se complementam. Crescer na vertical é dar mais CPU,
+memória e disco para a mesma máquina. Crescer na horizontal é rodar mais cópias do mesmo programa atrás de um
+balanceador. O primeiro é mais simples e tem teto físico; o segundo é mais flexível e exige que o app não
+dependa do processo.</p>
+<p>Antes dos dois, existe uma terceira coisa que quase sempre resolve mais barato: tirar trabalho da frente do
+cliente. Cache na borda, imagem otimizada, consulta com índice, página estática quando podia ser estática.
+Uma padaria que atende duzentas visitas em dez minutos não precisa de três servidores: precisa de um cardápio
+cacheado. Escalar um sistema lento é pagar mais caro para ser lento em mais lugares.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Caminho</th><th>O que é</th><th>Limite</th><th>Quando serve</th></tr></thead>
+<tbody>
+<tr><td>Vertical</td><td>máquina maior, mesmo processo</td><td>o teto do hardware e o preço</td><td>primeiro ajuste, quando há uma instância só</td></tr>
+<tr><td>Horizontal</td><td>N instâncias iguais atrás de um balanceador</td><td>exige app sem estado</td><td>quando a CPU do app é o gargalo</td></tr>
+<tr><td>Borda</td><td>CDN servindo HTML e assets</td><td>só conteúdo público</td><td>sempre, antes de qualquer servidor novo</td></tr>
+<tr><td>Banco maior</td><td>mais memória para o cache de consultas</td><td>escrita continua num servidor só</td><td>quando a consulta é o gargalo</td></tr>
+<tr><td>Fila</td><td>trabalho pesado fora da requisição</td><td>complexidade operacional</td><td>quando o trabalho demora e pode esperar</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Repare que só uma linha da tabela fala de “mais máquinas do app”. Na prática, a ordem que funciona é:
+primeiro medir, depois tirar trabalho da frente, depois crescer a máquina, depois multiplicar instâncias — e
+só então pensar em banco distribuído, que é um problema de outra escala.</p>
+
+<h2>3. O inventário do estado</h2>
+<p>Antes de multiplicar, faça a lista do que está dentro do processo. São quatro famílias, e cada uma tem um
+lugar certo para morar quando há mais de uma instância.</p>
+
+<dl class="anatomy">
+<dt>sessão do usuário</dt>
+<dd>Onde fica “quem está logado”. Em memória, só vale na instância que criou a sessão; a próxima requisição
+pode cair na outra e o cliente é deslogado. Vai para o banco, para um cookie assinado ou para um cache
+compartilhado.</dd>
+<dt>cache em memória</dt>
+<dd><code>new Map()</code> no topo do arquivo guarda tudo o que você quiser — só naquela instância. Com três
+instâncias, são três caches com conteúdos diferentes e três expirações diferentes. Vai para um cache
+compartilhado.</dd>
+<dt>arquivo enviado</dt>
+<dd>O comprovante salvo em <code>/home/ana/padaria/uploads</code> existe na instância 1 e não na 2. Vai para
+um serviço de arquivos ou para um volume compartilhado.</dd>
+<dt>contador e agendador</dt>
+<dd>Um <code>setInterval</code> no módulo roda uma vez por instância: com três, o e-mail de resumo sai três
+vezes. Trabalho agendado precisa de trava ou de um processo separado.</dd>
+</dl>
+
+<p>A lista parece óbvia escrita assim, e mesmo gente experiente esquece a terceira linha. O motivo é que o
+bug não aparece no desenvolvimento: com uma instância, o arquivo está sempre lá. Ele aparece na primeira
+segunda-feira com duas instâncias, e o sintoma é uma imagem quebrada em metade das visitas — o que faz todo
+mundo procurar problema no navegador.</p>
+<p>A caixa abaixo mostra o caso mais comum de todos. O carrinho foi guardado num array no topo do arquivo,
+que é a memória da instância. A primeira instância recebeu os três itens; a segunda, que atendeu a visita
+seguinte, tem o array vazio e mostra “itens: 0”. Nenhum erro no console, nenhum 500 no log: apenas o cliente
+achando que perdeu a compra.</p>
+
+<div class="trynext" data-goal="texto:itens: 3" data-rota="/carrinho">
+  <p class="try-task">O carrinho está no array da instância e a visita caiu na outra, que está com a memória
+  vazia. Leia o carrinho do lugar comum a todas as instâncias — o objeto <code>banco</code> — e mostre os três
+  itens.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/carrinho/page.jsx
+const memoriaDestaInstancia = [];
+const banco = { carrinho: ["pão francês", "sonho de creme", "café"] };
+
+export default function Carrinho() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;itens: {memoriaDestaInstancia.length}&lt;/p&gt;
+      &lt;p&gt;instância que atendeu: web-2&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /carrinho
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /carrinho ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;itens: 0&lt;/p&gt;&lt;p&gt;instância que atendeu: web-2&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/carrinho/page.jsx
+const memoriaDestaInstancia = [];
+const banco = { carrinho: ["pão francês", "sonho de creme", "café"] };
+
+export default function Carrinho() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;itens: {banco.carrinho.length}&lt;/p&gt;
+      &lt;p&gt;instância que atendeu: web-2&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>4. O arquivo enviado não pode morar na instância</h2>
+<p>Upload é o caso em que o estado é um arquivo de verdade, e por isso ele engana mais. O código funciona
+perfeitamente: salva no disco, devolve o caminho, a página mostra a imagem. Com duas instâncias, o caminho
+continua sendo uma string válida e o arquivo só existe em uma delas. Metade dos clientes vê a foto, a outra
+metade vê um quadrado quebrado — e o suporte recebe “às vezes some”.</p>
+<p>O conserto é mudar o destino, não a página: o arquivo vai para um serviço de armazenamento, que devolve uma
+URL pública (ou uma URL assinada, quando o conteúdo é privado). A partir daí, qualquer instância consegue
+apontar para o mesmo lugar, e o disco do servidor volta a ser descartável. Volumes compartilhados resolvem
+para quem roda em uma máquina só, mas cobram caro quando o número de instâncias cresce: todo mundo lendo o
+mesmo disco é o próximo gargalo.</p>
+<p>Duas armadilhas comuns nessa mudança. A primeira é guardar o caminho absoluto no banco, do tipo
+<code>/home/ana/padaria/uploads/pedido-7.png</code>: isso amarra o dado ao servidor e faz o banco guardar
+detalhe de infraestrutura. Guarde a chave do arquivo — <code>comprovantes/pedido-7.png</code> — e monte a URL
+na hora de mostrar. A segunda é não ter cópia: o serviço de arquivos também precisa de backup e de política
+de retenção, como qualquer outra peça do sistema.</p>
+
+<div class="trynext" data-goal="texto:https://loja.test/comprovantes/pedido-7.png" data-rota="/comprovante">
+  <p class="try-task">O comprovante aponta para um caminho que só existe na instância que recebeu o upload.
+  Troque pelo endereço do serviço de arquivos, que todas as instâncias enxergam.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/comprovante/page.jsx
+const comprovante = {
+  caminhoLocal: "/home/ana/padaria/uploads/pedido-7.png",
+  urlCompartilhada: "https://loja.test/comprovantes/pedido-7.png"
+};
+
+export default function Comprovante() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;pedido 7&lt;/p&gt;
+      &lt;p&gt;comprovante: &lt;a href={comprovante.caminhoLocal}&gt;abrir&lt;/a&gt;&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /comprovante
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /comprovante ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;pedido 7&lt;/p&gt;&lt;p&gt;comprovante: &lt;a href="/home/ana/padaria/uploads/pedido-7.png"&gt;abrir&lt;/a&gt;&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/comprovante/page.jsx
+const comprovante = {
+  caminhoLocal: "/home/ana/padaria/uploads/pedido-7.png",
+  urlCompartilhada: "https://loja.test/comprovantes/pedido-7.png"
+};
+
+export default function Comprovante() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;pedido 7&lt;/p&gt;
+      &lt;p&gt;comprovante: &lt;a href={comprovante.urlCompartilhada}&gt;abrir&lt;/a&gt;&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. Duas instâncias, um banco: o teto das conexões</h2>
+<p>Quando você multiplica o app, multiplica também tudo o que ele abre contra o banco. Cada instância costuma
+criar um <em>pool</em> de conexões — um conjunto de conexões reaproveitadas — e o tamanho desse pool,
+multiplicado pelo número de instâncias, é o número que o banco vê. O PostgreSQL tem um limite configurado
+(<code>max_connections</code>, quase sempre 100 na instalação padrão) e um custo por conexão: cada uma é um
+processo com memória própria.</p>
+<p>A conta que ninguém faz: pool de 50 por instância, três instâncias, 150 conexões pedindo lugar para cem. O
+resultado é o erro mais confuso de todos — <em>sorry, too many clients already</em> — que aparece só quando o
+movimento aperta, e só em algumas requisições, porque as instâncias competem pelas vagas. Uma instância que
+consegue falar com o banco e outra que não é um cenário perfeitamente possível.</p>
+
+<pre class="term">ana@notebook:~/padaria$ psql -h 127.0.0.1 -U ana -d padaria \
+  -c "select count(*), state from pg_stat_activity where datname = 'padaria' group by state;"
+ count | state
+-------+--------
+    48 | idle
+     2 | active
+(2 rows)</pre>
+
+<p>Quarenta e oito conexões ociosas é o retrato de um pool grande demais. Conexão ociosa não acelera nada:
+ela só ocupa vaga e memória do banco. A regra prática é dimensionar pelo que a instância realmente usa ao
+mesmo tempo — dez conexões resolvem a maior parte das aplicações pequenas — e somar com folga. Se o banco é
+compartilhado por outros serviços, existe uma peça a mais: o <em>pooler</em>, um programa que fica entre o app
+e o banco e reaproveita conexões de todos.</p>
+
+<div class="trynext" data-goal="texto:situação: estourou" data-rota="/conexoes">
+  <p class="try-task">O painel mostra a conta de conexões e diz “ok” porque ninguém comparou com o limite do
+  banco. Some as conexões de todas as instâncias e escreva <code>situação: estourou</code> quando passar de
+  <code>LIMITE_DO_BANCO</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/conexoes/page.jsx
+const POR_INSTANCIA = 50;
+const INSTANCIAS = 3;
+const LIMITE_DO_BANCO = 100;
+
+export default function Conexoes() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;por instância: {POR_INSTANCIA}&lt;/p&gt;
+      &lt;p&gt;total: {POR_INSTANCIA * INSTANCIAS}&lt;/p&gt;
+      &lt;p&gt;limite do banco: {LIMITE_DO_BANCO}&lt;/p&gt;
+      &lt;p&gt;situação: ok&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /conexoes
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /conexoes ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;por instância: 50&lt;/p&gt;&lt;p&gt;total: 150&lt;/p&gt;&lt;p&gt;limite do banco: 100&lt;/p&gt;&lt;p&gt;situação: ok&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/conexoes/page.jsx
+const POR_INSTANCIA = 50;
+const INSTANCIAS = 3;
+const LIMITE_DO_BANCO = 100;
+
+export default function Conexoes() {
+  const total = POR_INSTANCIA * INSTANCIAS;
+  return (
+    &lt;div&gt;
+      &lt;p&gt;por instância: {POR_INSTANCIA}&lt;/p&gt;
+      &lt;p&gt;total: {total}&lt;/p&gt;
+      &lt;p&gt;limite do banco: {LIMITE_DO_BANCO}&lt;/p&gt;
+      &lt;p&gt;situação: {total &gt; LIMITE_DO_BANCO ? "estourou" : "ok"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. Balanceador, health check e a instância doente</h2>
+<p>Com duas instâncias, alguém precisa decidir quem atende cada visita. Esse alguém é o balanceador: ele
+recebe a requisição e escolhe uma instância saudável, em rodízio. A palavra importante é “saudável” — e é o
+health check da aula de monitoramento que informa isso. O balanceador bate na rota de saúde de tempos em
+tempos; se ela responde 503, aquela instância sai do rodízio até voltar a responder.</p>
+<p>Esse mecanismo transforma um problema em solução. Uma instância travada, sem memória ou sem conseguir falar
+com o banco, deixa de receber pedido sem que ninguém precise entrar correndo no servidor. O que não funciona
+é fingir que está tudo bem: se o health check devolve 200 mesmo quando o banco caiu, o balanceador continua
+mandando clientes para uma instância que vai dar erro.</p>
+
+<pre class="term">ana@notebook:~/padaria$ curl -s -o /dev/null -w "%{http_code}\n" http://192.0.2.10/api/health
+503
+ana@notebook:~/padaria$ docker compose ps
+NAME            IMAGE            STATUS
+padaria-db-1    postgres:17      Up 3 days
+padaria-web-1   padaria:1.4.2    Up 3 days (healthy)
+padaria-web-2   padaria:1.4.2    Up 2 minutes (unhealthy)</pre>
+
+<div class="cenario">
+<p class="cen-titulo">Metade dos pedidos deu erro e a outra metade funcionou</p>
+<p>Duas instâncias, uma delas com a conexão do banco quebrada. O balanceador continuava mandando metade do
+tráfego para ela, porque o health check era a rota rasa que só provava que o processo estava vivo. O sintoma
+— “erro intermitente, só às vezes” — é a assinatura de instância doente no rodízio. O conserto é a checagem
+profunda; o paliativo é reiniciar a instância ruim enquanto ela está fora do ar.</p>
+</div>
+
+<h2>7. Fila e trabalho em segundo plano</h2>
+<p>Nem tudo precisa acontecer enquanto o cliente espera. Gerar o relatório do mês, mandar o e-mail de
+confirmação, emitir a nota, reprocessar um pagamento: trabalho que demora e não muda o que a pessoa vê na
+tela. Colocar isso numa fila é o que permite à instância responder rápido e, de quebra, sobreviver a um
+trabalho que falha.</p>
+<p>O desenho é sempre parecido. A requisição grava um pedido de trabalho numa tabela (ou num serviço de fila)
+e responde na hora. Um processo separado — o <em>worker</em> — pega os trabalhos pendentes, executa, marca
+como feito e, se falhar, tenta de novo com espera crescente. Esse processo pode rodar em uma instância só,
+sem se preocupar com o balanceador, e é ele que faz o trabalho pesado.</p>
+<p>A fila traz dois cuidados. O primeiro é a idempotência: se o mesmo trabalho for executado duas vezes, o
+resultado tem de ser o mesmo. Mandar o e-mail duas vezes é aceitável; cobrar duas vezes não é. O segundo é o
+tamanho da fila: fila que só cresce significa que falta trabalhador ou que algum trabalho trava — e isso
+precisa de alerta, como qualquer outro sinal.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O e-mail de resumo saiu três vezes no sábado</p>
+<p>O envio estava num <code>setInterval</code> dentro do módulo. Com três instâncias, três temporizadores
+dispararam no mesmo minuto e o cliente recebeu três e-mails iguais. Trabalho agendado precisa de uma trava
+comum — uma linha no banco com data do último envio, ou um processo único marcado como agendador — senão o
+número de instâncias vira número de cópias.</p>
+</div>
+
+<h2>8. Cache em memória com várias instâncias</h2>
+<p>Cache local é a otimização mais fácil e a que mais confunde ao escalar. Um <code>Map</code> no topo do
+arquivo guarda o resultado de uma consulta por cinco minutos: rápido, sem dependência, ótimo com uma
+instância. Com três, cada uma guarda a sua cópia, expira no seu tempo e serve um valor diferente para o mesmo
+cliente — que pode ver o preço novo numa visita e o antigo na seguinte, dependendo de quem atendeu.</p>
+<p>Existem três saídas honestas. Usar um cache compartilhado, que todas as instâncias leem e que expira num
+lugar só. Marcar a cópia com um prazo curto e aceitar a divergência, quando o dado não é crítico. Ou não
+cachear em memória o dado que muda por decisão humana — preço, estoque, disponibilidade. O que não funciona é
+cachear localmente e esperar consistência: com N instâncias, existem N versões da verdade.</p>
+<p>Vale lembrar que o Next já tem cache próprio, por rota e por tag, que é compartilhado quando a aplicação
+roda em várias instâncias com um cache comum configurado. Misturar os dois sem saber qual está servindo o
+quê é a receita para passar a tarde depurando um valor que “volta” sozinho. Tenha um lugar só para cada tipo
+de dado e escreva no código qual é.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O preço oscilava entre duas visitas seguidas</p>
+<p>A consulta do cardápio tinha um cache em memória de cinco minutos. Com duas instâncias, a cópia de uma
+expirou antes da outra, e o cliente viu R$ 4,00 e R$ 5,00 em menos de um minuto, atualizando a página. O
+diagnóstico levou uma tarde porque “o banco tinha um valor só”. O conserto foi mover o cache para um lugar
+compartilhado, com uma chave e uma expiração só.</p>
+</div>
+
+<h2>9. Escalar o banco: réplica, pooler e índice</h2>
+<p>Quando o app já está distribuído e continua lento, o gargalo quase sempre mudou de lugar. Antes de
+contratar banco maior, olhe três coisas na ordem: consulta sem índice, consulta que busca mais dado do que
+precisa e conexão demais. Em aplicação pequena, essas três explicam a maior parte do sofrimento — e as três
+se resolvem com uma tarde de trabalho, não com dinheiro.</p>
+<p>Se ainda faltar, o próximo passo é separar leitura de escrita. Uma réplica de leitura é uma cópia do banco
+que aceita <code>select</code> e recebe atualizações do principal com um atraso pequeno. Cardápio, lista de
+pedidos e relatórios podem ler da réplica; fechar pedido e gravar pagamento continuam no principal. O atraso
+da réplica é o detalhe que morde: logo depois de gravar, a leitura da réplica pode devolver o valor antigo.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Gargalo</th><th>Sinal no painel</th><th>Primeira ação</th></tr></thead>
+<tbody>
+<tr><td>Consulta lenta</td><td>p95 alto com CPU do app baixa</td><td><code>EXPLAIN</code> e criar índice</td></tr>
+<tr><td>Leitura demais</td><td>banco em 80% só com <code>select</code></td><td>cache de página e réplica de leitura</td></tr>
+<tr><td>Conexões</td><td><em>too many clients</em></td><td>pool menor por instância e pooler</td></tr>
+<tr><td>Escrita numa linha só</td><td>lock esperando, pedidos na fila</td><td>atualizar em lote e tirar do caminho crítico</td></tr>
+<tr><td>Disco</td><td>crescimento diário constante</td><td>arquivar log e limpar tabela de histórico</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>O pooler merece um parágrafo porque resolve o item mais comum da tabela. Ele fica entre as instâncias e o
+banco e mantém um conjunto pequeno de conexões reais, distribuindo as requisições. Com ele, dez instâncias
+podem compartilhar vinte conexões — e o banco para de reclamar. O preço é uma peça a mais para operar, com
+configuração própria; por isso ele entra depois de reduzir o pool por instância, não antes.</p>
+
+<h2>10. Medir antes de escalar</h2>
+<p>A pergunta que decide tudo não é “quantas instâncias eu preciso”, e sim “qual é o gargalo agora”. Sem
+medida, escalar é chute caro: você paga por capacidade que não resolve o problema e, pior, passa a ter um
+sistema distribuído com os mesmos bugs de antes, agora mais difíceis de achar. Três números respondem quase
+sempre: latência p95, uso de CPU da instância e tempo das consultas do banco.</p>
+<p>Se a CPU do app está em 90% e o banco tranquilo, mais uma instância resolve. Se a CPU está baixa e o p95
+alto, o problema é espera — consulta, rede, disco, ou uma chamada externa sem tempo limite. Se o banco está
+no teto, instância nova só piora, porque multiplica as conexões. Cada combinação tem uma resposta diferente, e
+é por isso que medir vem antes.</p>
+
+<pre class="term">ana@notebook:~/padaria$ docker compose up -d --scale web=2
+[+] Running 3/3
+ ✔ Container padaria-db-1   Running
+ ✔ Container padaria-web-1  Started
+ ✔ Container padaria-web-2  Started
+ana@notebook:~/padaria$ docker compose ps --format "table {{.Name}}\t{{.Status}}"
+NAME             STATUS
+padaria-db-1     Up 3 days
+padaria-web-1    Up 12 seconds
+padaria-web-2    Up 12 seconds</pre>
+
+<p>Depois de subir a segunda instância, a conferência é a mesma de sempre: uma visita que abre o carrinho numa
+instância e outra que abre na seguinte, com o mesmo conteúdo. Se as duas mostram o mesmo carrinho, o estado
+saiu do processo. Se uma mostra vazio, você encontrou o próximo bug antes do cliente — e é assim que se
+escala: uma instância de cada vez, conferindo o que não podia quebrar.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a conta das conexões</p>
+<div class="ex-code">const total = POR_INSTANCIA <input data-answer="*"> INSTANCIAS;
+const estourou = total <input data-answer="&gt;"> LIMITE_DO_BANCO;</div>
+<p class="ex-dica">Dica: a primeira lacuna é a operação que multiplica o pool pelo número de instâncias; a
+segunda compara o total com o limite do banco.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Por que o carrinho em memória quebra com duas
+instâncias?</p>
+<label><input type="radio" name="e1"> porque o React não aceita arrays compartilhados</label>
+<label><input type="radio" name="e1"> porque cada instância tem a própria memória e só uma tem o dado</label>
+<label><input type="radio" name="e1"> porque o banco apaga o array a cada requisição</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Pool de 20 conexões, 4 instâncias, limite de 100 no
+banco. O que acontece?</p>
+<label><input type="radio" name="e2"> nada: 20 está abaixo de 100</label>
+<label><input type="radio" name="e2"> o banco cria 80 conexões extras sozinho</label>
+<label><input type="radio" name="e2"> 80 conexões no total, e o limite é respeitado com folga</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Onde um comprovante enviado pelo cliente deve morar?</p>
+<label><input type="radio" name="e3"> num serviço de arquivos que todas as instâncias enxergam</label>
+<label><input type="radio" name="e3"> na pasta <code>uploads</code> da instância que recebeu</label>
+<label><input type="radio" name="e3"> direto no banco, como texto</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Escalar é tirar do processo tudo o que precisa durar. O teste é o restart: se reiniciar a instância não
+perde nada, você pode multiplicar. Crescer na vertical é mais simples e tem teto; na horizontal exige app sem
+estado e um balanceador com health check profundo. O inventário do estado tem quatro famílias — sessão, cache
+local, arquivo enviado e trabalho agendado — e cada uma tem um lugar comum para morar: banco, cache
+compartilhado, serviço de arquivos e fila com trava. Multiplicar instâncias multiplica conexões: faça a conta
+antes de o banco responder <em>too many clients</em>. Trabalho pesado sai da requisição e vai para a fila,
+com idempotência. E nada disso começa sem medir: p95, CPU do app e tempo de consulta dizem qual peça está
+sufocando. Com essas decisões tomadas, a padaria atende o sábado inteiro sem que ninguém descubra um bug novo
+às onze da manhã.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

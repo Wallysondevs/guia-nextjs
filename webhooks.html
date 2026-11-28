@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Webhooks | Guia Next.js</title>
+<meta name="description" content="Webhooks no Next.js: rota POST pública em route.js, conferir o token, responder 200 rápido para o gateway não repetir, idempotência pelo id e assinatura HMAC.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><span class="hl">Webhooks</span>: quando o mundo chama você</h1>
+<p class="intro">Até agora a Ana sempre foi quem chama: o <code>fetch</code> do site pedia dados à API. Com
+webhook acontece o contrário — o gateway de pagamento é quem bate na porta da padaria para avisar que o Pix
+caiu. Isso muda tudo: a rota precisa ser pública, precisa responder rápido antes que o outro lado desista e
+precisa desconfiar de quem chegou, porque qualquer um pode descobrir o endereço. Nesta aula a Ana cria
+<code>/api/webhooks/pagamento</code> e aprende as três regras que separam um webhook que funciona de um
+webhook que duplica pedidos de madrugada.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um webhook e por que ele inverte o sentido da chamada.</li>
+  <li>Por que a rota tem de ser um <code>POST</code> público em <code>route.js</code>.</li>
+  <li>Por que responder rápido evita repetição — e o que é o <em>ack</em>.</li>
+  <li>Como provar a origem com um token no header.</li>
+  <li>Como não processar o mesmo evento duas vezes (idempotência).</li>
+  <li>Como funciona a assinatura HMAC e por que ela usa o corpo cru.</li>
+  <li>O que registrar no log e como testar sem esperar o gateway.</li>
+</ul>
+</div>
+
+<h2>1. A chamada de cabeça para baixo</h2>
+<p>Numa API comum, o seu código pergunta e o outro lado responde. Você chama
+<code>GET /api/produtos</code> e recebe a lista. No webhook, o outro lado é que chama: você publica um
+endereço, entrega esse endereço para o gateway e ele faz um POST ali sempre que algo acontece. É a mesma
+requisição HTTP de sempre, com uma diferença de ponto de vista — agora quem espera a resposta é você, e
+quem decide a hora é ele.</p>
+<p>Por que alguém escolheria isso? Porque perguntar de segundo em segundo é caro e lento. Sem webhook, o
+sistema da padaria precisaria consultar o gateway a cada minuto para saber se algum Pix caiu: milhares de
+chamadas para descobrir que, na maioria delas, nada aconteceu. Com webhook, o gateway avisa no instante em
+que o pagamento é confirmado, e o servidor da padaria fica quieto até lá.</p>
+<p>Essa inversão traz três consequências que organizam a aula inteira. A primeira: o endereço é público,
+então qualquer pessoa pode chamá-lo — provar a origem deixa de ser opcional. A segunda: você não controla o
+ritmo, então a rota precisa ser rápida e resistente. A terceira: a mesma notificação pode chegar duas
+vezes, porque na internet ninguém garante entrega única. Um webhook bem feito trata as três.</p>
+
+<dl class="anatomy">
+<dt>POST</dt>
+<dd>O método que o gateway usa. A rota só precisa dele.</dd>
+<dt>/api/webhooks/pagamento</dt>
+<dd>O endereço público que você entrega ao serviço.</dd>
+<dt>x-webhook-token</dt>
+<dd>O header que prova a origem, comparado com o segredo do ambiente.</dd>
+<dt>corpo cru</dt>
+<dd>O texto exato que chegou: base do JSON e da assinatura.</dd>
+<dt>id do evento</dt>
+<dd>A chave da idempotência: se já está registrado, não processa de novo.</dd>
+<dt>200</dt>
+<dd>O ack. Responde rápido para o gateway parar de repetir.</dd>
+</dl>
+
+<h2>2. O endereço publicado é uma <code>route.js</code></h2>
+<p>A rota de webhook é uma route handler como a da <a href="metodo-post.html">aula de POST</a>: uma pasta em
+<code>app</code>, um arquivo <code>route.js</code>, uma função exportada com o nome do método. O gateway vai
+fazer POST, então a função se chama <code>POST</code>.</p>
+<pre class="syntax">// app/api/webhooks/pagamento/route.js
+export async function POST(request) {
+  const evento = await request.json();
+  console.log("webhook recebido:", evento.id, evento.tipo);
+  return Response.json({ recebido: true });
+}</pre>
+<p>A escolha do caminho não tem mistério, mas vale a convenção: <code>/api/webhooks/</code> seguido do nome
+do serviço (<code>pagamento</code>, <code>whatsapp</code>, <code>entrega</code>). Quando aparecer o segundo
+gateway, o terceiro, o quarto, cada um tem o seu endereço e o seu segredo, e você não precisa adivinhar de
+quem é o evento que chegou. O endereço que você entrega ao gateway é a URL completa do site em produção:
+<code>https://loja.test/api/webhooks/pagamento</code>.</p>
+<p>Uma coisa que a rota de webhook <strong>não</strong> é: uma rota para o seu front. Não há tela, não há
+formulário, não há sessão de usuário. Quem chama é um servidor, com o seu próprio conjunto de headers, e a
+resposta que ele espera é um status, não uma página. Se você colocar essa rota atrás da tela de login, o
+gateway recebe um redirecionamento, considera a entrega falha e repete — para sempre.</p>
+
+<h2>3. Responder rápido: o <em>ack</em></h2>
+<p>Todo gateway tem um relógio. Se a sua rota não responde em alguns segundos (o limite costuma ficar entre
+5 e 30, dependendo do serviço), a entrega é considerada falha e ele agenda outra tentativa. E outra. A
+política mais comum é repetir por horas ou até três dias, com intervalos que vão crescendo. É um mecanismo
+generoso para quem estava com o servidor fora do ar e cruel para quem responde devagar sem motivo.</p>
+<p>Por isso a regra de ouro: <strong>responda antes de processar</strong>. O handler ideal recebe o evento,
+guarda o mínimo necessário e devolve <code>200</code> em poucos milissegundos. O trabalho pesado — mandar
+mensagem, emitir nota, atualizar estoque — vai para depois, numa fila ou num processo separado. Isso tem
+nome no mercado: o <em>ack</em> (de <em>acknowledge</em>, “confirmo que recebi”).</p>
+<p>Quando o processamento é rápido de verdade (uma linha no banco, por exemplo), processar antes de
+responder é aceitável e mais simples. O que não se faz é o contrário: esperar uma consulta de dez segundos,
+um envio de e-mail e a geração de um PDF antes de devolver 200. Se o gateway desistir no meio, ele vai
+repetir tudo — e o seu cliente recebe três e-mails iguais.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Status que você devolve</th><th>O que o gateway entende</th><th>O que ele faz</th></tr></thead>
+<tbody>
+<tr><td><code>200</code> ou <code>201</code></td><td>entregue, recebido e tratado</td><td>nada; encerra a entrega</td></tr>
+<tr><td><code>202</code></td><td>recebido, vou processar depois</td><td>nada; considera entregue</td></tr>
+<tr><td><code>400</code></td><td>o corpo não faz sentido</td><td>costuma repetir ou marcar como falha</td></tr>
+<tr><td><code>401</code></td><td>a assinatura ou o token não conferem</td><td>marca falha e avisa no painel dele</td></tr>
+<tr><td><code>500</code></td><td>o meu sistema quebrou</td><td>repete por horas, com intervalo crescente</td></tr>
+<tr><td>sem resposta (timeout)</td><td>não sei o que aconteceu</td><td>repete — e não sabe se duplicou</td></tr>
+</tbody>
+</table>
+</div>
+<p>Repare que o <code>500</code> é o pior dos mundos: ele avisa ao gateway que a culpa foi sua e que ele deve
+insistir. Devolver 500 “porque deu erro no meu código” transforma um bug pequeno numa fila de repetições. Se
+o evento chegou inteiro e só o processamento falhou, responda 200 e registre o erro no seu log — o gateway
+não tem como consertar o seu bug.</p>
+
+<h2>4. Provar a origem: o token do header</h2>
+<p>O endereço do webhook está no painel do gateway, mas não é secreto de verdade: ele pode vazar num print,
+num log de proxy, num repositório. Então a primeira pergunta de toda rota pública é “quem está chamando?”.
+A resposta mais simples é um segredo combinado, enviado num header próprio.</p>
+<pre class="syntax">export async function POST(request) {
+  const token = request.headers.get("x-webhook-token");
+  if (token !== process.env.WEBHOOK_TOKEN) {
+    return Response.json({ erro: "origem não autorizada" }, { status: 401 });
+  }
+  const evento = await request.json();
+  return Response.json({ recebido: true });
+}</pre>
+<p>Três detalhes fazem diferença. O segredo mora em variável de ambiente
+(<code>process.env.WEBHOOK_TOKEN</code>), nunca no código: assim o valor de desenvolvimento é diferente do de
+produção, e você troca sem publicar de novo. A comparação devolve <code>401</code>, não <code>200</code> com
+uma mensagem simpática — o status é o que o outro lado lê. E o header é lido antes do corpo, porque não faz
+sentido gastar tempo interpretando um JSON de quem não se identificou.</p>
+<p>Esse esquema é honesto e resolve o problema de origem, mas tem um limite: o token viaja em texto e vale
+para qualquer corpo. Quem descobrir o token pode mandar o evento que quiser. Para dinheiro, o mercado usa
+assinatura — o assunto da seção 7. O token é o mínimo; a assinatura é o certo.</p>
+
+<div class="trynext" data-goal="texto:sem token: 401;;texto:com token: 200">
+  <p class="try-task">O painel faz duas entregas: uma sem header e uma com
+  <code>x-webhook-token</code>. Hoje as duas respondem 200 — a porta está aberta. Confira o token e responda
+  <code>401</code> quando ele não bater, no handler e no painel.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/webhooks/pagamento/route.js
+export async function POST(request) {
+  return Response.json({ recebido: true });
+}
+
+// app/page.jsx
+const corpo = JSON.stringify({ id: "evt_1", tipo: "pix.recebido", valor: 12.5 });
+
+function entrega(headers) {
+  return new Request("http://loja.test/api/webhooks/pagamento", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: corpo
+  });
+}
+
+async function POST(request) {
+  return Response.json({ recebido: true });
+}
+
+export default async function Painel() {
+  const semToken = await POST(entrega({}));
+  const comToken = await POST(entrega({ "x-webhook-token": "segredo-da-padaria" }));
+  return (
+    &lt;div&gt;
+      &lt;p&gt;sem token: {semToken.status}&lt;/p&gt;
+      &lt;p&gt;com token: {comToken.status}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/webhooks/pagamento
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;sem token: 200&lt;/p&gt;&lt;p&gt;com token: 200&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/webhooks/pagamento/route.js
+export async function POST(request) {
+  const token = request.headers.get("x-webhook-token");
+  if (token !== "segredo-da-padaria") {
+    return Response.json({ erro: "origem não autorizada" }, { status: 401 });
+  }
+  return Response.json({ recebido: true });
+}
+
+// app/page.jsx
+const corpo = JSON.stringify({ id: "evt_1", tipo: "pix.recebido", valor: 12.5 });
+
+function entrega(headers) {
+  return new Request("http://loja.test/api/webhooks/pagamento", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: corpo
+  });
+}
+
+async function POST(request) {
+  const token = request.headers.get("x-webhook-token");
+  if (token !== "segredo-da-padaria") {
+    return Response.json({ erro: "origem não autorizada" }, { status: 401 });
+  }
+  return Response.json({ recebido: true });
+}
+
+export default async function Painel() {
+  const semToken = await POST(entrega({}));
+  const comToken = await POST(entrega({ "x-webhook-token": "segredo-da-padaria" }));
+  return (
+    &lt;div&gt;
+      &lt;p&gt;sem token: {semToken.status}&lt;/p&gt;
+      &lt;p&gt;com token: {comToken.status}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Aqui, mais uma vez, o mesmo corpo aparece em dois lugares: no <code>route.js</code>, que é o handler e faz
+a rota existir, e na função do painel dentro de <code>app/page.jsx</code>, que executa o código e imprime as
+duas respostas — o motor da caixa não abre um servidor HTTP, então é assim que você vê os status sem
+<code>curl</code>. Na caixa, a entrega é um <code>Request</code> de verdade, com header e corpo; no Next
+real, ela vem do gateway.</p>
+
+<h2>5. O mesmo evento pode chegar duas vezes</h2>
+<p>Aqui está o problema que mais machuca em produção, e não é bug de ninguém: a internet não garante
+entrega única. O gateway mandou o evento, o seu servidor processou, mas a resposta se perdeu no caminho (um
+proxy caiu, o tempo estourou, o deploy reiniciou o processo). Do ponto de vista do gateway, a entrega
+falhou; ele repete. Do seu ponto de vista, o evento novo é igualzinho ao anterior — e agora o pedido foi
+criado duas vezes.</p>
+<p>A solução é dar um nome ao evento e lembrar dos nomes que já passaram. Todo gateway sério manda um
+identificador único no corpo (<code>id</code> ou <code>event_id</code>) e, muitas vezes, também num header.
+A regra é: antes de processar, pergunte se esse id já está registrado. Se estiver, responda 200 e não faça
+nada. Isso tem nome — <strong>idempotência</strong> — e é o que permite ao gateway repetir à vontade sem
+efeito colateral.</p>
+<pre class="syntax">const jaRecebidos = new Set();   // num sistema de verdade, uma tabela com o id único
+
+export async function POST(request) {
+  const evento = await request.json();
+  if (jaRecebidos.has(evento.id)) {
+    return Response.json({ recebido: true, repetido: true });
+  }
+  jaRecebidos.add(evento.id);
+  return Response.json({ recebido: true });
+}</pre>
+<p>O <code>Set</code> do exemplo vive na memória do processo e serve para entender a ideia, não para
+produção: reiniciar o servidor apaga tudo, e cada instância da aplicação tem o seu. Na prática, a marca vai
+para o banco, numa tabela de eventos com o id como chave única — a restrição do banco é a garantia que a
+memória não dá. Se o segundo <code>insert</code> falhar por chave duplicada, você já sabe: é repetição,
+responda 200 em paz.</p>
+<p>Repare que a resposta da repetição também é 200. Responder 409 “já recebi” parece informativo, mas alguns
+gateways tratam qualquer coisa fora de 2xx como falha e continuam repetindo — o que você queria parar.</p>
+
+<div class="trynext" data-goal="texto:processados: 1">
+  <p class="try-task">O painel entrega o mesmo evento duas vezes, como faz um gateway quando a primeira
+  resposta se perde. Hoje o contador marca <code>processados: 2</code>: o pedido entrou duas vezes.
+  Guarde os ids já vistos e responda 200 sem processar de novo — nos dois lugares.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/webhooks/pagamento/route.js
+const jaRecebidos = new Set();
+let processados = 0;
+
+export async function POST(request) {
+  const evento = await request.json();
+  processados += 1;
+  return Response.json({ recebido: true });
+}
+
+// app/page.jsx
+const corpo = JSON.stringify({ id: "evt_9", tipo: "pix.recebido", valor: 12.5 });
+const jaRecebidos = new Set();
+let processados = 0;
+
+function entrega() {
+  return new Request("http://loja.test/api/webhooks/pagamento", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: corpo
+  });
+}
+
+async function POST(request) {
+  const evento = await request.json();
+  processados += 1;
+  return Response.json({ recebido: true });
+}
+
+export default async function Painel() {
+  await POST(entrega());
+  await POST(entrega());
+  return (
+    &lt;div&gt;
+      &lt;p&gt;entregas: 2&lt;/p&gt;
+      &lt;p&gt;processados: {processados}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/webhooks/pagamento
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;entregas: 2&lt;/p&gt;&lt;p&gt;processados: 2&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/webhooks/pagamento/route.js
+const jaRecebidos = new Set();
+let processados = 0;
+
+export async function POST(request) {
+  const evento = await request.json();
+  if (jaRecebidos.has(evento.id)) {
+    return Response.json({ recebido: true, repetido: true });
+  }
+  jaRecebidos.add(evento.id);
+  processados += 1;
+  return Response.json({ recebido: true });
+}
+
+// app/page.jsx
+const corpo = JSON.stringify({ id: "evt_9", tipo: "pix.recebido", valor: 12.5 });
+const jaRecebidos = new Set();
+let processados = 0;
+
+function entrega() {
+  return new Request("http://loja.test/api/webhooks/pagamento", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: corpo
+  });
+}
+
+async function POST(request) {
+  const evento = await request.json();
+  if (jaRecebidos.has(evento.id)) {
+    return Response.json({ recebido: true, repetido: true });
+  }
+  jaRecebidos.add(evento.id);
+  processados += 1;
+  return Response.json({ recebido: true });
+}
+
+export default async function Painel() {
+  await POST(entrega());
+  await POST(entrega());
+  return (
+    &lt;div&gt;
+      &lt;p&gt;entregas: 2&lt;/p&gt;
+      &lt;p&gt;processados: {processados}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. O corpo cru é sagrado</h2>
+<p>Quando o assunto é assinatura, existe um detalhe que derruba quase todo mundo: a assinatura é calculada
+sobre os <strong>bytes exatos</strong> do corpo. Não sobre o objeto, não sobre uma versão reformatada — sobre
+o texto que chegou. Se você chama <code>await request.json()</code> antes de conferir, o corpo já foi
+consumido e o texto original não existe mais; você não tem com o que comparar.</p>
+<p>A ordem certa é: ler o texto cru com <code>await request.text()</code>, conferir a assinatura e só então
+fazer <code>JSON.parse(texto)</code>. Como você viu na <a href="corpo-e-validacao.html">aula de corpo e
+validação</a>, o corpo é um fluxo e só pode ser lido uma vez — então essa ordem não é estilo, é
+necessidade.</p>
+<pre class="syntax">import { createHmac, timingSafeEqual } from "node:crypto";
+
+export async function POST(request) {
+  const cru = await request.text();                        // 1. os bytes como vieram
+  const recebida = request.headers.get("x-assinatura") || "";
+  const esperada = createHmac("sha256", process.env.SEGREDO_WEBHOOK)
+    .update(cru)
+    .digest("hex");                                        // 2. a conta com o segredo
+  const a = Buffer.from(esperada);
+  const b = Buffer.from(recebida);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) {    // 3. comparação segura
+    return Response.json({ erro: "assinatura inválida" }, { status: 401 });
+  }
+  const evento = JSON.parse(cru);
+  return Response.json({ recebido: true });
+}</pre>
+<p>Três escolhas do trecho merecem explicação. O <code>Buffer.from</code> e o <code>timingSafeEqual</code>
+existem porque comparar strings com <code>===</code> vaza tempo: o operador para no primeiro caractere
+diferente, e quem mede centenas de chamadas consegue descobrir a assinatura byte a byte. O
+<code>timingSafeEqual</code> compara em tempo constante; o <code>Buffer.from</code> converte para o tipo que
+ele aceita, e o teste de <code>length</code> vem antes porque o próprio <code>timingSafeEqual</code> lança
+erro com tamanhos diferentes.</p>
+<p>O segredo fica em variável de ambiente e é o mesmo que você cadastrou no painel do gateway. Cada serviço
+tem o seu nome de header e o seu algoritmo — o GitHub usa <code>x-hub-signature-256</code>, outros usam
+<code>stripe-signature</code> ou <code>x-assinatura</code> —, e a documentação diz exatamente qual é a
+string que entra no cálculo. Alguns serviços incluem um <em>timestamp</em> na assinatura; nesse caso, o
+horário também entra na conta, e é ele que impede o <em>replay</em>: um evento legítimo capturado hoje não
+pode ser reenviado semana que vem.</p>
+
+<h2>7. O que acontece quando o processamento falha</h2>
+<p>Volte à tabela da seção 3 e repare no que o <code>500</code> provoca. Se o corpo chegou, o token confere,
+o evento é novo e só o processamento falhou, a resposta 500 está dizendo ao gateway “eu quebrei, tente de
+novo”. Ele vai tentar — e cada nova tentativa vai falhar pelo mesmo motivo, porque o bug é seu e não vai
+sumir sozinho. Enquanto isso, o painel do gateway mostra uma fila de falhas e o suporte começa a ligar.</p>
+<p>A resposta 200 nesse caso parece contraintuitiva, mas é a correta: a entrega foi bem-sucedida, o evento
+foi recebido e registrado, o processamento é problema interno. Some a isso um log com o id do evento e o
+motivo do erro, e você tem o que precisa para reprocessar depois. É por isso que o <em>ack</em> anda de mãos
+dadas com uma tabela de eventos: o que não deu para processar agora fica guardado.</p>
+<p>Se você não quiser processar nada e só registrar, use <code>202 Accepted</code>: ele diz “recebi e vou
+processar depois”, com a mesma vantagem de parar as repetições. É o status mais honesto para o padrão de
+fila, e o mais comum em webhooks de produção.</p>
+
+<div class="trynext" data-goal="texto:status: 200;;texto:recebido">
+  <p class="try-task">O painel entrega o evento, o processamento falha e a rota responde <code>500</code> —
+  o gateway vai repetir isso a noite inteira. Responda <code>200</code> com <code>{ recebido: true }</code>
+  quando o processamento falhar, guardando o erro para o log — nos dois lugares.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/webhooks/pagamento/route.js
+async function processar(evento) {
+  throw new Error("conexão recusada pelo banco");
+}
+
+export async function POST(request) {
+  const evento = await request.json();
+  try {
+    await processar(evento);
+    return Response.json({ recebido: true });
+  } catch (erro) {
+    return Response.json({ erro: "falha ao processar" }, { status: 500 });
+  }
+}
+
+// app/page.jsx
+const corpo = JSON.stringify({ id: "evt_12", tipo: "pix.recebido", valor: 12.5 });
+
+async function processar(evento) {
+  throw new Error("conexão recusada pelo banco");
+}
+
+async function POST(request) {
+  const evento = await request.json();
+  try {
+    await processar(evento);
+    return Response.json({ recebido: true });
+  } catch (erro) {
+    return Response.json({ erro: "falha ao processar" }, { status: 500 });
+  }
+}
+
+export default async function Painel() {
+  const req = new Request("http://loja.test/api/webhooks/pagamento", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: corpo
+  });
+  const res = await POST(req);
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;resposta: {JSON.stringify(dados)}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/webhooks/pagamento
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;status: 500&lt;/p&gt;&lt;p&gt;resposta: {&amp;quot;erro&amp;quot;:&amp;quot;falha ao processar&amp;quot;}&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/webhooks/pagamento/route.js
+async function processar(evento) {
+  throw new Error("conexão recusada pelo banco");
+}
+
+export async function POST(request) {
+  const evento = await request.json();
+  try {
+    await processar(evento);
+  } catch (erro) {
+    // aqui entra o registro: console.error("falhou", evento.id, erro.message)
+  }
+  return Response.json({ recebido: true });
+}
+
+// app/page.jsx
+const corpo = JSON.stringify({ id: "evt_12", tipo: "pix.recebido", valor: 12.5 });
+
+async function processar(evento) {
+  throw new Error("conexão recusada pelo banco");
+}
+
+async function POST(request) {
+  const evento = await request.json();
+  try {
+    await processar(evento);
+  } catch (erro) {
+    // aqui entra o registro: console.error("falhou", evento.id, erro.message)
+  }
+  return Response.json({ recebido: true });
+}
+
+export default async function Painel() {
+  const req = new Request("http://loja.test/api/webhooks/pagamento", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: corpo
+  });
+  const res = await POST(req);
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;resposta: {JSON.stringify(dados)}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. Testando sem esperar o gateway</h2>
+<p>Você não vai pedir ao gateway que mande um pagamento de teste cada vez que mexer no código. O caminho é
+imitar a chamada dele com <code>curl</code>: mesmo método, mesmos headers, corpo parecido. Faça três testes
+seguidos — sem token, com token e com o mesmo evento duas vezes — e você cobriu os três problemas desta
+aula.</p>
+<pre class="term">$ curl -i -X POST http://localhost:3000/api/webhooks/pagamento \
+    -H "content-type: application/json" \
+    -d '{"id":"evt_1","tipo":"pix.recebido","valor":12.5}'
+
+HTTP/1.1 401 Unauthorized
+content-type: application/json
+
+{"erro":"origem não autorizada"}
+
+$ curl -i -X POST http://localhost:3000/api/webhooks/pagamento \
+    -H "content-type: application/json" \
+    -H "x-webhook-token: segredo-da-padaria" \
+    -d '{"id":"evt_1","tipo":"pix.recebido","valor":12.5}'
+
+HTTP/1.1 200 OK
+content-type: application/json
+
+{"recebido":true}</pre>
+<p>O primeiro comando prova que a porta está fechada para quem não tem o token; o segundo, que o gateway
+legítimo passa. Rode o segundo duas vezes: a segunda deve responder 200 com <code>repetido: true</code> e
+não deve criar pedido nenhum. Se criar, a idempotência não está funcionando.</p>
+<p>No terminal do <code>npm run dev</code>, a história fica visível — e é a mesma que o painel do gateway
+mostra do outro lado:</p>
+<pre class="term">$ npm run dev
+
+ ✓ Ready in 1.2s
+
+ POST /api/webhooks/pagamento 401 in 8ms
+ POST /api/webhooks/pagamento 200 in 12ms
+ POST /api/webhooks/pagamento 200 in 9ms
+ POST /api/webhooks/pagamento 500 in 41ms
+ POST /api/webhooks/pagamento 500 in 39ms
+ POST /api/webhooks/pagamento 500 in 44ms</pre>
+<p>As três linhas de 500 são o pesadelo da seção 3 acontecendo: o gateway repetindo porque o seu código
+disse que quebrou. Corrigir o handler para responder 200 com o erro registrado transforma essa parede em uma
+linha só, e o evento problemático fica guardado para você processar com calma.</p>
+
+<h2>9. Log, segredo e o resto da lista</h2>
+<p>O log de um webhook é o seu único testemunho. Registre sempre três coisas: o id do evento (para achar
+depois), o tipo (para saber o que era) e o resultado do processamento. Não registre o corpo inteiro por
+padrão: ele pode ter nome, CPF, cartão e endereço, e log não é lugar de dado pessoal. Se precisar depurar,
+registre o corpo por alguns minutos, com cuidado, e apague.</p>
+<p>O segredo merece um parágrafo próprio. Ele fica em variável de ambiente, é diferente em desenvolvimento e
+produção, e é rotacionável: os gateways sérios deixam você ter dois segredos ativos ao mesmo tempo,
+justamente para trocar sem derrubar entrega. Se o segredo vazar, troque na hora e confira o log dos últimos
+dias — alguém pode ter mandado eventos falsos no intervalo.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Cuidado</th><th>Por quê</th><th>Como fica no código</th></tr></thead>
+<tbody>
+<tr><td>endereço público</td><td>o gateway não tem login no seu site</td><td>nada de sessão nem redirecionamento</td></tr>
+<tr><td>token ou assinatura</td><td>qualquer um que descubra a URL pode chamar</td><td><code>401</code> antes de ler o corpo</td></tr>
+<tr><td>corpo cru</td><td>a assinatura é calculada sobre os bytes</td><td><code>await request.text()</code> e depois <code>JSON.parse</code></td></tr>
+<tr><td>idempotência</td><td>a mesma entrega pode chegar duas vezes</td><td>id do evento com chave única no banco</td></tr>
+<tr><td>resposta rápida</td><td>timeout faz o gateway repetir</td><td><code>200</code> ou <code>202</code> em milissegundos</td></tr>
+<tr><td>segredo no ambiente</td><td>o código vai para o repositório</td><td><code>process.env.WEBHOOK_TOKEN</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. As brigas que todo webhook já teve</h2>
+<p>Três discussões aparecem em toda equipe que integra webhook, e as três têm resposta. Vale conhecê-las
+antes que o suporte as traga.</p>
+<div class="cenario">
+<p class="cen-titulo">“O mesmo pedido entrou três vezes”</p>
+<p>O gateway repetiu porque não recebeu resposta, e o processamento não era idempotente. O conserto é o da
+seção 5: uma marca com o id do evento, com chave única no banco. O sintoma clássico é o cliente reclamando de
+três notificações iguais no celular, e a causa é quase sempre um <code>500</code> que demorou a aparecer.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“Dá 401 no meu teste e 200 no gateway”</p>
+<p>O token do ambiente de desenvolvimento é diferente do de produção, ou o header foi montado com outro nome
+(<code>x-webhook-token</code> contra <code>X-Webhook-Token</code> — o HTTP ignora a caixa, então o problema
+costuma ser o valor, não o nome). Confira o valor no <code>.env.local</code> e lembre que mudar variável de
+ambiente pede reinício do servidor de desenvolvimento.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“A assinatura nunca confere”</p>
+<p>Quase sempre o corpo foi lido como JSON antes de conferir, e o texto original desapareceu. O segundo
+suspeito é o formato: a documentação pode pedir o <em>hex</em> da assinatura, e você está comparando com o
+<em>base64</em>. O terceiro é o segredo: o painel do gateway mostra um, o seu <code>.env.local</code> tem
+outro. Imprima o texto cru e a assinatura calculada no log de desenvolvimento e compare com o que o painel
+mostra — a diferença aparece na hora.</p>
+</div>
+<p>E uma quarta, mais de arquitetura que de bug: “posso processar dentro do handler?”. Pode, enquanto for
+rápido e enquanto o evento puder ser repetido sem estrago. No dia em que o processamento passar de um
+segundo — gerar nota, mandar e-mail, chamar outro serviço —, a resposta é sempre a mesma: grave o evento,
+responda 202 e processe depois. O webhook é uma porta de entrada, não um lugar de trabalho pesado.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a conferência do token</p>
+<div class="ex-code">export async function POST(request) {
+  const token = request.headers.<input data-answer="get">("x-webhook-token");
+  if (token !== process.env.WEBHOOK_TOKEN) {
+    return Response.json({ erro: "origem não autorizada" }, { status: <input data-answer="401"> });
+  }
+  return Response.json({ recebido: true });
+}</div>
+<p class="ex-dica">Dica: o método que lê um header é <code>get</code>, e o status de “não sei quem você é” é
+<code>401</code>.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Por que a rota de webhook tem de ser pública?</p>
+<label><input type="radio" name="q1"> porque o Next não aceita sessão em route handlers</label>
+<label><input type="radio" name="q1"> porque o gateway precisa de uma tela de login</label>
+<label><input type="radio" name="q1"> porque quem chama é outro servidor, sem a sessão do seu site</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. O processamento do evento falhou, mas o corpo chegou
+inteiro. O que responder?</p>
+<label><input type="radio" name="q2"> 200, registrando o erro no log</label>
+<label><input type="radio" name="q2"> 500, para o gateway tentar de novo</label>
+<label><input type="radio" name="q2"> nada, só fechar a conexão</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Por que a assinatura é conferida sobre <code>request.text()</code> e não sobre o JSON já lido?</p>
+<label><input type="radio" name="q3"> porque <code>request.json()</code> é mais lento</label>
+<label><input type="radio" name="q3"> porque a conta é feita sobre os bytes exatos do corpo cru</label>
+<label><input type="radio" name="q3"> porque o header só existe em requisições de texto</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Webhook é a chamada invertida: em vez de você consultar o gateway, ele faz um <code>POST</code> no
+endereço que você publica — uma route handler comum, com o nome do método, em
+<code>app/api/webhooks/…/route.js</code>. Como o endereço é público, prove a origem: um token em header
+comparado com <code>process.env</code> resolve o básico, e uma assinatura HMAC sobre o corpo cru
+(<code>await request.text()</code>, depois <code>JSON.parse</code>) resolve o sério, com
+<code>timingSafeEqual</code> na comparação. Responda rápido: <code>200</code> ou <code>202</code> em
+milissegundos, porque timeout e <code>500</code> fazem o gateway repetir por horas. Como repetição acontece
+de verdade, seja idempotente — guarde o id do evento com chave única e trate a segunda entrega como
+sucesso sem processar de novo. Se o processamento falhar depois de o corpo ter chegado, ainda responda 200
+e registre o erro: o gateway não conserta o seu bug. E teste com <code>curl</code>, sem token, com token e
+com o mesmo evento duas vezes, antes de entregar o endereço para o mundo.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

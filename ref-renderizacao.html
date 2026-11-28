@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Renderização | Guia Next.js</title>
+<meta name="description" content="Como o Next.js transforma componentes em HTML: SSG, SSR, ISR e CSR, os símbolos do build, Server e Client Components, layouts aninhados, streaming e hidratação.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><span class="hl">Renderização</span> no Next</h1>
+<p class="intro">Renderizar é transformar componente em HTML. Parece detalhe de bastidor, mas é a decisão
+que define se a vitrine da Ana abre em 80 ms ou em dois segundos, se o robô de busca enxerga o preço do pão
+e se a página pisca quando o JavaScript chega. Nesta consulta rápida você tem os quatro modos de
+renderização, os dois símbolos que o build imprime, a fronteira entre componente de servidor e de cliente,
+o que acontece na hidratação e como escolher o modo certo sem achismo.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que significa montar o HTML no build, no pedido e no navegador.</li>
+  <li>Como ler <code>○</code> e <code>ƒ</code> na tabela do build.</li>
+  <li>Quando um componente roda no servidor e quando vira cliente.</li>
+  <li>O que torna uma rota dinâmica sem você pedir.</li>
+  <li>Por que a página “pisca” e o que é erro de hidratação.</li>
+</ul>
+</div>
+
+<h2>1. Renderizar é transformar componente em HTML</h2>
+<p>Um componente React é uma função que devolve etiquetas. O navegador, coitado, não sabe o que é isso: ele
+entende HTML, CSS e JavaScript. Renderizar é a ponte — pegar a função, executá-la e produzir o texto HTML
+que o navegador consegue desenhar.</p>
+<p>O Next pode fazer essa ponte em três momentos diferentes. No <em>build</em>, antes de qualquer visitante
+chegar. No <em>pedido</em>, quando alguém abre o endereço. E no <em>navegador</em>, depois que o JavaScript
+carregou. Cada combinação desses momentos ganhou uma sigla, e as siglas assustam mais do que explicam.</p>
+<p>O que importa guardar é a consequência de cada escolha. HTML montado no build é o mais rápido possível:
+já está pronto, o servidor só entrega. HTML montado no pedido é sempre fresco, mas custa o tempo da consulta
+a cada visita. HTML montado no navegador deixa a página aparecer antes e o dado chegar depois — bom para o
+que é personalizado, ruim para o que o robô de busca precisa ler.</p>
+<p>No App Router, você não escolhe isso com uma configuração global. Você escolhe escrevendo o código: se a
+página lê um cookie, ela passa a ser dinâmica; se só mostra uma lista fixa, ela vira estática. O Next
+observa o que você fez e decide. As chaves de configuração existem para os casos em que você quer forçar a
+decisão contrária.</p>
+
+<p>O vocabulário dessa área é curto e vale fixar antes de seguir. São seis palavras que voltam o
+tempo todo, com o mesmo sentido em qualquer versão:</p>
+<dl class="anatomy">
+<dt>HTML do servidor</dt>
+<dd>O texto que o Next gera executando os componentes. É o que o navegador desenha nos primeiros
+milissegundos.</dd>
+<dt>pré-renderizar</dt>
+<dd>Gerar esse HTML antes do pedido — no build (estático) ou na primeira visita (ISR).</dd>
+<dt>renderizar no pedido</dt>
+<dd>Executar os componentes quando alguém abre o endereço, porque a resposta depende do pedido.</dd>
+<dt>bundle</dt>
+<dd>O pacote de JavaScript que o navegador baixa. Só componente de cliente entra nele.</dd>
+<dt>hidratação</dt>
+<dd>O momento em que o React assume o HTML pronto e liga os eventos; a página deixa de ser muda.</dd>
+<dt>payload RSC</dt>
+<dd>O formato que carrega a árvore de componentes de servidor até o navegador, sem mandar o código
+deles.</dd>
+</dl>
+
+<h2>2. Os quatro modos, com nome e sobrenome</h2>
+<p>SSG, SSR, ISR e CSR são as quatro combinações clássicas. Os nomes vêm do inglês e continuam aparecendo em
+artigo, documentação e entrevista de emprego, então vale reconhecer cada um.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sigla</th><th>Nome</th><th>Quando o HTML nasce</th><th>Bom para</th></tr></thead>
+<tbody>
+<tr><td>SSG</td><td>static site generation</td><td>no build, uma vez</td><td>vitrine, institucional, blog</td></tr>
+<tr><td>SSR</td><td>server-side rendering</td><td>a cada pedido</td><td>painel, carrinho, dado de sessão</td></tr>
+<tr><td>ISR</td><td>incremental static regeneration</td><td>no build e de novo a cada intervalo</td><td>lista de preços que muda de hora em hora</td></tr>
+<tr><td>CSR</td><td>client-side rendering</td><td>no navegador, depois do JavaScript</td><td>tela atrás de login, gráfico interativo</td></tr>
+</tbody>
+</table>
+</div>
+<p>Repare que nenhum deles é “o melhor”. O SSG ganha em velocidade e perde em frescor. O SSR ganha em frescor
+e perde em custo por visita. O ISR é um meio-termo: o HTML é estático, mas expira e é montado de novo em
+segundo plano. O CSR é o único que precisa do navegador para existir — e por isso é o pior para a primeira
+impressão e para busca.</p>
+<p>Na prática, uma mesma aplicação usa os quatro. A home é SSG. O painel é SSR. A página de ofertas é ISR. O
+gráfico de vendas do painel é CSR, porque depende de clique. O erro comum é achar que precisa escolher um
+para o projeto inteiro; a escolha é por trecho de tela.</p>
+
+<h2>3. Os símbolos do build: <code>○</code> e <code>ƒ</code></h2>
+<p>A tabela do <code>npm run build</code> é a radiografia dessa escolha. Cada linha traz um símbolo, e a
+legenda embaixo traduz os dois que aparecem na maioria dos projetos: <code>○</code> para estático e
+<code>ƒ</code> para dinâmico.</p>
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully in 1904ms
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /contato
+├ ƒ /painel
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>Leia assim: o HTML de <code>/</code> e <code>/contato</code> já existe em disco; o de <code>/painel</code>
+e <code>/produtos/[id]</code> é montado quando alguém pede. Colchete na pasta é sinal de rota dinâmica
+garantida, porque o valor não existe antes do pedido. Já <code>/painel</code> virou dinâmico porque o código
+dele lê sessão — o símbolo está contando essa história.</p>
+<p>A caixa abaixo deixa a diferença visível. O endereço <code>/produtos/42</code> não existe enquanto não
+houver uma pasta com colchetes. Crie a pasta, receba o parâmetro e veja a rota nascer na tabela com
+<code>ƒ</code>.</p>
+
+<div class="trynext" data-goal="rota:/produtos/[id];;texto:Produto 42" data-rota="/produtos/42">
+  <p class="try-task">A padaria só tem a lista de produtos. Falta o endereço de um produto só. Crie
+  <code>app/produtos/[id]/page.jsx</code>, receba os <code>params</code> com <code>await</code> e mostre o
+  número 42 que veio na URL.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos da padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Produtos da padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos da padaria&lt;/h1&gt;;
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Produto {id}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>4. Server Components por padrão</h2>
+<p>Todo componente do App Router roda no servidor até que você diga o contrário. Isso não é um modo opcional:
+é o comportamento inicial. A vantagem é grande — o servidor pode consultar banco, ler arquivo, usar
+variável secreta — e o navegador recebe só o HTML, sem uma linha de JavaScript daquele componente.</p>
+<p>Por isso o layout raiz é tão importante: ele é o primeiro componente de servidor que envolve todos os
+outros. O cabeçalho da padaria escrito ali aparece em todas as páginas, é renderizado uma vez por pedido e
+não custa JavaScript no cliente. Escrever o mesmo cabeçalho em cada página funcionaria e seria pior: mais
+código, mais chance de divergir, mais bytes.</p>
+<p>Um componente de servidor também pode ser <code>async</code>. É o que permite buscar dado antes de
+desenhar, sem tela de carregando. A contrapartida é que ele não tem estado, não tem efeito e não escuta
+clique. Quando o layout precisa reagir a algo, o trecho interativo desce para um componente de cliente.</p>
+<div class="trynext" data-goal="texto:Padaria da Ana" data-rota="/produtos">
+  <p class="try-task">A caixa abre em <code>/produtos</code>. Hoje o nome da padaria está escrito só na
+  página inicial, e a página de produtos aparece sem cabeçalho. Mova o <code>&lt;header&gt;</code> para o
+  layout raiz e rode de novo: ele tem de aparecer também em <code>/produtos</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;header&gt;Padaria da Ana&lt;/header&gt;
+      &lt;h1&gt;Bem-vindo&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Bem-vindo&lt;/h1&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Bem-vindo&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>5. Client Components e a fronteira <code>"use client"</code></h2>
+<p>Para ter interatividade, o arquivo começa com <code>"use client"</code> na primeira linha. A diretiva não
+transforma o componente em “só navegador”: ela cria uma <em>fronteira</em>. Dali para baixo, tudo é
+componente de cliente, e o Next pré-renderiza esse pedaço no servidor também, para o HTML não chegar vazio,
+e depois hidrata no navegador.</p>
+<p>Componente de cliente pode usar <code>useState</code>, <code>useEffect</code>, eventos, APIs do navegador
+e ganchos de rota. O preço é o JavaScript enviado: todo componente de cliente carrega o React junto e entra
+no pacote que o navegador baixa. Por isso a regra de ouro é empurrar a fronteira para o mais fundo possível
+— um botão de “adicionar ao carrinho”, não a página inteira.</p>
+<p>A diretiva vale para o arquivo, não para o componente. Se você marcar <code>app/page.jsx</code> como
+cliente, tudo o que ele importar e todos os filhos viram cliente. É a diferença entre molhar uma planta e
+abrir o aspersor da rua.</p>
+<div class="cenario">
+<p class="cen-titulo">O <code>useState</code> na página que era de servidor</p>
+<p>O botão de “adicionar ao carrinho” tinha <code>const [qtd, setQtd] = useState(1)</code> e uma função de
+clique. A página abriu no <code>dev</code> e o terminal respondeu com a dica de marcar o arquivo como
+componente de cliente. A tentação é marcar a página inteira. O certo é criar um arquivo
+<code>carrinho.jsx</code> com <code>"use client"</code> e importar esse componente na página — o carrinho
+vira cliente, a vitrine continua servidor.</p>
+</div>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Recurso</th><th>Server Component</th><th>Client Component</th></tr></thead>
+<tbody>
+<tr><td><code>async</code> e <code>await</code> no corpo</td><td>sim</td><td>não</td></tr>
+<tr><td>banco, arquivo, variável secreta</td><td>sim</td><td>não</td></tr>
+<tr><td><code>useState</code>, <code>useEffect</code></td><td>não</td><td>sim</td></tr>
+<tr><td><code>onClick</code> e outros eventos</td><td>não</td><td>sim</td></tr>
+<tr><td><code>window</code>, <code>localStorage</code></td><td>não</td><td>sim</td></tr>
+<tr><td>JavaScript enviado ao navegador</td><td>nenhum</td><td>o componente e suas dependências</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. O que torna uma rota dinâmica</h2>
+<p>Algumas coisas tiram a página do modo estático sem você pedir. Todas têm a mesma lógica: a resposta
+depende de algo que só se sabe no momento do pedido. Reconhecer essa lista evita a surpresa de ver
+<code>ƒ</code> onde esperava <code>○</code>.</p>
+<p>Colchetes na pasta são o caso mais óbvio: <code>/produtos/[id]</code> depende do <code>id</code>. Depois
+vêm as leituras da requisição — <code>cookies()</code>, <code>headers()</code>, <code>searchParams</code> —,
+que dependem de quem pediu. E há as buscas de dados marcadas como <code>cache: "no-store"</code>, que pedem
+informação fresca a cada visita.</p>
+<p>Existe ainda o caminho inverso, mais raro: uma rota com colchetes pode virar estática se você listar os
+valores possíveis com <code>generateStaticParams</code>. Aí o build gera uma página por valor — 12 sabores
+de pão, 40 produtos — e cada uma abre instantaneamente, com o mesmo conteúdo para todo mundo.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>No código</th><th>Efeito</th><th>Como voltar a ser estático</th></tr></thead>
+<tbody>
+<tr><td><code>app/produtos/[id]/page.jsx</code></td><td>dinâmica por causa do parâmetro</td><td><code>generateStaticParams</code></td></tr>
+<tr><td><code>await cookies()</code></td><td>dinâmica: depende de quem pediu</td><td>mover a leitura para um trecho com Suspense</td></tr>
+<tr><td><code>await headers()</code></td><td>dinâmica: depende do pedido</td><td>idem</td></tr>
+<tr><td><code>searchParams</code></td><td>dinâmica: depende da query string</td><td>ler o filtro no cliente</td></tr>
+<tr><td><code>fetch(url, { cache: "no-store" })</code></td><td>dinâmica: dado sempre fresco</td><td><code>revalidate</code> ou tag</td></tr>
+<tr><td><code>export const dynamic = "force-dynamic"</code></td><td>dinâmica por decisão sua</td><td>remover a linha</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Existem ainda duas chaves de segmento que ajudam a fechar o cerco. <code>export const dynamic =
+"error"</code> obriga a rota a ser estática e derruba o build se algo a tornar dinâmica — ótimo para pegar
+regressão em página que precisa ser rápida. E <code>export const dynamicParams = false</code> faz um
+endereço com colchetes responder 404 quando o valor não está na lista de
+<code>generateStaticParams</code>, em vez de tentar montar na hora.</p>
+<p>Nenhuma dessas chaves é obrigatória. Elas existem para transformar uma intenção em contrato: “esta página
+tem de ser estática, e quero que o build me avise se deixar de ser”. Em projeto pequeno, o símbolo do build
+já dá conta do recado; em projeto grande, a chave evita que uma leitura de cookie esquecida derrube a
+performance de uma página que todo mundo visita.</p>
+
+<h2>7. Layouts aninhados: a página dentro do embrulho</h2>
+<p>O layout raiz embrulha o site inteiro. Mas cada pasta pode ter o seu próprio <code>layout.jsx</code>, e
+ele embrulha só as páginas daquela pasta. É a composição que permite o painel ter uma barra lateral que a
+vitrine não tem, sem repetir código em cada página.</p>
+<p>A montagem é sempre de fora para dentro: layout raiz, layout da pasta, página. Cada um recebe o de dentro
+como <code>children</code> e decide onde encaixar. Trocar de página dentro da mesma pasta mantém o layout
+montado; é por isso que a barra lateral não perde o estado ao navegar entre abas.</p>
+<p>Duas regras práticas. Primeira: layout não recebe os <code>searchParams</code> da página — se precisa
+deles, o componente é de cliente ou o dado desce por outro caminho. Segunda: layout não é lugar de buscar
+dado que muda a cada pedido sem pensar, porque ele é reexecutado a cada navegação.</p>
+<div class="trynext" data-goal="texto:Seção do painel;;texto:Pedidos de hoje" data-rota="/painel">
+  <p class="try-task">A caixa abre em <code>/painel</code>, que ainda não existe. Crie a pasta
+  <code>app/painel</code> com um <code>layout.jsx</code> que mostra “Seção do painel” e uma
+  <code>page.jsx</code> com “Pedidos de hoje”. Rode e veja os dois textos juntos.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/painel/layout.jsx
+export default function PainelLayout({ children }) {
+  return (
+    &lt;section&gt;
+      &lt;h2&gt;Seção do painel&lt;/h2&gt;
+      {children}
+    &lt;/section&gt;
+  );
+}
+
+// app/painel/page.jsx
+export default function Painel() {
+  return &lt;h1&gt;Pedidos de hoje&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>8. Streaming e Suspense: entregando aos pedaços</h2>
+<p>Sem streaming, a página é tudo ou nada: o servidor espera a consulta mais lenta e só então manda o
+primeiro byte. Com streaming, ele manda o cabeçalho e o miolo estático na hora e vai completando o resto
+conforme os dados chegam. O visitante vê a página se montando, em vez de olhar uma tela branca.</p>
+<p>Quem marca onde cortar é o <code>&lt;Suspense&gt;</code>. O que está dentro dele pode demorar; o
+<code>fallback</code> aparece no lugar até o conteúdo ficar pronto. O arquivo <code>loading.jsx</code> é
+açúcar sintático: ele cria um Suspense em volta da página daquela pasta, com o seu componente como
+fallback.</p>
+<p>O ganho é medido em percepção. Uma página com três consultas de 300 ms, sem Suspense, mostra algo em
+900 ms. Com o miolo estático fora do Suspense e cada consulta no seu bloco, o miolo aparece em 100 ms e os
+pedaços chegam quando puderem. O tempo total é parecido; a sensação é completamente diferente.</p>
+<p>Existe ainda o PPR, que mistura página estática com buracos dinâmicos automaticamente; na versão 16 ele
+aparece sob o nome de Cache Components e ainda é assunto de aula específica. Para o dia a dia, Suspense
+resolve.</p>
+<p>O <code>loading.jsx</code> merece um cuidado de desenho. Ele deve parecer o conteúdo que vai
+chegar — blocos com a mesma altura, títulos cinza no lugar dos títulos reais. Um “Carregando…” centralizado
+faz a página pular quando o texto verdadeiro entra; um esqueleto com as medidas certas quase não é notado. É
+a mesma lição da imagem com <code>width</code> e <code>height</code>, aplicada ao texto.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A página que só abria quando a consulta mais lenta terminava</p>
+<p>O painel da Ana tinha três blocos: totais, últimos pedidos e alertas de estoque. O primeiro byte só saía
+depois da terceira consulta, porque a página inteira era uma função <code>async</code> com três
+<code>await</code> em fila. Separar em três blocos com <code>Suspense</code> e disparar as consultas juntas
+fez o cabeçalho aparecer em 120 ms. O banco não ficou mais rápido; a espera deixou de ser visível.</p>
+</div>
+
+<h2>9. Hidratação: quando o HTML ganha vida</h2>
+<p>O HTML que o servidor manda é mudo: bonito, acessível e sem interatividade. Quando o JavaScript chega, o
+React percorre esse HTML e “liga” os componentes de cliente — isso é hidratar. A partir daí um clique
+funciona, um estado muda e a tela reage.</p>
+<p>Para hidratar, o React precisa que o HTML do servidor seja <em>igual</em> ao que o componente de cliente
+produziria. Se divergir, aparece o aviso de erro de hidratação, e o React joga fora aquele trecho e redesenha
+no navegador. O sintoma clássico é um pedaço que “pisca” logo depois de a página abrir.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.2s
+
+ ⨯ Hydration failed because the server rendered HTML didn't match the client.
+ GET / 200 in 143ms
+</pre>
+<p>As causas mais comuns são quatro: usar <code>Date.now()</code> ou <code>Math.random()</code> direto no
+JSX; ler <code>window</code> sem conferir se está no navegador; HTML inválido (uma <code>div</code> dentro de
+um <code>p</code>, por exemplo), que o navegador “conserta” e o React não reconhece; e renderizar algo
+diferente conforme o tamanho da tela antes da hora.</p>
+<div class="cenario">
+<p class="cen-titulo">O horário que nunca batia</p>
+<p>A Ana mostrou “atualizado às {new Date().toLocaleTimeString()}” no rodapé. O servidor gerava 10:32:04 e o
+navegador, ao hidratar, gerava 10:32:05 — um segundo de diferença, e o aviso de hidratação aparecia em toda
+visita. O conserto não foi desligar o aviso: foi calcular o horário no servidor e passar como texto pronto,
+ou mostrar o horário só depois da montagem, dentro de <code>useEffect</code>.</p>
+</div>
+
+<h2>10. Escolhendo o modo certo</h2>
+<p>Com tudo isso na cabeça, a decisão cabe em quatro perguntas: o dado é igual para todos? Muda com
+frequência? Precisa de interação imediata? Precisa aparecer no Google? As respostas apontam o modo, e a
+tabela resume o caminho.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Se…</th><th>Escolha</th><th>Consequência</th></tr></thead>
+<tbody>
+<tr><td>o conteúdo é o mesmo para todos e muda pouco</td><td>estático (<code>○</code>)</td><td>o HTML já está pronto: resposta imediata</td></tr>
+<tr><td>o conteúdo muda de tempos em tempos</td><td>estático com <code>revalidate</code></td><td>o HTML expira e é montado de novo em segundo plano</td></tr>
+<tr><td>depende de sessão, cookie ou query</td><td>dinâmico (<code>ƒ</code>)</td><td>mais fresco, mais custo por visita</td></tr>
+<tr><td>só faz sentido depois de um clique</td><td>componente de cliente</td><td>paga JavaScript, ganha interação</td></tr>
+<tr><td>tem um bloco lento no meio</td><td>Suspense em volta do bloco</td><td>o resto aparece antes</td></tr>
+</tbody>
+</table>
+</div>
+<p>Duas armadilhas fecham o assunto. A primeira é transformar tudo em dinâmico “por segurança”: o site fica
+mais lento, o servidor trabalha mais e nada fica mais seguro — segurança se faz com autorização, não com
+renderização. A segunda é marcar tudo como <code>"use client"</code> para fugir de um erro de gancho; o
+efeito é baixar React para páginas que não precisavam e perder a busca de dados no servidor.</p>
+
+<p>Uma última recomendação prática: meça antes de escolher. Abra a aba de rede do navegador com a
+página em modo de produção (<code>npm run build</code> e <code>npm run start</code>) e olhe duas coisas — o
+tempo até o primeiro byte e o tamanho do JavaScript. Se o primeiro byte demora e o JavaScript é pequeno, o
+gargalo é consulta no servidor: cache ou streaming resolvem. Se o primeiro byte é rápido e o JavaScript é
+grande, o gargalo é cliente demais: mova componentes de volta para o servidor. Decidir por medição custa
+cinco minutos; decidir por opinião custa uma reescrita.</p>
+<p>E não esqueça do robô de busca. Página que só existe depois do JavaScript pode não ser indexada, e o
+Google da padaria é o que traz cliente novo. Conteúdo que precisa aparecer em busca — nome do produto,
+preço, endereço, horário — deve estar no HTML que o servidor manda, não no estado de um componente de
+cliente.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete as três chaves de configuração do segmento</p>
+<div class="ex-code">export const dynamic = "<input data-answer="force-static">"; // sempre estática
+export const revalidate = <input data-answer="60">;         // ISR: revalida a cada 60 s
+export const dynamic = "<input data-answer="force-dynamic">"; // sempre no pedido</div>
+<p class="ex-dica">Dica: os valores são <code>force-static</code>, um número de segundos e
+<code>force-dynamic</code>. A chave <code>revalidate</code> recebe número, não texto.</p>
+</div>
+
+<div class="mc" data-answer="1"><p class="mc-q">1. O build mostrou <code>○ /contato</code>. O que isso
+quer dizer?</p>
+<label><input type="radio" name="q1"> o HTML foi montado no build e será servido assim</label>
+<label><input type="radio" name="q1"> a página é montada a cada pedido</label>
+<label><input type="radio" name="q1"> a página renderiza só no navegador</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual destes torna a rota dinâmica?</p>
+<label><input type="radio" name="q2"> um <code>&lt;header&gt;</code> no layout raiz</label>
+<label><input type="radio" name="q2"> um componente com <code>export default</code></label>
+<label><input type="radio" name="q2"> <code>await cookies()</code> dentro da página</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. O aviso <em>“Hydration failed”</em> aparece porque…</p>
+<label><input type="radio" name="q3"> o banco de dados respondeu com atraso</label>
+<label><input type="radio" name="q3"> o HTML do servidor não bateu com o que o cliente renderizou</label>
+<label><input type="radio" name="q3"> falta rodar <code>npm run build</code> antes do <code>dev</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Renderizar é transformar componente em HTML, e o Next pode fazer isso no build (estático,
+<code>○</code>), a cada pedido (dinâmico, <code>ƒ</code>), em intervalos (ISR com
+<code>revalidate</code>) ou no navegador (componente de cliente). Por padrão todo componente é de servidor,
+pode ser <code>async</code> e não envia JavaScript; <code>"use client"</code> cria a fronteira e traz estado,
+eventos e APIs do navegador. O que torna uma rota dinâmica é depender do pedido: colchetes, cookie,
+cabeçalho, query string ou <code>no-store</code>. Layouts se aninham e embrulham as páginas por pasta,
+<code>Suspense</code> entrega a tela em pedaços e a hidratação liga o HTML ao React — desde que os dois
+lados produzam o mesmo resultado.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

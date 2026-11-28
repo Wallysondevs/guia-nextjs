@@ -144,7 +144,15 @@ export default function Produto({ params }) {
   return &lt;h1&gt;Produto&lt;/h1&gt;;
 }</pre>
 <pre class="out">
-(saída do motor — o --fix grava aqui)
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Produto&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -198,7 +206,15 @@ export default function Home() {
   );
 }</pre>
 <pre class="out">
-(saída do motor — o --fix grava aqui)
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -280,6 +296,10 @@ provavelmente falta fronteira, ou sobrou um <code>await</code> no topo.</p>
 <p>Uma leitura útil: uma rota <code>◐</code> mal feita responde como <code>ƒ</code> e você não percebe,
 porque as duas funcionam. Só o tempo de resposta e a tabela contam a verdade. Compare o
 <code>curl -w "%{time_starttransfer}"</code> de uma e de outra antes de comemorar.</p>
+<p>As caixas deste guia mostram apenas <code>○</code> e <code>ƒ</code>, porque o motor delas não tem um
+build de verdade: o <code>◐</code> é o que você vai ver no seu terminal. Quando a caixa desenha
+<code>○</code> numa página sem dado nenhum, ela está dizendo a verdade — aquela página é estática. O PPR
+só entra em cena quando existe pelo menos um pedaço esperando dado.</p>
 
 <h2>8. O que vai para o shell e o que vai para o buraco</h2>
 <p>A decisão não é sobre tags, é sobre origem do dado. Pergunte de onde vem a informação: se vem do código
@@ -352,7 +372,15 @@ export default function Home() {
   );
 }</pre>
 <pre class="out">
-(saída do motor — o --fix grava aqui)
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Pão francês: R$ 1.20&lt;/li&gt;&lt;li&gt;Café: R$ 3.00&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;2 produtos no buraco · leituras no estoque: 2&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -440,7 +468,15 @@ export default async function Produto({ params }) {
   return &lt;h1&gt;Produto: {p ? p.nome : ""}&lt;/h1&gt;;
 }</pre>
 <pre class="out">
-(saída do motor — o --fix grava aqui)
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Produto: &lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {

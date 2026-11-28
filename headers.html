@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>headers() | Guia Next.js</title>
+<meta name="description" content="headers() no Next.js: ler o envelope do pedido em Server Components e Route Handlers, nomes sem diferenciar maiúsculas, x-forwarded-for, host e renderização dinâmica.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><code>headers()</code>: o <span class="hl">envelope</span> do pedido</h1>
+<p class="intro">Todo pedido que chega no site da Ana traz um envelope colado nele. O envelope não é a
+carta — a carta é a URL, o formulário, o corpo do <code>POST</code>. O envelope é o conjunto de linhas
+que diz de onde o pedido veio, com qual navegador, em qual idioma, com qual cookie e por qual caminho da
+rede ele passou. O Next chama esse envelope de <em>headers</em> e entrega ele pronto em uma função:
+<code>headers()</code>. Nesta aula a Ana usa o envelope para saudar a cliente no idioma certo, descobre
+por que a página que lê headers deixa de ser estática, aprende a não confiar no primeiro endereço de IP
+que aparece e vê a diferença entre <code>headers()</code> e <code>request.headers</code>.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que são headers de pedido e por que eles existem.</li>
+  <li>Como ler um header com <code>await headers()</code> e <code>.get()</code>.</li>
+  <li>Por que o nome do header não diferencia maiúsculas de minúsculas.</li>
+  <li>Por que ler headers torna a página dinâmica no build.</li>
+  <li>Como extrair o IP real sem cair em <code>x-forwarded-for</code> forjado.</li>
+  <li>Como montar uma URL absoluta e onde ler headers em Route Handlers.</li>
+</ul>
+</div>
+
+<h2>1. O envelope que chega antes da carta</h2>
+<p>Quando o navegador da cliente pede <code>http://localhost:3000/cardapio</code>, ele não manda só a URL.
+Manda também uma lista de linhas no formato <code>Nome: valor</code>. Umas são obrigatórias, como o
+<code>Host</code>, que diz qual site ela quer. Outras são automáticas, como o <code>User-Agent</code>, que
+conta o navegador e o sistema. Outras carregam o que você gravou antes, como o <code>Cookie</code>. E
+outras são acrescentadas no caminho, por um proxy ou pela CDN, como o <code>x-forwarded-for</code>, que
+conta por quais endereços o pedido passou.</p>
+<p>Headers de pedido são diferentes de headers de resposta, e vale separar os dois desde já. Os de pedido
+vêm do cliente para o servidor: o servidor lê. Os de resposta vão do servidor para o cliente: o servidor
+escreve — e é deles que a aula de CORS tratou. O <code>headers()</code> do Next dá acesso aos
+<strong>de pedido</strong>. Ele é somente leitura: você não muda o que a cliente mandou.</p>
+<p>Por que isso importa numa padaria? Porque quase toda decisão de tela depende do envelope. O idioma da
+saudação está no <code>accept-language</code>. O tema pode estar no cookie. A mensagem “seu pedido veio
+do iPhone” vem do <code>user-agent</code>. O link de volta para o site, que aparece depois do login, vem
+do <code>host</code>. E a proteção contra força bruta precisa do IP, que vem de
+<code>x-forwarded-for</code> — com um cuidado que a seção 6 explica.</p>
+
+<h2>2. <code>headers()</code> em três linhas</h2>
+<p>O acesso vem de <code>next/headers</code>, igual ao <code>cookies()</code>. Como toda API que depende
+do pedido, ela é assíncrona: você precisa de <code>await</code>. O valor devolvido é um objeto parecido
+com o <code>Headers</code> da web — tem <code>get</code>, <code>has</code>, <code>entries</code> e
+<code>forEach</code>. A diferença é que ele é imutável: métodos de escrita não existem, e tentar usá-los
+dá erro.</p>
+<pre class="syntax">import { headers } from "next/headers";
+
+export default async function Cardapio() {
+  const envelope = await headers();
+  const idioma = envelope.get("accept-language") ?? "pt-BR";
+  return &lt;p&gt;Idioma preferido: {idioma}&lt;/p&gt;;
+}
+</pre>
+<p>O <code>get</code> devolve <code>string</code> ou <code>null</code> — nunca <code>undefined</code>. É
+uma diferença sutil e importante: com <code>null</code>, o operador <code>??</code> funciona, mas o
+<code>?</code> de encadeamento opcional não ajuda em nada, e <code>envelope.get("x").length</code>
+estoura com <em>“Cannot read properties of null”</em>. Acostume-se a tratar o retorno como “texto ou
+nada” e a definir um padrão com <code>??</code> na mesma linha.</p>
+
+<dl class="anatomy">
+<dt><code>await headers()</code></dt>
+<dd>Devolve o envelope do pedido atual, pronto para leitura. Sem <code>await</code>, você recebe uma
+promessa e os métodos não existem.</dd>
+<dt><code>envelope.get("host")</code></dt>
+<dd>O valor do header, em texto, ou <code>null</code> se ele não veio. O nome pode ser escrito em
+qualquer caixa.</dd>
+<dt><code>envelope.has("authorization")</code></dt>
+<dd><code>true</code> ou <code>false</code>. O teste certo quando você só quer saber se o header existe.</dd>
+<dt><code>envelope.entries()</code></dt>
+<dd>Percorre todos os pares, em minúsculas. Útil para log e para depurar o que chegou de verdade.</dd>
+<dt><code>Host</code></dt>
+<dd>O site que a cliente pediu, com a porta quando ela não é a padrão: <code>localhost:3000</code>.</dd>
+<dt><code>User-Agent</code></dt>
+<dd>Navegador, versão e sistema. Serve para estatística e para diagnóstico; nunca para autorizar.</dd>
+<dt><code>Accept-Language</code></dt>
+<dd>Os idiomas que a pessoa prefere, em ordem: <code>pt-BR,pt;q=0.9,en;q=0.8</code>.</dd>
+<dt><code>Referer</code></dt>
+<dd>A página de onde a pessoa veio. Pode faltar (é opcional) e pode ser falsificado.</dd>
+</dl>
+
+<h2>3. O nome não importa; o valor, sim</h2>
+<p>Aqui está a primeira armadilha para quem vem de JavaScript puro. Em um objeto comum, a chave
+<code>"User-Agent"</code> é diferente de <code>"user-agent"</code>: uma tem maiúsculas, a outra não. Nos
+headers, não. O protocolo HTTP define que o <strong>nome</strong> é insensível a maiúsculas — o navegador
+manda <code>User-Agent</code>, o seu código pode pedir <code>user-agent</code> e recebe o mesmo valor. O
+<strong>valor</strong>, esse sim, diferencia maiúsculas: <code>Ana</code> não é <code>ana</code>.</p>
+<p>É por isso que o objeto devolvido por <code>headers()</code> não é um objeto literal: ele normaliza os
+nomes. Se você guardar os headers em um objeto comum e depois procurar com a caixa errada, recebe
+<code>undefined</code> e passa meia hora achando que o header não chegou. A caixa abaixo reproduz
+exatamente esse erro, com a mesma classe <code>Headers</code> que o Next usa por baixo.</p>
+
+<div class="trynext" data-goal="texto:User-Agent: curl/8.5.0">
+  <p class="try-task">A página imprime “sem header” porque procura <code>user-agent</code> em um objeto
+  que tem a chave <code>User-Agent</code>. Troque o acesso direto por
+  <code>envelope.get("user-agent")</code> e veja o valor aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const envelope = new Headers({
+  "User-Agent": "curl/8.5.0",
+  "Accept-Language": "pt-BR,pt;q=0.9",
+  "Host": "loja.test"
+});
+
+export default function Home() {
+  const agente = envelope["user-agent"];
+  return (
+    &lt;div&gt;
+      &lt;p&gt;User-Agent: {agente ?? "sem header"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;User-Agent: sem header&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const envelope = new Headers({
+  "User-Agent": "curl/8.5.0",
+  "Accept-Language": "pt-BR,pt;q=0.9",
+  "Host": "loja.test"
+});
+
+export default function Home() {
+  const agente = envelope.get("user-agent");
+  return (
+    &lt;div&gt;
+      &lt;p&gt;User-Agent: {agente ?? "sem header"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>O valor aparece com a caixa original do emissor, mesmo tendo sido pedido em minúsculas. E note o que
+acontece se você pedir um header que não existe: <code>get</code> devolve <code>null</code> e o
+<code>??</code> entra em cena. Todo código que lê header precisa desse plano B, porque header nenhum é
+obrigatório — nem o <code>Host</code>, em teoria.</p>
+
+<h2>4. Ler o envelope torna a página dinâmica</h2>
+<p>Esta é a consequência que pega todo mundo de surpresa. Enquanto a página só tem texto e código, o Next
+monta o HTML no build, guarda e serve o mesmo arquivo para todo mundo: é a página <code>○</code>, estática.
+No instante em que você chama <code>headers()</code>, a página passa a depender do pedido — dois pedidos
+podem trazer envelopes diferentes — e o Next não tem como montar antes. Ela vira <code>ƒ</code>,
+dinâmica, montada a cada visita.</p>
+<p>Isso não é castigo: é a única resposta possível. Se a saudação depende do idioma do navegador, o HTML
+não pode ser igual para todo mundo. O que você ganha em personalização, perde em cache. A regra prática é
+empurrar a leitura de headers para o menor pedaço possível da árvore. Se só o cabeçalho precisa do nome da
+cliente, não leia o cookie no layout inteiro: leia no componente do cabeçalho e deixe o resto da página
+estático.</p>
+<p>Há um detalhe de diagnóstico útil: a tabela de rotas do <code>next build</code> conta essa história. Se
+uma página que você jurava estática apareceu com <code>ƒ</code>, procure no código dela (ou em algo que
+ela importa) uma chamada de <code>headers()</code>, <code>cookies()</code> ou
+<code>searchParams</code>. Uma dessas três é quase sempre a culpada.</p>
+<pre class="term">$ npm run build
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /cardapio
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>O <code>/cardapio</code> saiu da lista das estáticas no exato commit em que o
+<code>await headers()</code> entrou no arquivo. Se você comparar dois builds, a mudança de símbolo é o
+mapa de onde o pedido passou a influenciar o HTML.</p>
+
+<h2>5. Os headers que contam na padaria</h2>
+<p>Você não precisa decorar a lista inteira — são dezenas, e a maioria é ruído. Estes são os que aparecem
+em decisão de produto.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Header</th><th>Exemplo</th><th>Para que serve</th><th>Dá para confiar?</th></tr></thead>
+<tbody>
+<tr><td><code>host</code></td><td><code>loja.test</code></td><td>montar URL absoluta e link de retorno</td><td>sim, o proxy corrige</td></tr>
+<tr><td><code>user-agent</code></td><td><code>Mozilla/5.0 (iPhone)</code></td><td>estatística e diagnóstico</td><td>quase; é fácil forjar</td></tr>
+<tr><td><code>accept-language</code></td><td><code>pt-BR,pt;q=0.9</code></td><td>escolher o idioma da saudação</td><td>sim, é preferência</td></tr>
+<tr><td><code>referer</code></td><td><code>http://localhost:3000/</code></td><td>saber de onde veio o clique</td><td>não; pode faltar ou mentir</td></tr>
+<tr><td><code>origin</code></td><td><code>https://painel.loja.test</code></td><td>decidir CORS e checar POST</td><td>sim, o navegador escreve</td></tr>
+<tr><td><code>x-forwarded-for</code></td><td><code>203.0.113.9, 192.0.2.10</code></td><td>descobrir o IP do cliente</td><td>só a última entrada</td></tr>
+<tr><td><code>x-forwarded-proto</code></td><td><code>https</code></td><td>saber se o pedido original era seguro</td><td>sim, se o proxy escreve</td></tr>
+<tr><td><code>authorization</code></td><td><code>Bearer abc123</code></td><td>autenticar API</td><td>é credencial: nunca logue</td></tr>
+</tbody>
+</table>
+</div>
+<p>Repare na última coluna: “confiar” não é sobre o header ser verdadeiro, é sobre <em>quem o escreveu por
+último</em>. O <code>origin</code> é escrito pelo navegador e o JavaScript da página não consegue mudar —
+por isso o CORS se apoia nele. Já o <code>referer</code> é opcional e pode vir de qualquer lugar. E o
+<code>authorization</code> é a chave da casa: se ele aparecer num log, considere a chave vazada.</p>
+
+<h2>6. <code>x-forwarded-for</code>: o primeiro da lista pode ser mentira</h2>
+<p>Quando o site roda atrás de um proxy ou de uma CDN, o servidor do Next não vê o IP do cliente: vê o IP
+do proxy. Para resolver isso, o proxy acrescenta o endereço verdadeiro no header
+<code>x-forwarded-for</code>. O formato é uma lista separada por vírgula, e cada equipamento no caminho
+acrescenta o endereço de quem falou com ele. O resultado é algo como
+<code>203.0.113.9, 192.0.2.10</code>.</p>
+<p>Acontece que o cliente também pode mandar o header. Se ele mandar
+<code>x-forwarded-for: 1.2.3.4</code>, o proxy acrescenta o IP real no fim e a lista fica
+<code>1.2.3.4, 192.0.2.10</code>. Quem lê o primeiro item acredita no invasor e registra um IP que não
+existe. Quem lê o último item acerta, porque o último foi escrito pelo equipamento que você controla. Essa
+é a regra: <strong>confie no último</strong>, e só se você souber quantos proxies existem na frente. Com
+um proxy só, o último é o cliente. Com dois, é o penúltimo.</p>
+
+<div class="trynext" data-goal="texto:IP do cliente: 192.0.2.10">
+  <p class="try-task">O código pega o primeiro item da lista e grava o IP que o próprio cliente mandou.
+  Use o último item — o que o proxy escreveu — e mostre <code>192.0.2.10</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const envelope = new Headers({
+  "x-forwarded-for": "203.0.113.9, 192.0.2.10",
+  "x-real-ip": "192.0.2.10"
+});
+
+export default function Home() {
+  const lista = envelope.get("x-forwarded-for") ?? "";
+  const ip = lista.split(",")[0].trim();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;IP do cliente: {ip}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;IP do cliente: 203.0.113.9&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const envelope = new Headers({
+  "x-forwarded-for": "203.0.113.9, 192.0.2.10",
+  "x-real-ip": "192.0.2.10"
+});
+
+export default function Home() {
+  const lista = envelope.get("x-forwarded-for") ?? "";
+  const partes = lista.split(",");
+  const ip = partes[partes.length - 1].trim();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;IP do cliente: {ip}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<pre class="term">$ curl -s http://localhost:3000/api/ip \
+    -H "X-Forwarded-For: 1.2.3.4"
+
+{"lista":"1.2.3.4, 192.0.2.10","ip":"192.0.2.10"}
+</pre>
+<p>A linha mostra a lista como o proxy a montou: o valor inventado pelo cliente na frente, o endereço real
+no fim. Quem escolhe o último acerta; quem escolhe o primeiro registra <code>1.2.3.4</code>, um endereço
+que nunca existiu naquela conexão.</p>
+<p>Em desenvolvimento, esse header costuma não existir: o pedido vai direto do navegador para o servidor
+do Next, sem proxy. É por isso que o código de produção precisa de um plano B — usar
+<code>x-real-ip</code> quando o proxy escreve, ou cair para um valor fixo de teste. Sem isso, o contador
+de tentativas de login da padaria começa a contar todo mundo como <code>null</code> e bloqueia a todos.</p>
+
+<h2>7. Montando uma URL absoluta com <code>host</code></h2>
+<p>Dentro do servidor você quase sempre trabalha com caminhos: <code>/painel</code>,
+<code>/api/pedidos</code>. Mas algumas coisas exigem URL completa: o <code>metadataBase</code> das
+metadados, o <code>Location</code> de um redirecionamento, o link que vai num e-mail, a imagem de
+compartilhamento. Montar <code>"http://localhost:3000" + caminho</code> parece inofensivo e quebra no dia
+em que o site vai para <code>https://loja.test</code>.</p>
+<p>A solução é montar a partir do envelope: o <code>host</code> diz o domínio (com a porta, quando não é
+a padrão) e o <code>x-forwarded-proto</code> diz se o pedido original era <code>http</code> ou
+<code>https</code>. Em desenvolvimento, o segundo não vem; o padrão é <code>http</code>. Com os dois, você
+monta a base e usa <code>new URL</code> para o resto — e essa é a mesma classe que o Next usa nos
+redirecionamentos.</p>
+
+<div class="trynext" data-goal="texto:https://loja.test/painel">
+  <p class="try-task">A base está fixa em <code>http://localhost:3000</code>, então o link sai errado em
+  produção. Monte a base com <code>host</code> e <code>x-forwarded-proto</code> e devolva
+  <code>https://loja.test/painel</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const envelope = new Headers({
+  "host": "loja.test",
+  "x-forwarded-proto": "https"
+});
+
+export default function Home() {
+  const base = "http://localhost:3000";
+  const url = base + "/painel";
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Link de volta: {url}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;Link de volta: http://localhost:3000/painel&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const envelope = new Headers({
+  "host": "loja.test",
+  "x-forwarded-proto": "https"
+});
+
+export default function Home() {
+  const protocolo = envelope.get("x-forwarded-proto") ?? "http";
+  const host = envelope.get("host") ?? "localhost:3000";
+  const base = protocolo + "://" + host;
+  const url = new URL("/painel", base).toString();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Link de volta: {url}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>new URL("/painel", base)</code> junta as duas partes sem você se preocupar com barra dupla ou
+barra faltando. E o <code>??</code> garante que a página não quebre quando o header não vier — o que
+acontece em desenvolvimento e em qualquer teste automatizado que chame a função direto.</p>
+
+<h2>8. No Route Handler é <code>request.headers</code></h2>
+<p>Dentro de um <code>route.js</code>, você tem duas opções: chamar <code>headers()</code>, como em
+qualquer componente de servidor, ou usar <code>request.headers</code>, que já vem no objeto
+<code>NextRequest</code>. As duas leem o mesmo envelope. A segunda é preferível em handler porque deixa
+explícito de onde vem o dado e porque o <code>request</code> pode ser repassado para uma função auxiliar
+sem depender do contexto do Next.</p>
+<pre class="syntax">// app/api/visitas/route.js
+import { NextResponse } from "next/server";
+
+export async function GET(request) {
+  const agente = request.headers.get("user-agent") ?? "desconhecido";
+  const idioma = request.headers.get("accept-language") ?? "pt-BR";
+  return NextResponse.json({
+    agente: agente,
+    idioma: idioma.split(",")[0],
+    quando: new Date().toISOString()
+  });
+}
+</pre>
+<p>Há uma diferença de comportamento que vale guardar. No Route Handler, o Next já sabe que a resposta é
+por pedido: não existe “handler estático”. No Server Component, a leitura é que decide. Por isso o mesmo
+<code>headers()</code> tem efeitos diferentes conforme o arquivo. E há uma terceira possibilidade, no
+middleware: lá o objeto é <code>request.headers</code> também, mas o código roda antes de a página
+existir, o que é assunto de outra aula.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Onde o código roda</th><th>Como ler</th><th>Pode escrever?</th><th>Efeito no build</th></tr></thead>
+<tbody>
+<tr><td>Server Component</td><td><code>await headers()</code></td><td>não</td><td>a rota vira <code>ƒ</code></td></tr>
+<tr><td>Server Action</td><td><code>await headers()</code></td><td>não</td><td>a rota já é dinâmica</td></tr>
+<tr><td>Route Handler</td><td><code>request.headers</code></td><td>só na resposta</td><td>não existe handler estático</td></tr>
+<tr><td>Middleware</td><td><code>request.headers</code></td><td><code>response.headers</code></td><td>roda antes da rota</td></tr>
+<tr><td>Client Component</td><td>não dá</td><td>não</td><td>fora do servidor</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>9. Os três tropeços</h2>
+<div class="cenario">
+<p class="cen-titulo">“headers(...).get is not a function”</p>
+<p>Faltou o <code>await</code>. A função devolve uma promessa, e promessa não tem <code>get</code>. A
+mensagem fala de uma função que não existe, o que desvia a atenção do problema real. O conserto é uma
+palavra, e o componente já é <code>async</code> por padrão no App Router — não há motivo para esquecer.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Importou <code>next/headers</code> num Client Component</p>
+<p>O arquivo começa com <code>"use client"</code> e o <code>import { headers }</code> está lá. O build
+falha avisando que o módulo só funciona no servidor. Não é limitação do Next: o navegador não tem como
+saber quais headers chegaram no servidor. Se o componente precisa do dado, receba-o por prop de um
+componente de servidor.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O header não vem em desenvolvimento</p>
+<p>O código lê <code>x-forwarded-for</code> e recebe <code>null</code>, porque sem proxy o header não
+existe. O mesmo vale para <code>x-forwarded-proto</code> e <code>x-real-ip</code>. O código precisa de
+padrão (<code>??</code>) e de um teste que simule o envelope, senão a tela funciona na máquina da Ana e
+quebra no servidor — ou o contrário.</p>
+</div>
+
+<h2>10. Privacidade: o envelope é dado pessoal</h2>
+<p>IP, idioma, navegador e página de origem são dados sobre uma pessoa. Guardar tudo em log sem critério é
+um problema de privacidade e de LGPD, e um risco de segurança: os headers trazem
+<code>authorization</code> e <code>cookie</code>, que são credenciais. A regra é simples e vale para toda
+a padaria: <strong>nunca logue o envelope inteiro</strong>. Logue os campos que você usa, e mascare o que
+identifica.</p>
+<p>Na prática, um log útil de uma requisição tem quatro coisas: o método, o caminho, o status e o tempo.
+Se precisar do IP para rate limit, guarde o IP em memória ou em uma tabela com prazo curto, não no texto do
+log. Se precisar do <code>user-agent</code> para saber se o cliente usa celular, guarde só
+<code>mobile</code> ou <code>desktop</code>. E, quando for imprimir para depurar, corte os headers de
+credencial na mão: <code>cookie</code> e <code>authorization</code> nunca saem da máquina.</p>
+<p>Há também um efeito colateral bom de ler menos headers: menos páginas dinâmicas. Cada leitura é uma
+dependência do pedido. Se a página pode ser a mesma para todos, deixe-a estática e economize servidor. O
+envelope é útil, mas não precisa ser aberto em toda porta.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a leitura do envelope</p>
+<div class="ex-code">import { headers } from "next/headers";
+
+export default async function Page() {
+  const envelope = <input data-answer="await"> headers();
+  const idioma = envelope.<input data-answer="get">("accept-language") ?? "pt-BR";
+  return &lt;p&gt;Idioma: {idioma}&lt;/p&gt;;
+}</div>
+<p class="ex-dica">Dica: a função é assíncrona desde o Next 15, e o método de leitura é o mesmo verbo em
+inglês que você usaria num <code>Map</code>. Sem o primeiro, o segundo nem existe.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que acontece com uma página que chama
+<code>headers()</code>?</p>
+<label><input type="radio" name="q1"> continua estática, com o valor congelado no build</label>
+<label><input type="radio" name="q1"> passa a ser montada a cada pedido (<code>ƒ</code>)</label>
+<label><input type="radio" name="q1"> dá erro de build</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O código pede <code>envelope.get("user-agent")</code> e
+o navegador mandou <code>User-Agent</code>. O que volta?</p>
+<label><input type="radio" name="q2"> <code>null</code>, porque a caixa é diferente</label>
+<label><input type="radio" name="q2"> erro de tipo</label>
+<label><input type="radio" name="q2"> o valor, porque o nome não diferencia maiúsculas</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Em <code>x-forwarded-for: 203.0.113.9, 192.0.2.10</code>,
+qual endereço você deve usar?</p>
+<label><input type="radio" name="q3"> o último, escrito pelo proxy que você controla</label>
+<label><input type="radio" name="q3"> o primeiro, que é o cliente original</label>
+<label><input type="radio" name="q3"> a média dos dois</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Headers de pedido são o envelope que chega com cada requisição: quem pediu, de onde, em que idioma, com
+qual cookie. No App Router, <code>const envelope = await headers()</code> dá acesso somente leitura a
+eles, com <code>get</code>, <code>has</code> e <code>entries</code>; o nome não diferencia maiúsculas e o
+valor pode faltar, então <code>??</code> é obrigatório. Ler o envelope torna a página dinâmica
+(<code>ƒ</code> no build), porque o HTML passa a depender do pedido — leia no menor componente possível.
+Confie no último item de <code>x-forwarded-for</code>, que é o que o seu proxy escreveu, e monte URLs
+absolutas com <code>host</code> e <code>x-forwarded-proto</code> em vez de fixar <code>localhost</code>. Em
+Route Handlers, prefira <code>request.headers</code>. E nunca logue o envelope inteiro: ele carrega IP e
+credenciais. Na próxima aula a Ana junta cookie e header para responder à pergunta que todo site precisa
+responder: quem está logado?</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

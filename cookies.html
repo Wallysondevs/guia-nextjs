@@ -65,7 +65,8 @@ automático, e tudo que é automático precisa de cuidado.</p>
 devolve um cookie: devolve o <em>pote</em> inteiro, um objeto com métodos para ler, listar, gravar e
 apagar. Desde o Next 15 essa função é assíncrona, então o código começa com <code>await</code> — e
 esquecer o <code>await</code> é o erro número um de quem vem de tutorial antigo.</p>
-<pre>import { cookies } from "next/headers";
+<pre class="syntax">// app/cardapio/page.jsx
+import { cookies } from "next/headers";
 
 export default async function Page() {
   const jarro = await cookies();

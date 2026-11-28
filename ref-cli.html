@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CLI do Next | Guia Next.js</title>
+<meta name="description" content="Consulta rápida da CLI do Next.js: next dev, next build, next start, flags de porta e host, a tabela de rotas que o build imprime e o que fazer quando o terminal fica vermelho.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>CLI do <span class="hl">Next</span></h1>
+<p class="intro">A Ana escreve os arquivos da padaria no editor, mas quem põe o site de pé é o terminal.
+Nesta página de consulta ela reúne os comandos que o Next.js instala no projeto — <code>next dev</code>,
+<code>next build</code>, <code>next start</code> e os vizinhos —, aprende o que cada linha da saída quer
+dizer e descobre por que a tabela de rotas do build é o documento mais honesto do site. É a página para
+deixar aberta ao lado do teclado: quando o terminal ficar vermelho, o conserto costuma estar aqui.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O caminho que vai do <code>npm run dev</code> até o programa que roda de verdade.</li>
+  <li>O que <code>next dev</code>, <code>next build</code> e <code>next start</code> fazem, em ordem.</li>
+  <li>As flags de porta, host e compilador que você vai usar no dia a dia.</li>
+  <li>Como ler a tabela de rotas que o build imprime, símbolo por símbolo.</li>
+  <li>Como sair de porta ocupada, build velho e servidor teimoso.</li>
+</ul>
+</div>
+
+<h2>1. O terminal é a página inicial do Next.js</h2>
+<p>Existem dois lugares onde se trabalha com Next.js, e eles não se misturam. No editor de texto você
+escreve arquivos: <code>page.jsx</code>, <code>layout.jsx</code>, <code>next.config.js</code>. No terminal
+você dá ordens a um programa que lê esses arquivos, monta o site e responde a quem pedir uma página. O
+terminal não é enfeite nem castigo: é o painel de controle. Quase todo problema do começo aparece nele
+antes de aparecer no navegador.</p>
+<p>Quando a Ana abre o terminal no notebook dela, o que aparece é um <em>prompt</em>, isto é, um convite
+para digitar:</p>
+<pre class="term">ana@notebook:~/padaria$
+</pre>
+<p>Leia em pedaços. <code>ana</code> é a pessoa, <code>notebook</code> é a máquina, <code>~/padaria</code>
+é a pasta onde ela está agora (o <code>~</code> é a pasta pessoal dela). O cifrão no fim diz “pode
+digitar”. Tudo o que vem depois de você apertar Enter é <em>saída</em>: o programa falando com você. Quem
+lê a saída aprende Next.js mais rápido do que quem só procura tutorial.</p>
+<p>A sigla CLI significa <em>command line interface</em>, ou interface de linha de comando. É só um nome
+bonito para “programa que se usa digitando”. O Next instala um desses dentro do seu projeto, na pasta
+<code>node_modules</code>, e é ele que você chama quando digita <code>npx next</code> ou quando aperta o
+atalho <code>npm run dev</code>. O mesmo programa tem subcomandos: um liga o servidor de desenvolvimento,
+outro monta a versão de produção, outro serve essa versão pronta.</p>
+<p>Uma vantagem prática de entender isso: o comando não é mágica, é um arquivo. Se você errar a digitação,
+o terminal responde com uma lista de opções em vez de quebrar o site. Se você digitar um subcomando que
+não existe, ele diz que não conhece. Nada disso estraga o projeto — no pior caso, você perde dez segundos
+e digita de novo.</p>
+
+<h2>2. <code>package.json</code>: os atalhos que chamam a CLI</h2>
+<p>Antes de digitar, vale abrir o <code>package.json</code> do projeto. É um arquivo de texto com a
+“carteira de identidade” do app: nome, versões, dependências e uma seção chamada <code>scripts</code>. É
+nessa seção que moram os três atalhos que todo tutorial usa. O <code>npm run dev</code> não é um comando
+do Next: é o npm procurando a palavra <code>dev</code> na lista e executando o que está escrito do lado
+direito.</p>
+<dl class="anatomy">
+<dt>"scripts"</dt>
+<dd>A lista de apelidos do projeto. Cada apelido guarda uma linha de terminal pronta, para você não
+decorar caminhos compridos.</dd>
+<dt>"dev": "next dev"</dt>
+<dd>O apelido do servidor de desenvolvimento. Quando você digita <code>npm run dev</code>, o npm roda
+exatamente <code>next dev</code>.</dd>
+<dt>"build": "next build"</dt>
+<dd>O apelido que compila o site para produção e imprime a tabela de rotas no fim.</dd>
+<dt>"start": "next start"</dt>
+<dd>O apelido que serve o resultado do build. Sem build antes, ele reclama e sai.</dd>
+<dt>"next": "16.4.6"</dt>
+<dd>A dependência que traz a CLI. A versão aparece na primeira linha de saída de todo comando e é a
+primeira coisa a conferir quando um tutorial não bate com a sua tela.</dd>
+<dt>npx next</dt>
+<dd>O atalho direto para o programa, sem passar pelo npm. Útil quando você quer uma flag que o script não
+tem, como <code>npx next dev -p 3001</code>.</dd>
+</dl>
+<p>Repare que <code>npm run dev</code> e <code>npx next dev</code> fazem a mesma coisa. A diferença é que o
+primeiro passa pelo npm — que também resolve dependências e mostra um cabeçalho com o nome do script — e o
+segundo chama o binário na hora. Em projeto recém-criado os dois funcionam. Quando o script tem flags, o
+npm precisa de um <code>--</code> no meio: <code>npm run dev -- -p 3001</code> entrega o <code>-p 3001</code>
+para o Next em vez de engolir a flag.</p>
+<p>Também vale saber de onde vem o <code>next</code>. Ele está em
+<code>node_modules/.bin/next</code>, um atalho criado na instalação. Se um dia o terminal responder
+<code>next: command not found</code>, o problema quase sempre é um destes três: você está na pasta errada
+(a do projeto é <code>~/padaria</code>), a instalação não terminou, ou você chamou <code>next dev</code>
+sem <code>npx</code> e sem o atalho no caminho. <code>npm install</code> na pasta certa resolve os dois
+últimos.</p>
+
+<h2>3. <code>next dev</code>: o servidor que você deixa aberto</h2>
+<p>O subcomando <code>dev</code> liga o servidor de desenvolvimento. Ele compila os arquivos sob demanda,
+vigia as pastas e recompila quando você salva. O endereço padrão é <code>http://localhost:3000</code>, e
+<code>localhost</code> quer dizer “esta máquina”. Enquanto esse processo estiver rodando, o terminal fica
+ocupado: você não digita outro comando ali, e para sair usa <code>Ctrl+C</code>.</p>
+<p>É o modo mais confortável para trabalhar, e também o mais mentiroso. O servidor de desenvolvimento faz
+coisas que a produção não faz: recompila cada página na primeira visita, mostra mensagens extras, recarrega
+o navegador quando o CSS muda. Uma página que abre em 200 ms no dev pode abrir em 60 ms no build — ou o
+contrário. Por isso a regra: <em>dev para escrever, build para conferir</em>.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Flag</th><th>Exemplo</th><th>Para que serve</th></tr></thead>
+<tbody>
+<tr><td><code>-p</code>, <code>--port</code></td><td><code>next dev -p 3001</code></td><td>troca a porta quando a 3000 já está ocupada</td></tr>
+<tr><td><code>-H</code>, <code>--hostname</code></td><td><code>next dev -H 0.0.0.0</code></td><td>aceita conexões da rede local, útil para abrir no celular</td></tr>
+<tr><td><code>--webpack</code></td><td><code>next dev --webpack</code></td><td>volta ao compilador antigo quando o padrão novo atrapalha</td></tr>
+<tr><td><code>-h</code>, <code>--help</code></td><td><code>next dev --help</code></td><td>mostra todas as flags daquela versão, sem enfeite</td></tr>
+</tbody>
+</table>
+</div>
+<p>A caixa abaixo faz o papel do servidor de desenvolvimento: cada vez que você aperta Rodar, o motor lê a
+árvore de arquivos, resolve as rotas pela convenção do App Router e devolve a tabela junto com o HTML. Crie
+uma pasta nova e veja a rota nascer sem tocar em configuração nenhuma — é exatamente o que acontece no
+terminal da Ana quando ela salva um arquivo com o <code>npm run dev</code> aberto.</p>
+
+<div class="trynext" data-goal="rota:/painel">
+  <p class="try-task">O servidor está de pé com a raiz e o 404. Crie a página do painel em
+  <code>app/painel/page.jsx</code>, com <code>export default</code> devolvendo um título, e rode de novo:
+  a rota <code>/painel</code> tem de aparecer na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/painel/page.jsx
+export default function Painel() {
+  return &lt;h1&gt;Painel de pedidos&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>4. <code>next start</code>: o build servido como em produção</h2>
+<p>O subcomando <code>start</code> não compila nada. Ele pega o que o <code>next build</code> deixou na
+pasta <code>.next</code> e serve. É o modo mais próximo do servidor de verdade: sem recompilação sob
+demanda, sem recarregar sozinho, com as páginas estáticas já prontas em disco. Se você editar um arquivo
+com o <code>start</code> rodando, nada muda na tela — e isso é o comportamento correto, não um bug.</p>
+<p>A ordem importa e é sempre a mesma: <code>npm run build</code>, depois <code>npm run start</code>. Se
+você inverter, o terminal responde com uma frase que vale decorar: <em>“Could not find a production build
+in the '.next' directory”</em>. Ela não quer dizer que o projeto está quebrado; quer dizer que falta o
+build. Rode o build e tente de novo.</p>
+<p>O <code>start</code> também aceita <code>-p</code> e <code>-H</code>, do mesmo jeito que o
+<code>dev</code>. Na VPS da padaria, por exemplo, o site costuma subir com
+<code>npm run start -- -p 8080</code> para ficar atrás de um proxy. E um detalhe que confunde: depois de
+um build novo, o servidor de produção precisa ser reiniciado para servir os arquivos novos. Ele lê os
+arquivos na partida, não fica vigiando a pasta.</p>
+<p>Na prática, o dia a dia da Ana tem três momentos bem separados. De manhã, ela roda
+<code>npm run dev</code> e trabalha. Antes de publicar, roda <code>npm run build</code> e lê a tabela.
+Depois, roda <code>npm run start</code> e abre o site para conferir como o cliente vai ver. Misturar os
+três é a receita para achar que “o Next está com cache” quando o problema é o comando errado.</p>
+
+<h2>5. <code>next build</code>: o raio-X que imprime a tabela</h2>
+<p>O subcomando <code>build</code> é o mais útil dos três, porque é o único que olha o projeto inteiro de
+uma vez. Ele compila cada arquivo, descobre quais páginas podem virar HTML fixo, quais dependem de dados que
+só existem no pedido, e no fim imprime um quadro com todos os endereços do site. Esse quadro é o mapa do
+que você construiu — e a única prova de que uma pasta esquecida não virou rota.</p>
+<p>O build também é o momento em que os erros de convenção aparecem com clareza. Falta de
+<code>export default</code>, layout raiz sem <code>&lt;html&gt;</code>, importação de um arquivo que não
+existe: tudo isso para o build, com nome de arquivo e linha. No <code>dev</code> alguns desses erros
+aparecem só quando você abre o endereço; no build eles aparecem todos juntos. É por isso que gente
+experiente roda build antes de dizer “está pronto”.</p>
+<p>A caixa abaixo reproduz o primeiro erro de convenção que quase todo mundo encontra. O código tem a
+página, tem o <code>export default</code>, mas não tem o embrulho. O motor do guia responde com a mesma
+frase do Next real. Conserte criando o arquivo que falta e rode de novo.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria">
+  <p class="try-task">Este é o terminal vermelho do <code>npm run dev</code> (e do
+  <code>npm run build</code>) quando falta o layout raiz. Leia a mensagem, crie o
+  <code>app/layout.jsx</code> com <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code> e rode de novo.</p>
+<pre class="jsx">// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ page.jsx doesn't have a root layout. To fix this error, make sure every page has a root layout.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>6. Os outros comandos da CLI</h2>
+<p>Além dos três grandes, a CLI traz comandos pequenos que resolvem dúvidas rápidas. O mais conhecido é o
+<code>next info</code>: ele imprime sistema operacional, versão do Node, versão do npm e versão do Next.
+Quando você for pedir ajuda em um fórum, é esse bloco que a pessoa precisa ver — sem ele, qualquer resposta
+é chute.</p>
+<p>O <code>next telemetry</code> liga e desliga o envio anônimo de estatísticas de uso. Não muda nada no seu
+site e não tem a ver com o seu código; serve para quem quer saber o que sai da máquina. Já o
+<code>--version</code> responde em uma linha e é o primeiro comando a rodar quando um tutorial parece falar
+de outro programa.</p>
+<pre class="term">$ npx next --help
+
+Usage: next [options] [command]
+
+Options:
+  -v, --version     Output the version number
+  -h, --help        Display help for command
+
+Commands:
+  build [directory]   Create an optimized production build of your application
+  dev [directory]     Start the application in development mode
+  info                Print relevant system information
+  start [directory]   Start the application in production mode
+  telemetry           Enable or disable Next.js' telemetry collection
+  help [command]      Display help for command
+</pre>
+<p>O <code>--help</code> é a documentação mais atualizada que existe, porque vem da versão que está
+instalada no seu projeto. Se um livro diz que existe uma flag e o <code>--help</code> não mostra, o livro
+está velho: quem manda é o binário. Vale rodar <code>npx next build --help</code> e
+<code>npx next dev --help</code> uma vez na vida, só para ver o tamanho da lista.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Comando</th><th>O que devolve</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>npx next --version</code></td><td>a versão do Next</td><td>antes de seguir qualquer tutorial</td></tr>
+<tr><td><code>npx next info</code></td><td>sistema, Node, npm e Next</td><td>ao pedir ajuda ou abrir uma issue</td></tr>
+<tr><td><code>npx next telemetry status</code></td><td>se a telemetria está ligada</td><td>quando a política da empresa pede</td></tr>
+<tr><td><code>npx create-next-app@latest</code></td><td>um projeto novo</td><td>só na primeira vez, fora do projeto atual</td></tr>
+</tbody>
+</table>
+</div>
+<p>Repare que <code>create-next-app</code> não é subcomando do <code>next</code>: é um pacote separado, que
+cria a pasta e instala tudo. Depois de criado o projeto, você não precisa mais dele. Confundir os dois é
+comum — e rodar o criador dentro de um projeto existente costuma encher a pasta de arquivos repetidos.
+Se acontecer, apague a pasta nova e siga com a antiga.</p>
+
+<h2>7. Lendo a saída do build linha por linha</h2>
+<p>Quando o build termina bem, a parte que interessa é o fim. A Ana aprendeu a ler essa saída de baixo para
+cima: primeiro a tabela, depois as duas linhas de legenda, depois as mensagens de compilação. É um ritual
+de trinta segundos que evita publicar um site com metade das páginas.</p>
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+
+ ✓ Compiled successfully in 1742ms
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /painel
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>A primeira linha diz qual programa respondeu e em que versão. As linhas com ✓ são etapas concluídas: a
+compilação e a geração das páginas estáticas, com a contagem entre parênteses. Depois vem o quadro
+propriamente dito, com um símbolo na frente de cada endereço. A legenda embaixo traduz os símbolos — e é
+por isso que ela nunca deve ser ignorada.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que aparece</th><th>O que significa</th><th>O que fazer com a informação</th></tr></thead>
+<tbody>
+<tr><td><code>▲ Next.js 16.4.6</code></td><td>versão que executou o comando</td><td>conferir se é a mesma do <code>package.json</code></td></tr>
+<tr><td><code>✓ Compiled successfully</code></td><td>todo arquivo compilou</td><td>se faltar, leia o erro acima dele</td></tr>
+<tr><td><code>✓ Generating static pages (4/4)</code></td><td>quantas páginas viraram HTML fixo</td><td>número menor que o esperado indica rota perdida</td></tr>
+<tr><td><code>○ /painel</code></td><td>página estática, gerada uma vez</td><td>ótimo para conteúdo que não muda</td></tr>
+<tr><td><code>ƒ /produtos/[id]</code></td><td>página dinâmica, montada a cada pedido</td><td>confira se ela não poderia ser estática</td></tr>
+<tr><td><code>/_not-found</code></td><td>o 404 que o Next já cria</td><td>não precisa escrever, mas pode personalizar</td></tr>
+</tbody>
+</table>
+</div>
+<p>Há um detalhe que só aparece com o tempo: uma rota com colchetes é sempre dinâmica, porque o valor só
+existe quando alguém pede o endereço. Já uma rota sem colchetes pode ser estática ou dinâmica, dependendo
+do que a página faz — se ela lê cookie, busca dado que muda ou espera parâmetro de busca, o build marca
+<code>ƒ</code>. A tabela é, portanto, um retrato do seu código, não uma escolha estética.</p>
+<p>Na caixa abaixo a rota dinâmica já existe e já aparece com <code>ƒ</code>. O que falta é a página usar o
+valor que chegou pela URL. Sem isso, todos os produtos do site mostram o mesmo texto — o clássico “funciona
+no build, mas mostra a coisa errada no navegador”.</p>
+
+<div class="trynext" data-goal="rota:/produtos/[id];;texto:Produto 7" data-rota="/produtos/7">
+  <p class="try-task">A caixa abre em <code>/produtos/7</code> e a rota já está na tabela. Mas a página
+  escreve “Produto” sem o número. Receba os <code>params</code>, espere com <code>await</code> e mostre o
+  número que veio na URL.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/produtos/[id]/page.jsx
+export default function Produto() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Produto&lt;/h1&gt;
+      &lt;p&gt;Pão francês&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Produto&lt;/h1&gt;&lt;p&gt;Pão francês&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Produto {id}&lt;/h1&gt;
+      &lt;p&gt;Pão francês&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. As flags que economizam tempo</h2>
+<p>Flag é a palavra que começa com hífen e ajusta o comportamento do comando. As três que a Ana usa cabem
+na memória: <code>-p</code> troca a porta, <code>-H</code> troca o endereço de escuta e <code>-v</code>
+mostra a versão. Todo o resto é consulta ocasional, e o <code>--help</code> responde melhor do que
+qualquer resumo.</p>
+<p>A mais usada é <code>-p</code>. A porta 3000 é o padrão e também é a primeira a ser ocupada por outro
+projeto deixado aberto. Trocar para 3001 é mais rápido do que descobrir qual processo está atrapalhando:
+basta <code>npx next dev -p 3001</code> e abrir o endereço novo. Só não esqueça de anotar: o navegador
+continua na 3000 e mostra a página antiga até você mudar a barra de endereço.</p>
+<p>A segunda é <code>-H</code>, que muda o endereço em que o servidor escuta. Por padrão ele aceita só
+<code>localhost</code>, ou seja, só a própria máquina. Com <code>-H 0.0.0.0</code> ele aceita conexões da
+rede local, e aí o celular consegue abrir o IP que o terminal mostra na linha <code>Network</code>
+(<code>192.0.2.10</code>, no caso da padaria). É a maneira mais rápida de testar o layout no tamanho de
+tela real, sem publicar nada.</p>
+<p>Já <code>--webpack</code> é a flag do recuo. Na versão 16 o Turbopack é o compilador padrão; quando um
+plugin antigo não funciona com ele, essa flag volta ao compilador anterior sem mexer no código. Use como
+temporário e anote o motivo em algum lugar — daqui a três meses você vai querer saber por que o projeto
+tem essa flag no <code>package.json</code>.</p>
+<p>Uma última dica de teclado: no terminal, a seta para cima repete o último comando e
+<code>Ctrl+C</code> interrompe o que está rodando. Os dois parecem bobagem até o dia em que você descobre
+que dá para corrigir uma flag com a seta em vez de digitar a linha inteira de novo.</p>
+
+<h2>9. Porta ocupada, build velho e processo teimoso</h2>
+<p>Três problemas de terminal respondem por quase todo o socorro do começo do aprendizado. Nenhum deles é
+erro de código, e todos se resolvem com um comando. Aprender a reconhecer a mensagem economiza o tempo que
+você gastaria procurando vírgula perdida.</p>
+<div class="cenario">
+<p class="cen-titulo">A porta 3000 já está em uso</p>
+<p>Você roda <code>npm run dev</code> e o terminal diz <code>Error: listen EADDRINUSE: address already in
+use :::3000</code>. Traduzindo: alguém já está escutando nessa porta — provavelmente o próprio servidor que
+você deixou aberto em outra aba do terminal. Feche a outra aba com <code>Ctrl+C</code> e rode de novo; se
+não achar, use <code>npx next dev -p 3001</code> e siga trabalhando. Não é preciso reiniciar a máquina.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O <code>start</code> não acha o build</p>
+<p>A mensagem <em>“Could not find a production build in the '.next' directory”</em> aparece quando você
+roda <code>npm run start</code> sem ter rodado o build, ou depois de apagar a pasta <code>.next</code>.
+Rode <code>npm run build</code>, espere o ✓ da última linha e só então o <code>npm run start</code>. Em
+servidor de verdade, o build precisa acontecer na máquina que vai servir — copiar o projeto sem a pasta
+<code>.next</code> não leva o site junto.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O servidor ignora o que você mudou</p>
+<p>Você editou <code>next.config.js</code>, salvou, e nada mudou. O servidor de desenvolvimento não recarrega
+a configuração: precisa ser desligado e ligado de novo. Se o comportamento continuar estranho, apague a
+pasta <code>.next</code> e suba outra vez — ela guarda compilação antiga, e apagar não estraga nada, porque
+o build regenera tudo. Na dúvida entre “meu código está errado” e “o cache está velho”, teste a hipótese
+barata primeiro.</p>
+</div>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma no terminal</th><th>Causa provável</th><th>Comando que resolve</th></tr></thead>
+<tbody>
+<tr><td><code>EADDRINUSE</code></td><td>porta 3000 ocupada</td><td><code>Ctrl+C</code> ou <code>next dev -p 3001</code></td></tr>
+<tr><td><code>Could not find a production build</code></td><td><code>start</code> sem build</td><td><code>npm run build</code></td></tr>
+<tr><td><code>next: command not found</code></td><td>fora da pasta ou sem instalar</td><td><code>cd ~/padaria</code> e <code>npm install</code></td></tr>
+<tr><td>tela antiga depois de salvar</td><td>cache de compilação</td><td>apagar <code>.next</code> e rodar de novo</td></tr>
+<tr><td>erro que some ao reiniciar</td><td>processo antigo em memória</td><td><code>Ctrl+C</code> e <code>npm run dev</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. O checklist antes de pedir ajuda</h2>
+<p>Antes de mandar “não funciona” em qualquer lugar, rode este roteiro de cinco passos. Ele resolve a
+maioria dos casos sozinho e, quando não resolve, deixa o problema descrito de um jeito que alguém consegue
+responder.</p>
+<p>Primeiro, <code>pwd</code>: você está em <code>~/padaria</code>? Segundo, <code>npx next --version</code>:
+é a versão que você espera? Terceiro, <code>npm run build</code>: o erro aparece no build ou só no
+navegador? Quarto, leia a última mensagem do terminal inteira, incluindo o nome do arquivo e a linha.
+Quinto, cole no relato o comando que falhou, a saída e o que você esperava.</p>
+<p>A mesma disciplina vale para o navegador. Abra o console com <code>F12</code> e veja se há erro vermelho
+ali. Se a página abre no dev e não abre no start, o problema é de build ou de variável de ambiente. Se abre
+no seu notebook e não abre no celular, o problema é de rede ou de host. Separar esses dois mundos evita
+dias perdidos.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete os três atalhos do package.json</p>
+<div class="ex-code">"scripts": {
+  "dev": "next <input data-answer="dev">",
+  "build": "next <input data-answer="build">",
+  "start": "next <input data-answer="start">"
+}</div>
+<p class="ex-dica">Dica: são os três subcomandos desta página, na ordem em que você os usa no dia: ligar o
+servidor de desenvolvimento, montar a versão de produção e servir essa versão.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o <code>npm run build</code> faz?</p>
+<label><input type="radio" name="q1"> liga o servidor de desenvolvimento na porta 3000</label>
+<label><input type="radio" name="q1"> compila o projeto e imprime a tabela de rotas</label>
+<label><input type="radio" name="q1"> serve o HTML que já está na pasta <code>.next</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O build mostrou <code>ƒ /produtos/[id]</code>. O que o
+<code>ƒ</code> quer dizer?</p>
+<label><input type="radio" name="q2"> que a página deu erro na compilação</label>
+<label><input type="radio" name="q2"> que a página é estática e foi gerada uma vez</label>
+<label><input type="radio" name="q2"> que a página é montada a cada pedido</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O terminal diz <code>EADDRINUSE</code>. Qual é o
+caminho mais curto?</p>
+<label><input type="radio" name="q3"> fechar o servidor que já usa a porta ou usar <code>-p 3001</code></label>
+<label><input type="radio" name="q3"> rodar <code>npm run build</code> e tentar de novo</label>
+<label><input type="radio" name="q3"> apagar o <code>package.json</code> e reinstalar</label>
+</div>
+
+<h2>Resumo</h2>
+<p>A CLI do Next é um programa instalado no projeto e chamado por <code>npm run dev</code>,
+<code>npm run build</code> e <code>npm run start</code> — ou direto por <code>npx next …</code>. O
+<code>dev</code> liga o servidor de desenvolvimento em <code>localhost:3000</code>, recompila ao salvar e
+serve para escrever. O <code>build</code> compila tudo, confere as convenções e imprime a tabela de rotas,
+onde <code>○</code> é página estática e <code>ƒ</code> é página montada a cada pedido. O <code>start</code>
+serve o resultado do build e precisa dele antes. As flags que valem decorar são <code>-p</code> (porta),
+<code>-H</code> (host) e <code>--help</code> (a verdade da sua versão). E os três sustos de todo dia —
+porta ocupada, build faltando e cache velho — se resolvem no terminal, sem editar uma linha de código.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

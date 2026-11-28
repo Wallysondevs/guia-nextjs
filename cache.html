@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>O cache do fetch | Guia Next.js</title>
+<meta name="description" content="O cache do fetch no Next.js: por que nada é guardado por padrão desde a versão 15, force-cache, no-store, next.revalidate e tags, a chave do cache e o que nunca deve ser guardado.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>O cache do <span class="hl">fetch</span></h1>
+<p class="intro">O cardápio da padaria muda duas vezes por dia. A página recebe centenas de visitas por hora.
+Buscar o mesmo cardápio no sistema da Ana a cada visita é como perguntar as horas a cada segundo: funciona,
+mas é desperdício. O Next tem um lugar para guardar respostas de <code>fetch</code> — o <em>Data Cache</em> — e
+uma regra que mudou na versão 15 e ainda confunde muita gente: <strong>nada é guardado por padrão</strong>.
+Nesta aula a Ana aprende a decidir, busca por busca, o que fica e o que não fica.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o <code>fetch</code> deixou de ser cacheado automaticamente.</li>
+  <li>O que <code>cache: "force-cache"</code> e <code>cache: "no-store"</code> fazem de verdade.</li>
+  <li>Como declarar prazo (<code>next.revalidate</code>) e etiqueta (<code>next.tags</code>).</li>
+  <li>Qual é a chave do cache e por que duas buscas “iguais” podem não ser.</li>
+  <li>Quais dados nunca podem entrar no cache compartilhado.</li>
+  <li>Os três caches do Next e como cada um aparece no terminal.</li>
+</ul>
+</div>
+
+<h2>1. O dado que não muda e a página que busca sempre</h2>
+<p>Toda página que busca dados tem uma pergunta embutida, e ela não é sobre código: <em>com que frequência este
+dado muda?</em> O endereço da padaria muda uma vez por década. O cardápio, duas vezes por dia. O preço do quilo,
+quando o fornecedor aumenta. O estoque de pão de queijo, a cada fornada. E os pedidos do cliente, a cada
+segundo — porque são dele.</p>
+<p>Se você buscar tudo sempre, o site fica lento e a API da padaria apanha. Se você guardar tudo para sempre,
+o site fica rápido e mente. Cache é a decisão do meio: guardar por um tempo, ou até alguém avisar que mudou.
+O Next chama esse guardado de <strong>Data Cache</strong> — um depósito de respostas de <code>fetch</code> que
+sobrevive entre um pedido e outro.</p>
+<p>Antes de qualquer detalhe técnico, guarde a pergunta. Toda vez que você escrever um <code>fetch</code>,
+responda mentalmente: quantos segundos essa resposta continua verdadeira? A resposta define a linha que você
+vai acrescentar.</p>
+<p>Faça a conta com os números da padaria. Se a vitrine recebe seiscentas visitas por hora e cada visita faz uma
+busca, são catorze mil e quatrocentas buscas por dia para um cardápio que muda duas vezes. Cada uma dessas
+buscas custa tempo de servidor, uma conexão e uma leitura no sistema da Ana. Guardar a resposta por uma hora
+derruba esse número para vinte e quatro. É essa economia que o cache compra — e é por isso que ele vem com a
+pergunta embutida: guardar demais custa credibilidade, guardar de menos custa máquina e paciência do
+visitante.</p>
+
+<h2>2. O que mudou na versão 15</h2>
+<p>Até a versão 14, o Next guardava toda resposta de <code>fetch</code> que não fosse explicitamente dinâmica.
+Era cômodo e virou armadilha: sites mostrando preço velho, painel mostrando pedido de outro cliente, gente
+achando que o banco não estava gravando. A partir da versão 15 a regra se inverteu — <strong>o padrão é não
+guardar</strong>. Quem quer cache pede.</p>
+<p>Isso explica um sintoma clássico de quem segue tutorial antigo: o código tem <code>fetch(url)</code> e a
+página é montada a cada visita, sem cache nenhum. Não é bug: é o novo padrão. E o contrário também vale: quem
+acrescenta <code>cache: "force-cache"</code> copiando de uma receita antiga pode estar guardando por tempo
+indeterminado um dado que muda.</p>
+<p>Há uma exceção que não mudou e que vale conhecer: dentro de uma <em>mesma</em> renderização, dois
+<code>fetch</code> idênticos viram um só. Isso não é cache de dados, é memoização de pedido — dura o tempo de
+montar aquela página e desaparece. Serve para você não precisar se preocupar quando dois componentes pedem a
+mesma coisa.</p>
+
+<h2>3. As políticas de cache do fetch</h2>
+<p>São poucas opções e todas vão no segundo argumento do <code>fetch</code>, num objeto. Aprenda as três que
+importam e você resolve 95% dos casos.</p>
+
+<dl class="anatomy">
+<dt>cache: "no-store"</dt>
+<dd>Nunca guarda, nunca reaproveita. É o comportamento padrão desde a versão 15. Use em dado que muda a cada
+segundo ou que é de uma pessoa só. Tem um efeito colateral importante: a página que depende dessa busca deixa
+de ser estática.</dd>
+<dt>cache: "force-cache"</dt>
+<dd>Guarda a resposta e reaproveita em todos os pedidos seguintes, até alguém invalidar. Serve para dado que
+muda raramente — endereço, horário de funcionamento, lista de bairros atendidos.</dd>
+<dt>next: { revalidate: 60 }</dt>
+<dd>Guarda, mas com prazo: depois de 60 segundos a resposta é considerada velha e a próxima visita a renova.
+Não invalida na hora; marca a data de validade.</dd>
+<dt>next: { tags: ["cardapio"] }</dt>
+<dd>Dá um nome ao grupo de respostas guardadas. Com esse nome, uma ação do site pode derrubar todas de uma vez
+— é o que o <code>revalidateTag</code> faz, na aula depois da próxima.</dd>
+<dt>cache: "no-cache"</dt>
+<dd>Pede ao servidor de origem uma confirmação antes de usar o que está guardado. Existe, mas é raro no dia a
+dia do App Router e costuma ser fonte de confusão: prefira <code>no-store</code> ou um prazo curto.</dd>
+</dl>
+
+<p>As opções também podem ser declaradas para a rota inteira, num arquivo de configuração dentro do
+<code>page.jsx</code>, e não só por busca. Quando as duas coisas existem, vale o prazo menor: se a página diz
+uma hora e uma busca diz sessenta segundos, a página é renovada a cada minuto. Parece contraintuitivo, mas é a
+regra que protege contra o pior erro — guardar HTML que contém um dado vencido. A aula seguinte trata do
+<code>revalidate</code> de rota com calma; aqui basta saber que ele existe e que conversa com as opções do
+<code>fetch</code>.</p>
+
+<h2>4. Guardar ou não guardar: a primeira decisão</h2>
+<p>A caixa abaixo tem um depósito de respostas de brinquedo, com a mesma regra do Next: se a opção não pede
+cache, cada busca vai à origem; se pede, a segunda lê do depósito. É o suficiente para ver a diferença no
+painel — e para perceber que a decisão é uma linha, não uma reescrita.</p>
+
+<div class="trynext" data-goal="texto:2ª busca: cache;;texto:Idas ao servidor: 1">
+  <p class="try-task">As duas buscas da página pedem o mesmo cardápio, e as duas vão ao servidor da padaria.
+  Troque a política da busca para <code>force-cache</code> e rode de novo: a segunda tem de vir do cache e as
+  idas ao servidor têm de cair para 1.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const CARDAPIO = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Pão de queijo" }
+];
+
+// o Data Cache da caixa: guarda a resposta por endereço
+const memoria = {};
+let idas = 0;
+
+async function buscar(url, opcoes) {
+  if (opcoes.cache === "force-cache" &amp;&amp; memoria[url]) {
+    return { ...memoria[url], origem: "cache" };
+  }
+
+  idas += 1;
+  const resposta = { itens: CARDAPIO, origem: "origem" };
+  memoria[url] = resposta;
+  return resposta;
+}
+
+export default async function Home() {
+  // no projeto de verdade: fetch("https://loja.test/api/cardapio", OPCOES)
+  const OPCOES = { cache: "no-store" };
+
+  const primeira = await buscar("https://loja.test/api/cardapio", OPCOES);
+  const segunda = await buscar("https://loja.test/api/cardapio", OPCOES);
+
+  return (
+    &lt;div&gt;
+      &lt;p&gt;1ª busca: {primeira.origem}&lt;/p&gt;
+      &lt;p&gt;2ª busca: {segunda.origem}&lt;/p&gt;
+      &lt;p&gt;Idas ao servidor: {idas}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;1ª busca: origem&lt;/p&gt;&lt;p&gt;2ª busca: origem&lt;/p&gt;&lt;p&gt;Idas ao servidor: 2&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const CARDAPIO = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Pão de queijo" }
+];
+
+// o Data Cache da caixa: guarda a resposta por endereço
+const memoria = {};
+let idas = 0;
+
+async function buscar(url, opcoes) {
+  if (opcoes.cache === "force-cache" &amp;&amp; memoria[url]) {
+    return { ...memoria[url], origem: "cache" };
+  }
+
+  idas += 1;
+  const resposta = { itens: CARDAPIO, origem: "origem" };
+  memoria[url] = resposta;
+  return resposta;
+}
+
+export default async function Home() {
+  const OPCOES = { cache: "force-cache" };
+
+  const primeira = await buscar("https://loja.test/api/cardapio", OPCOES);
+  const segunda = await buscar("https://loja.test/api/cardapio", OPCOES);
+
+  return (
+    &lt;div&gt;
+      &lt;p&gt;1ª busca: {primeira.origem}&lt;/p&gt;
+      &lt;p&gt;2ª busca: {segunda.origem}&lt;/p&gt;
+      &lt;p&gt;Idas ao servidor: {idas}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare no que a mudança <em>não</em> fez: o código da página continua igual, a função de busca continua
+igual. Mudou uma palavra no objeto de opções. É assim que cache funciona no Next — declarativo. Você diz o que
+quer, não programa o depósito.</p>
+
+<h2>5. A ficha da busca: prazo e etiqueta</h2>
+<p>Guardar para sempre é raro. O caso comum é “guarde por um tempo”: o cardápio muda duas vezes por dia, então
+um prazo de uma hora já economiza quase todas as buscas e nunca mostra preço de ontem. O prazo é escrito em
+segundos e vai dentro de <code>next</code>, junto com a etiqueta do grupo.</p>
+<p>As duas informações são independentes. O prazo cuida do esquecimento automático; a etiqueta cuida da
+invalidação sob demanda — quando a Ana muda o preço, a ação dela derruba a etiqueta
+<code>"cardapio"</code> e a próxima visita monta a página de novo, sem esperar o prazo. Uma página sem etiqueta
+só tem o prazo como saída.</p>
+
+<div class="trynext" data-goal="texto:revalidate: 60 · tags: cardapio">
+  <p class="try-task">A ficha mostra <code>revalidate: 0</code> e nenhuma etiqueta: nada fica guardado e não
+  existe como derrubar pelo nome. Declare um prazo de 60 segundos e a etiqueta <code>cardapio</code>, e rode de
+  novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const OPCOES = {
+  next: { revalidate: 0, tags: [] }
+};
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cardápio da padaria&lt;/h1&gt;
+      &lt;p&gt;revalidate: {OPCOES.next.revalidate} · tags: {OPCOES.next.tags.join(", ") || "nenhuma"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Cardápio da padaria&lt;/h1&gt;&lt;p&gt;revalidate: 0 · tags: nenhuma&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const OPCOES = {
+  next: { revalidate: 60, tags: ["cardapio"] }
+};
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cardápio da padaria&lt;/h1&gt;
+      &lt;p&gt;revalidate: {OPCOES.next.revalidate} · tags: {OPCOES.next.tags.join(", ") || "nenhuma"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Na prática, esse objeto vai como segundo argumento:
+<code>fetch("https://loja.test/api/cardapio", OPCOES)</code>. A ficha que a caixa desenha é meia brincadeira,
+meio hábito de gente experiente: quando uma página mostra dado velho, a primeira coisa a olhar é o objeto de
+opções. Vale escrever esse comentário no código antes de esquecer por que ele está ali.</p>
+
+<h2>6. O cache é por chave</h2>
+<p>O depósito não guarda “o cardápio”: guarda uma resposta amarrada a uma chave. A chave é o endereço mais as
+opções que mudam o conteúdo — método, cabeçalhos, corpo. Duas chamadas com a mesma chave compartilham a
+resposta; com chaves diferentes, não.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Chamada</th><th>Mesma chave de quem?</th><th>Resultado</th></tr></thead>
+<tbody>
+<tr><td><code>fetch("https://loja.test/api/cardapio")</code></td><td>ela mesma</td><td>uma entrada no depósito</td></tr>
+<tr><td><code>fetch("…/cardapio?dia=hoje")</code></td><td>não</td><td>entrada nova — a URL é outra</td></tr>
+<tr><td><code>fetch("…/pedidos", { headers: … })</code></td><td>depende do cabeçalho</td><td>cabeçalho diferente, entrada diferente</td></tr>
+<tr><td><code>fetch("…/pedido", { method: "POST" })</code></td><td>nunca</td><td>POST não entra no cache</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Essa é a razão de existir a etiqueta: quando a chave é a URL e as opções, mudar o conteúdo de um grupo
+inteiro exigiria adivinhar todas as chaves. A tag faz o contrário — você dá nome ao grupo na hora de guardar e
+derruba o grupo inteiro depois.</p>
+<p>E aqui volta a memoização da seção 2: dois componentes que pedem exatamente a mesma chave, na mesma
+renderização, fazem um pedido só. Você não precisa se defender disso com código.</p>
+
+<h2>7. O que nunca entra no cache</h2>
+<p>Cache compartilhado é como o balcão da padaria: o que está lá serve para qualquer cliente. Um pedido com
+nome, endereço e telefone não pode ficar nesse balcão. Nem o carrinho de alguém, nem o saldo de pontos, nem
+nada que dependa de quem está logado.</p>
+<p>Existe um detalhe que pega os desavisados: a página pode parecer certa no seu computador e mostrar o pedido
+de outra pessoa no servidor. Isso acontece porque o cache é do servidor, não do navegador — um visitante
+reaproveita a resposta guardada para outro. O Next tem defesas (rotas que usam cookie são dinâmicas por
+natureza), mas a decisão de marcar <code>no-store</code> no dado pessoal é sua.</p>
+
+<div class="trynext" data-goal="texto:/api/cardapio · force-cache;;texto:/api/pedidos · no-store">
+  <p class="try-task">A lista abaixo é a política de cada busca. O cardápio pode ser guardado; os pedidos, não
+  — são de quem está logado. Troque a política dos pedidos para <code>no-store</code>, sem mexer na do
+  cardápio, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const BUSCAS = [
+  { url: "https://loja.test/api/cardapio", cache: "force-cache" },
+  { url: "https://loja.test/api/pedidos", cache: "force-cache" }
+];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Política de cache da loja&lt;/h1&gt;
+      &lt;ul&gt;
+        {BUSCAS.map((b) =&gt; (
+          &lt;li key={b.url}&gt;{b.url.replace("https://loja.test", "")} · {b.cache}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Política de cache da loja&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;/api/cardapio · force-cache&lt;/li&gt;&lt;li&gt;/api/pedidos · force-cache&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const BUSCAS = [
+  { url: "https://loja.test/api/cardapio", cache: "force-cache" },
+  { url: "https://loja.test/api/pedidos", cache: "no-store" }
+];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Política de cache da loja&lt;/h1&gt;
+      &lt;ul&gt;
+        {BUSCAS.map((b) =&gt; (
+          &lt;li key={b.url}&gt;{b.url.replace("https://loja.test", "")} · {b.cache}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Note que o Verificar cobra as duas linhas: o cardápio continua com <code>force-cache</code>. Seria fácil
+“resolver” mudando tudo para <code>no-store</code> — e aí a página ficaria mais lenta sem necessidade. Cache
+bem feito é escolha por busca, não uma decisão global.</p>
+
+<h2>8. Os três caches do Next</h2>
+<p>“Cache do Next” é um nome que esconde três coisas diferentes, e quase toda confusão vem de misturá-las. Uma
+guarda o dado, outra guarda o HTML, outra vive no navegador.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Cache</th><th>Onde vive</th><th>O que guarda</th><th>Quem manda nele</th></tr></thead>
+<tbody>
+<tr><td>Data Cache</td><td>servidor do Next</td><td>a resposta de um <code>fetch</code></td><td><code>cache</code>, <code>next.revalidate</code>, <code>next.tags</code></td></tr>
+<tr><td>Full Route Cache</td><td>servidor do Next</td><td>o HTML da página inteira</td><td>a configuração da rota (<code>revalidate</code>, <code>dynamic</code>)</td></tr>
+<tr><td>Router Cache</td><td>navegador do visitante</td><td>trechos de páginas já visitadas</td><td>navegação com <code>&lt;Link&gt;</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>A consequência prática é essa: limpar o cache do navegador resolve problema de Router Cache, não de Data
+Cache. E reiniciar o servidor não limpa necessariamente o depósito em disco — em produção ele fica em
+<code>.next/cache</code>. Quando o dado parece teimosamente velho, pergunte primeiro <em>qual dos três</em>
+está servindo.</p>
+<p>O Router Cache merece um parágrafo próprio porque ele engana. Ele guarda o que o visitante já visitou: se
+ela abre <code>/produtos</code>, entra em um item e volta, a lista aparece instantaneamente, mesmo que o dado
+tenha mudado no servidor no meio do caminho. Esse é o preço da sensação de aplicativo rápido. Para forçar o
+navegador a pedir de novo, existe <code>router.refresh()</code> e existe a navegação dura, com
+<code>window.location</code>. Em desenvolvimento quase ninguém percebe esse cache, porque o servidor de
+desenvolvimento invalida tudo a cada arquivo salvo.</p>
+
+<h2>9. Como ver o cache no terminal</h2>
+<p>O build é o primeiro lugar onde o cache aparece. A tabela de rotas diz, símbolo por símbolo, o que foi
+pré-montado e o que é montado a cada pedido.</p>
+
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /cardapio
+└ ƒ /pedidos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+
+<p>O <code>○</code> em <code>/cardapio</code> quer dizer que o HTML foi montado no build — e, como a busca tem
+prazo, ele será refeito quando o prazo vencer. O <code>ƒ</code> em <code>/pedidos</code> quer dizer que nada foi
+guardado: cada visita monta do zero, porque o dado é de quem está logado. Se você esperava <code>○</code> e
+veio <code>ƒ</code>, procure um <code>no-store</code>, um cookie ou um <code>headers()</code> naquela rota.</p>
+<p>A segunda forma de ver é medir. A primeira visita paga o preço da montagem; as seguintes, se o cache estiver
+valendo, respondem quase instantaneamente.</p>
+
+<pre class="term">$ curl -s -o /dev/null -w "%{time_total}s\n" https://loja.test/cardapio
+
+0.482s
+
+$ curl -s -o /dev/null -w "%{time_total}s\n" https://loja.test/cardapio
+
+0.011s
+</pre>
+
+<p>Quarenta vezes mais rápido. Não é mágica: a segunda resposta não fez a busca, leu o HTML guardado. Se a
+segunda também demorasse meio segundo, o cache não estaria valendo — e aí vale voltar ao objeto de opções.</p>
+
+<h2>10. Mitos e erros</h2>
+<p>Três frases que a Ana ouviu no balcão e que precisam de conserto. Repare que nenhuma delas é sobre
+“cache ligado ou desligado”: todas são sobre <em>qual</em> cache e <em>onde</em>.</p>
+
+<div class="cenario">
+<p class="cen-titulo">“Em desenvolvimento o cache não funciona”</p>
+<p>Funciona diferente. O <code>next dev</code> remonta a página a cada pedido para você ver a mudança na hora,
+então o prazo raramente chega a valer. Para testar cache, rode <code>npm run build</code> e depois
+<code>npm start</code>. Metade dos relatos de “cache quebrado” morre aqui.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">“Mudei o preço e o site continua mostrando o antigo”</p>
+<p>A página está guardada com <code>force-cache</code> sem etiqueta ou com prazo longo. Três saídas: esperar o
+prazo, reduzir o prazo, ou derrubar na hora com <code>revalidateTag</code> e <code>revalidatePath</code> — a
+próxima aula. Enquanto nada disso acontece, o comportamento é o combinado, não bug.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">“A página ficou dinâmica sem eu pedir”</p>
+<p>Basta uma busca com <code>no-store</code>, um <code>cookies()</code> ou um <code>headers()</code> no
+caminho para a rota inteira virar <code>ƒ</code>. É o Next sendo honesto: se a resposta depende de algo que só
+existe no pedido, ele não pode guardar o HTML. Confira a tabela do build e pergunte qual linha trouxe a
+dependência.</p>
+</div>
+
+<div class="warning">
+<strong>O cache não substitui índice no banco</strong>
+<p>Guardar a resposta economiza a ida à API, não conserta uma consulta lenta. Se a primeira visita demora seis
+segundos, todas as renovações demoram seis segundos e alguém espera por elas. Meça antes de culpar o cache.</p>
+</div>
+
+<p>E um lembrete para quem vem de versões antigas: receitas com <code>fetch</code> “cacheado por padrão” e
+<code>revalidate: 0</code> no arquivo inteiro continuam circulando. Se o resultado não bate com o tutorial,
+confira a versão do Next no <code>package.json</code> antes de procurar bug no seu código.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a política do cardápio</p>
+<div class="ex-code">const res = await fetch("https://loja.test/api/cardapio", {
+  next: { <input data-answer="revalidate">: 3600, tags: ["cardapio"] }
+});</div>
+<p class="ex-dica">Dica: o nome da opção é o mesmo do arquivo de configuração da rota — prazo em segundos, em
+minúsculas. Com 3600, a resposta vale por uma hora e depois é renovada na primeira visita seguinte.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Desde a versão 15, o que um <code>fetch</code> sem opções faz?</p>
+<label><input type="radio" name="q1"> guarda a resposta para sempre</label>
+<label><input type="radio" name="q1"> guarda por 60 segundos</label>
+<label><input type="radio" name="q1"> não guarda nada: vai à origem em todo pedido</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. A busca do cardápio tem <code>force-cache</code> e a dos pedidos <code>no-store</code>. O que aparece no build?</p>
+<label><input type="radio" name="q2"> o cardápio pode ser <code>○</code> e os pedidos ficam <code>ƒ</code></label>
+<label><input type="radio" name="q2"> as duas ficam <code>○</code>, porque as duas usam <code>fetch</code></label>
+<label><input type="radio" name="q2"> as duas ficam <code>ƒ</code>, porque cache não muda a tabela</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Qual dessas respostas pode ficar no cache compartilhado?</p>
+<label><input type="radio" name="q3"> a lista de pedidos de quem está logado</label>
+<label><input type="radio" name="q3"> o horário de funcionamento da padaria</label>
+<label><input type="radio" name="q3"> o carrinho montado por um visitante</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Cache no Next é uma decisão por busca, e desde a versão 15 o padrão é não guardar nada. As opções cabem num
+objeto: <code>no-store</code> para o que muda sempre ou é pessoal, <code>force-cache</code> para o que quase
+nunca muda, <code>next.revalidate</code> para guardar com prazo e <code>next.tags</code> para dar nome a um
+grupo que você possa derrubar depois. A chave do depósito é a URL mais as opções, e POST nunca entra. Existem
+três caches — Data Cache, Full Route Cache e Router Cache —, e saber qual está servindo resolve a maior parte
+da confusão. No terminal, o build mostra <code>○</code> para o que foi pré-montado e <code>ƒ</code> para o que
+é montado a cada pedido, e um <code>curl</code> com tempo confirma se o cache está valendo. Pessoal nunca vai
+para o balcão. Na próxima aula você aprende a dar prazo a uma página inteira com o
+<code>revalidate</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

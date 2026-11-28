@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>redirect condicional | Guia Next.js</title>
+<meta name="description" content="Redirecionamento condicional no middleware do Next.js: NextResponse.redirect, redirect de next/navigation, 307 e 308, o parâmetro proximo, o laço infinito e os erros comuns.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>redirect <span class="hl">condicional</span></h1>
+<p class="intro">A Ana já sabe onde o middleware deve rodar; falta ele fazer alguma coisa. O primeiro trabalho
+de verdade é o mais comum de todos: <em>se o visitante não estiver logado, mande para o login</em>. Parece uma
+linha, mas é uma linha com muitas decisões escondidas — qual código de status usar, para onde voltar depois do
+login, o que acontece quando o próprio login é vigiado e por que um redirecionamento relativo não funciona.
+Nesta aula a Ana escreve o porteiro que barra, aprende a guardar o destino numa query string e descobre o laço
+que trava o navegador.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que um redirecionamento responde ao navegador, antes de qualquer HTML existir.</li>
+  <li>A diferença entre <code>NextResponse.redirect</code> e o <code>redirect()</code> do
+  <code>next/navigation</code>.</li>
+  <li>Como escolher o status: 307, 308, 301 e 302.</li>
+  <li>Como levar o endereço de volta no parâmetro <code>proximo</code> e validá-lo.</li>
+  <li>Por que o login não pode ser vigiado e como evitar o laço.</li>
+  <li>Os erros de redirecionamento que não aparecem no terminal.</li>
+</ul>
+</div>
+
+<h2>1. Redirecionar é responder antes de desenhar</h2>
+<p>Quando o navegador pede um endereço, ele espera uma resposta. Essa resposta pode ser o HTML da página, pode
+ser um arquivo, pode ser um erro — e pode ser um <strong>redirecionamento</strong>: uma resposta curta, sem
+corpo, que diz “não é aqui, vá para este outro endereço”. O navegador recebe isso e faz um novo pedido, sozinho,
+para o endereço indicado. Quem lê a resposta é a máquina, não a pessoa: por isso o redirecionamento correto não
+mostra tela nenhuma.</p>
+<p>A resposta tem duas peças: um <strong>código de status</strong> e um cabeçalho <strong>location</strong>. O
+código diz de que tipo é o redirecionamento; o cabeçalho diz para onde ir. É por isso que o redirecionamento
+tem de acontecer antes de o HTML ser montado: depois que o servidor começou a enviar a página, não existe mais
+espaço para trocar o status. No Next.js, o lugar natural para essa decisão é o middleware, porque ele roda
+antes da página. A página, quando chega a vez dela, só desenha.</p>
+<p>Existe também o redirecionamento feito de dentro de um componente — e ele existe porque nem toda condição é
+conhecida antes da renderização. Um exemplo da padaria: o painel só aparece para quem está logado, mas o dado
+que diz se o pedido pertence àquele cliente só é lido depois de buscar no banco. Primeiro se decide o acesso,
+depois se busca o dado; se a busca revelar que o pedido não é dele, o componente redireciona. Duas ferramentas,
+dois momentos.</p>
+
+<h2>2. As duas ferramentas de redirecionamento</h2>
+<p>O Next.js tem duas formas de redirecionar e elas não são intercambiáveis. A primeira é
+<code>NextResponse.redirect()</code>, de <code>next/server</code>, usada no middleware e nos route handlers:
+você devolve a resposta pronta, e a função termina ali. A segunda é <code>redirect()</code>, de
+<code>next/navigation</code>, usada em Server Components, Server Actions e route handlers: você chama a função
+e ela interrompe a execução lançando um sinal interno que o Next captura.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pergunta</th><th><code>NextResponse.redirect</code></th><th><code>redirect()</code></th></tr></thead>
+<tbody>
+<tr><td>Onde se usa</td><td>middleware e route handlers</td><td>Server Component, Server Action, route handler</td></tr>
+<tr><td>Como funciona</td><td>devolve a resposta <code>307</code> com o <code>location</code></td><td>lança um sinal interno e interrompe a função</td></tr>
+<tr><td>URL aceita</td><td>objeto <code>URL</code> absoluto</td><td>caminho relativo ou URL absoluta</td></tr>
+<tr><td>Código padrão</td><td><code>307</code></td><td><code>307</code>; em Server Action, <code>303</code></td></tr>
+<tr><td>Dá para trocar o código</td><td>sim, no segundo argumento</td><td>sim, com <code>permanentRedirect()</code> (308)</td></tr>
+</tbody>
+</table>
+</div>
+<p>Repare na terceira linha: é a fonte do erro mais comum de quem está começando. No middleware,
+<code>NextResponse.redirect("/login")</code> não funciona, porque a função exige um objeto <code>URL</code>
+completo, com protocolo e domínio. O jeito certo é montar a URL a partir da requisição:
+<code>new URL("/login", request.url)</code>. Já o <code>redirect("/login")</code> de
+<code>next/navigation</code> aceita o caminho relativo de boa vontade.</p>
+<p>A quinta linha também confunde. <code>redirect()</code> não recebe código de status: quem chama não escolhe
+<code>301</code>. Para um redirecionamento permanente existe <code>permanentRedirect()</code>, que responde
+<code>308</code>. E existe uma diferença de contexto que vale decorar: dentro de uma Server Action, o
+<code>redirect()</code> responde <code>303</code>, porque a requisição original era um POST de formulário e o
+navegador precisa passar a fazer um GET.</p>
+
+<h2>3. A condição: quem não tem sessão</h2>
+<p>Um redirecionamento sem condição é um erro de digitação. O que o middleware faz é <em>condicional</em>:
+olha a requisição, decide se ela pode seguir e só então responde. A informação que interessa mora em dois
+lugares: o caminho, em <code>request.nextUrl.pathname</code>, e os cookies, em
+<code>request.cookies</code>. A sessão da padaria é um cookie chamado <code>sessao</code>; se ele existe e tem
+valor, o visitante está logado.</p>
+<pre class="term">// middleware.js — na raiz do projeto
+import { NextResponse } from "next/server";
+
+export function middleware(request) {
+  const sessao = request.cookies.get("sessao");
+  const { pathname } = request.nextUrl;
+
+  if (!sessao && pathname.startsWith("/painel")) {
+    const destino = new URL("/login", request.url);
+    return NextResponse.redirect(destino);
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ["/painel/:path*"]
+};</pre>
+<p>Leia de cima para baixo. O cookie é lido uma vez. O caminho é desestruturado para não repetir
+<code>request.nextUrl</code> três vezes. A condição tem duas partes ligadas por <code>&&</code>: não tem
+sessão <em>e</em> o caminho é do painel. Se as duas forem verdadeiras, monta-se a URL de destino com a
+requisição como base e devolve-se o redirecionamento. Se qualquer uma falhar, <code>NextResponse.next()</code>
+diz “pode seguir” e a página aparece.</p>
+<p>Note que o matcher já limita o trabalho: como a lista tem só <code>/painel/:path*</code>, o
+<code>startsWith("/painel")</code> é quase redundante. Quase — e essa diferença importa quando a lista cresce.
+Na dúvida, mantenha as duas checagens: o matcher é uma otimização, a condição é a regra. Se um dia alguém
+acrescentar <code>/conta/:path*</code> na lista, a condição continua protegendo só o painel, e não a conta, que
+talvez tenha outra regra.</p>
+
+<dl class="anatomy">
+<dt>request.nextUrl.pathname</dt>
+<dd>O caminho pedido, começando com barra: <code>/painel/pedidos</code>. Não inclui domínio nem query.</dd>
+<dt>request.cookies.get("sessao")</dt>
+<dd>Devolve o cookie ou <code>undefined</code>. O valor de verdade está em <code>.value</code>; o objeto sozinho
+é sempre verdadeiro.</dd>
+<dt>new URL("/login", request.url)</dt>
+<dd>Monta o endereço absoluto a partir da requisição. O primeiro argumento pode ser um caminho.</dd>
+<dt>NextResponse.redirect(url)</dt>
+<dd>A resposta <code>307</code> com <code>location</code> apontando para a URL. A função termina aqui.</dd>
+<dt>NextResponse.next()</dt>
+<dd>“Pode seguir”: a requisição continua o caminho normal e a página é renderizada.</dd>
+</dl>
+
+<h2>4. O endereço de volta: o parâmetro <code>proximo</code></h2>
+<p>O redirecionamento da seção anterior tem um defeito de cortesia: quem tentou abrir
+<code>/painel/pedidos/7</code> e foi mandado para o login volta para a home depois de entrar. A pessoa perdeu o
+lugar. O conserto é levar o destino junto, num parâmetro de query — o nome <code>proximo</code> é convenção,
+poderia ser <code>voltar</code>, mas escolha um e mantenha.</p>
+<p>No middleware, o valor é o próprio caminho pedido. Ele já vem sem domínio, então basta anexar. Cuidado com
+dois detalhes: o caminho pode conter caracteres que precisam de codificação, e o valor precisa ser lido de
+volta com <code>searchParams.get("proximo")</code>, que já devolve o texto decodificado. Se você montar a URL
+com <code>new URL("/login?proximo=" + pathname, request.url)</code>, o Next não vai codificar por você — o
+caminho entra cru. O jeito seguro é usar <code>searchParams.set</code>:</p>
+<pre class="term">const destino = new URL("/login", request.url);
+destino.searchParams.set("proximo", pathname);
+return NextResponse.redirect(destino);
+
+// resultado no navegador:
+// GET /login?proximo=%2Fpainel%2Fpedidos%2F7</pre>
+<p>O endereço que aparece na barra vem codificado, com <code>%2F</code> no lugar das barras. Isso é normal: a
+query string é um lugar restrito, e o <code>URL</code> codifica o que precisa. Quando a página de login ler
+<code>searchParams.get("proximo")</code>, recebe <code>/painel/pedidos/7</code> de volta, legível. Nunca
+compare o texto da barra do navegador com o valor lido: um está codificado, o outro não.</p>
+
+<div class="trynext" data-goal="texto:location: /login?proximo=/admin/pedidos">
+  <p class="try-task">Este laboratório imprime, para cada caminho, a resposta que o middleware daria. Hoje ele
+  manda todo mundo para <code>/login</code> e esquece de onde a pessoa veio. Faça o destino levar o caminho
+  pedido no parâmetro <code>proximo</code> e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const caminhos = ["/", "/produtos", "/admin", "/admin/pedidos"];
+const sessao = null;
+
+function resposta(caminho) {
+  const vigiado = caminho.indexOf("/admin") === 0;
+  if (vigiado &amp;&amp; !sessao) {
+    return "307, location: /login";
+  }
+  return "200, conteúdo";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {caminhos.map((c) =&gt; (
+        &lt;li key={c}&gt;{c} → {resposta(c)}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;/ → 200, conteúdo&lt;/li&gt;&lt;li&gt;/produtos → 200, conteúdo&lt;/li&gt;&lt;li&gt;/admin → 307, location: /login&lt;/li&gt;&lt;li&gt;/admin/pedidos → 307, location: /login&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const caminhos = ["/", "/produtos", "/admin", "/admin/pedidos"];
+const sessao = null;
+
+function resposta(caminho) {
+  const vigiado = caminho.indexOf("/admin") === 0;
+  if (vigiado &amp;&amp; !sessao) {
+    return "307, location: /login?proximo=" + caminho;
+  }
+  return "200, conteúdo";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {caminhos.map((c) =&gt; (
+        &lt;li key={c}&gt;{c} → {resposta(c)}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. O laço: quando o destino também é vigiado</h2>
+<p>Este é o acidente mais famoso do middleware e ele tem um sintoma inconfundível: a página não abre, o
+navegador mostra <code>ERR_TOO_MANY_REDIRECTS</code> e o terminal enche de linhas iguais. A causa é simples de
+enunciar e fácil de esquecer: o endereço para onde você manda também passa pelo seu porteiro. Se a regra é
+“sem sessão, vá para o login”, e o login também não tem sessão, o login manda para o login.</p>
+<p>Existem duas saídas, e as duas são usadas na prática. A primeira é deixar o login fora do matcher: se a
+lista vigia <code>/painel/:path*</code> e <code>/conta/:path*</code>, <code>/login</code> nunca entra. A
+segunda é tratar o caminho dentro da função: antes de redirecionar, verifique se ele já é a página de login e,
+nesse caso, devolva <code>NextResponse.next()</code>. A primeira é mais limpa; a segunda é necessária quando o
+matcher é largo, do tipo “tudo menos os arquivos internos”.</p>
+<p>Existe um terceiro caso, mais sutil, que aparece quando a página de login redireciona sozinha quem já está
+logado. A regra é razoável — “se já entrou, vá para o painel” — mas se o cookie estiver presente e inválido,
+você tem o painel mandando para o login e o login mandando para o painel. Sempre que duas regras apontam uma
+para a outra, uma delas precisa de uma condição de saída.</p>
+
+<div class="trynext" data-goal="texto:/login → 200">
+  <p class="try-task">A lista abaixo é a mesma de antes, e agora inclui <code>/login</code>. Rode e veja o
+  laço: o login é mandado para o login. Conserte a condição para a página de login sempre responder
+  <code>200</code>, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const caminhos = ["/login", "/admin", "/admin/pedidos", "/produtos"];
+const sessao = null;
+
+function resposta(caminho) {
+  if (!sessao) {
+    return "307, location: /login?proximo=" + caminho;
+  }
+  return "200, conteúdo";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {caminhos.map((c) =&gt; (
+        &lt;li key={c}&gt;{c} → {resposta(c)}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;/login → 307, location: /login?proximo=/login&lt;/li&gt;&lt;li&gt;/admin → 307, location: /login?proximo=/admin&lt;/li&gt;&lt;li&gt;/admin/pedidos → 307, location: /login?proximo=/admin/pedidos&lt;/li&gt;&lt;li&gt;/produtos → 307, location: /login?proximo=/produtos&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const caminhos = ["/login", "/admin", "/admin/pedidos", "/produtos"];
+const sessao = null;
+
+function resposta(caminho) {
+  if (!sessao &amp;&amp; caminho !== "/login") {
+    return "307, location: /login?proximo=" + caminho;
+  }
+  return "200, conteúdo";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {caminhos.map((c) =&gt; (
+        &lt;li key={c}&gt;{c} → {resposta(c)}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. 307, 308, 301 e 302: o código muda o comportamento</h2>
+<p>Quatro códigos fazem o navegador ir para outro endereço, e a diferença entre eles não é decorativa. O
+primeiro eixo é <em>temporário ou permanente</em>: <code>307</code> e <code>302</code> dizem “agora não, tente
+de novo depois”; <code>301</code> e <code>308</code> dizem “mudou de vez”. O segundo eixo é o
+<em>método</em>: <code>307</code> e <code>308</code> preservam o método e o corpo da requisição;
+<code>301</code> e <code>302</code> permitem que o navegador troque POST por GET.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Código</th><th>Nome</th><th>Guarda na memória</th><th>Método</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>307</code></td><td>Temporary Redirect</td><td>não</td><td>preserva</td><td>login, sessão expirada</td></tr>
+<tr><td><code>308</code></td><td>Permanent Redirect</td><td>sim</td><td>preserva</td><td>endereço mudou para sempre</td></tr>
+<tr><td><code>302</code></td><td>Found</td><td>não</td><td>pode virar GET</td><td>legado, integrações antigas</td></tr>
+<tr><td><code>301</code></td><td>Moved Permanently</td><td>sim</td><td>pode virar GET</td><td>site mudou de domínio</td></tr>
+</tbody>
+</table>
+</div>
+<p>Para o painel da padaria, o código certo é <code>307</code> — e é por isso que
+<code>NextResponse.redirect</code> usa esse por padrão. Ele é temporário, então o navegador não memoriza a
+decisão: no próximo pedido, o middleware é consultado de novo. Isso importa porque a condição muda a cada
+segundo, à medida que as pessoas entram e saem. Se você usasse <code>308</code> para mandar ao login, alguns
+navegadores continuariam indo para o login mesmo depois de a pessoa entrar, e o sintoma seria “o login não
+pega” — um pesadelo de diagnosticar.</p>
+<p>O <code>301</code> tem o mesmo problema, agravado pelo cache: um redirecionamento permanente fica guardado
+no navegador por tempo indeterminado, e não há como pedir para ele esquecer. Use <code>308</code> só quando o
+endereço antigo não deve mais existir — por exemplo, quando <code>/cardapio</code> virou <code>/menu</code> e a
+padaria quer que os links antigos, já compartilhados, continuem funcionando.</p>
+
+<h2>7. <code>redirect()</code> dentro do componente</h2>
+<p>Nem toda condição cabe no middleware. O middleware vê cookie e caminho; ele não vê o banco. Quando a
+decisão depende de um dado — “este pedido é deste cliente?” —, ela acontece no componente, e a ferramenta é o
+<code>redirect()</code> de <code>next/navigation</code>. No Server Component, ele pode ser chamado em qualquer
+ponto depois do <code>await</code> e antes do <code>return</code>.</p>
+<pre class="term">// app/painel/pedidos/[id]/page.jsx
+import { redirect } from "next/navigation";
+
+export default async function Pedido({ params }) {
+  const { id } = await params;
+  const pedido = await buscarPedido(id);
+
+  if (!pedido) {
+    redirect("/painel/pedidos");
+  }
+
+  return &lt;h1&gt;Pedido {pedido.numero}&lt;/h1&gt;;
+}</pre>
+<p>Duas armadilhas moram nesse trecho. A primeira: <code>redirect()</code> não devolve nada — ele interrompe a
+função lançando um sinal. Quem chama não deve continuar usando as variáveis como se a função fosse voltar. Se
+o <code>if</code> não tiver <code>return</code> depois, o código abaixo ainda é compilado, mas não executado; o
+TypeScript, inclusive, entende o <code>redirect()</code> como <code>never</code>. A segunda: nunca coloque o
+<code>redirect()</code> dentro de um <code>try</code> que captura tudo. O sinal dele é uma exceção, e um
+<code>catch</code> genérico vai engolir o redirecionamento e transformar o caso em “nada acontece”.</p>
+<p>O padrão saudável é buscar primeiro, decidir depois, e manter a chamada fora do bloco protegido:</p>
+<pre class="term">let pedido;
+try {
+  pedido = await buscarPedido(id);
+} catch (erro) {
+  console.error("falhou a busca", erro);
+}
+
+if (!pedido) redirect("/painel/pedidos");   // fora do try</pre>
+<p>Client Components são outro mundo: lá não existe <code>redirect()</code>. O equivalente é
+<code>useRouter()</code>, do <code>next/navigation</code>, com <code>router.push("/login")</code> dentro de um
+evento — clique, envio de formulário, efeito. E o redirecionamento de cliente tem um custo: o componente já
+foi enviado ao navegador, então quem não devia ver a página recebeu o código dela. Por isso, acesso a dado
+sensível se decide no servidor.</p>
+
+<h2>8. Depois do login: voltar para onde a pessoa queria</h2>
+<p>O par está completo quando o login sabe usar o <code>proximo</code>. O formulário envia e-mail e senha para
+uma Server Action; a ação valida, grava o cookie de sessão e redireciona para o destino guardado. Se o
+parâmetro não existir, o destino é o painel. Se existir, ele precisa passar por uma validação — e essa
+validação é uma questão de segurança, não de estilo.</p>
+<pre class="term">// app/login/actions.js
+"use server";
+
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+
+export async function entrar(formData) {
+  const email = formData.get("email");
+  const senha = formData.get("senha");
+  const proximo = String(formData.get("proximo") || "/painel");
+
+  const pessoa = await conferirSenha(email, senha);
+  if (!pessoa) redirect("/login?erro=1");
+
+  const jarro = await cookies();
+  jarro.set("sessao", pessoa.id, { httpOnly: true, sameSite: "lax", path: "/" });
+
+  // só caminho interno: nada de //site-alheio
+  const destino = proximo.startsWith("/") &amp;&amp; !proximo.startsWith("//") ? proximo : "/painel";
+  redirect(destino);
+}</pre>
+<p>A validação da penúltima linha é o que separa um sistema de um brinquedo. Sem ela, qualquer pessoa pode
+montar um link <code>site-da-padaria.test/login?proximo=https://site-falso.test</code>, e a vítima, depois de
+entrar de verdade, é levada para o site falso já logada — o clássico <em>open redirect</em>. A regra é curta:
+aceite apenas caminhos que começam com uma barra e não com duas. Duas barras iniciam uma URL de protocolo
+relativo, que o navegador completa com o domínio atual e depois segue para outro host.</p>
+<p>Note também o <code>redirect()</code> dentro da ação: o status é <code>303</code>, e não <code>307</code>,
+porque a requisição original era um POST. O navegador recebe a ordem de fazer um GET no destino — e é isso que
+evita o aviso de “reenviar formulário” quando a pessoa atualiza a página.</p>
+
+<div class="trynext" data-goal="rota:/login;;texto:vamos para /admin/pedidos" data-rota="/login">
+  <p class="try-task">A caixa abre em <code>/login</code> e hoje só existe a página <code>/entrar</code>, que
+  ainda manda a pessoa para o painel sem o subcaminho. Crie a página no endereço certo e faça a mensagem apontar
+  para <code>/admin/pedidos</code>, que é o valor que veio no parâmetro <code>proximo</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/entrar/page.jsx
+const proximo = "/admin";
+
+export default function Entrar() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Entrar na padaria&lt;/h1&gt;
+      &lt;p&gt;Depois de entrar, vamos para {proximo}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /entrar
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /entrar ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Entrar na padaria&lt;/h1&gt;&lt;p&gt;Depois de entrar, vamos para /admin&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/login/page.jsx
+const proximo = "/admin/pedidos";
+
+export default function Entrar() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Entrar na padaria&lt;/h1&gt;
+      &lt;p&gt;Depois de entrar, vamos para {proximo}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>9. Os erros que não aparecem no terminal</h2>
+<p>Redirecionamento é uma área em que o Next.js prefere funcionar a reclamar. Quase todos os erros desta seção
+produzem uma página que abre, um botão que não faz nada ou um laço silencioso. Vamos aos quatro mais comuns da
+padaria.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A URL relativa no middleware</p>
+<p><code>return NextResponse.redirect("/login")</code> derruba a requisição com um erro de tipo, porque a
+função exige um objeto <code>URL</code>. O conserto é <code>new URL("/login", request.url)</code>. No
+<code>redirect()</code> do <code>next/navigation</code> a string relativa funciona, o que aumenta a confusão:
+são funções diferentes, com exigências diferentes.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O redirecionamento engolido pelo <code>catch</code></p>
+<p>O código busca o pedido dentro de um <code>try</code>, não encontra, chama <code>redirect()</code> lá dentro
+e o <code>catch</code> captura o sinal do redirecionamento como se fosse um erro de rede. O resultado é uma
+página em branco e um log dizendo “falhou a busca”. Conserto: decidir e redirecionar fora do
+<code>try</code>.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O painel que manda para o login e o login que manda para o painel</p>
+<p>O cookie existe, mas está vencido. O painel vê “tem cookie” e manda para o login; o login vê “tem cookie” e
+manda para o painel. Cada um está certo sozinho. Conserto: uma das duas regras precisa validar o cookie de
+verdade, e não apenas a presença dele. O assunto da próxima aula.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O redirecionamento que nunca roda porque a página respondeu antes</p>
+<p>Você colocou a checagem no meio de um componente que já devolveu parte do HTML, ou dentro de um
+<code>useEffect</code> de um Client Component. A tela pisca, o conteúdo proibido aparece por um instante e só
+depois o navegador troca de endereço. Conserto: a decisão de acesso mora no middleware ou no topo do Server
+Component, antes de qualquer <code>return</code>.</p>
+</div>
+
+<h2>10. Testando com o navegador e com o <code>curl</code></h2>
+<p>O teste honesto de um redirecionamento não é olhar a tela: é olhar a resposta. O comando
+<code>curl -I</code> faz um pedido e mostra só os cabeçalhos, que é onde o status e o <code>location</code>
+aparecem. Três pedidos bem escolhidos provam quase tudo: um caminho liberado, um caminho barrado e a página de
+destino.</p>
+<pre class="term">$ curl -i http://localhost:3000/painel/pedidos/7
+
+HTTP/1.1 307 Temporary Redirect
+location: /login?proximo=%2Fpainel%2Fpedidos%2F7
+
+$ curl -i "http://localhost:3000/login?proximo=%2Fpainel%2Fpedidos%2F7"
+
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+
+$ curl -i -b "sessao=ana-1" http://localhost:3000/painel/pedidos/7
+
+HTTP/1.1 200 OK</pre>
+<p>O primeiro comando mostra o <code>307</code> e o destino codificado. O segundo mostra que o login responde
+<code>200</code> — ou seja, não entrou no laço. O terceiro manda o cookie com <code>-b</code> e recebe
+<code>200</code>: a sessão funciona. Se o terceiro devolvesse <code>307</code>, o problema estaria na leitura do
+cookie; se o segundo devolvesse <code>307</code>, o problema estaria no matcher ou na condição do login.</p>
+<p>No navegador, a aba <em>Network</em> mostra a mesma coisa com nomes mais amigáveis: a requisição original
+aparece com status <code>307</code> e a seguinte é a do destino. O aviso de “documento movido” não existe; o
+que existe é uma lista de requisições encadeadas. E, quando o laço acontece, a aba mostra dezenas de linhas
+com o mesmo endereço — o que é a assinatura visual do problema da seção 5.</p>
+<p>Por fim, uma recomendação de quem já perdeu uma tarde com isso: teste sempre com a janela anônima. O
+navegador guarda cookies e redirecionamentos permanentes, e o seu teste pode estar usando a sessão de ontem. A
+janela anônima começa limpa e mostra o que um visitante novo vê.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o destino do redirecionamento</p>
+<div class="ex-code">const destino = new URL("/login", request.url);
+destino.<input data-answer="searchParams">.set("proximo", pathname);
+return NextResponse.<input data-answer="redirect">(destino);</div>
+<p class="ex-dica">Dica: o primeiro campo é a propriedade da URL que guarda a query string — a mesma que você lê
+com <code>.get("proximo")</code>. O segundo é a função do <code>next/server</code> que devolve a resposta
+<code>307</code>.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Qual é o código de status de um
+<code>NextResponse.redirect</code> sem segundo argumento?</p>
+<label><input type="radio" name="q1"> <code>200</code></label>
+<label><input type="radio" name="q1"> <code>301</code></label>
+<label><input type="radio" name="q1"> <code>307</code></label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. O que acontece se o matcher vigiar <code>/login</code> e o
+middleware mandar para o login quem não tem sessão?</p>
+<label><input type="radio" name="q2"> o login aparece normalmente</label>
+<label><input type="radio" name="q2"> o navegador entra em laço e desiste com erro</label>
+<label><input type="radio" name="q2"> o Next desliga o middleware sozinho</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Por que validar o parâmetro <code>proximo</code> antes de
+redirecionar?</p>
+<label><input type="radio" name="q3"> para ninguém usar o login da padaria como ponte para um site
+estranho</label>
+<label><input type="radio" name="q3"> porque o Next exige que o valor seja uma URL completa</label>
+<label><input type="radio" name="q3"> porque o cookie só funciona em caminhos internos</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Redirecionar é responder antes de desenhar: um status e um <code>location</code>, sem HTML. No middleware a
+ferramenta é <code>NextResponse.redirect(new URL("/login", request.url))</code>, que responde <code>307</code> e
+exige URL absoluta; no Server Component é <code>redirect("/login")</code>, que interrompe a função com um sinal
+interno e não pode ficar dentro de um <code>catch</code> genérico. A condição junta duas informações: o cookie
+de sessão e o caminho. Para não perder o lugar da pessoa, leve o caminho no parâmetro <code>proximo</code>,
+montado com <code>searchParams.set</code> e validado na volta — só caminho interno, começando com uma barra e
+nunca com duas. O laço acontece quando o destino também é vigiado, e se evita deixando o login fora do matcher
+ou tratando o caminho dentro da função. Use <code>307</code> para decisões temporárias e <code>308</code> só
+quando o endereço mudou de vez. Teste com <code>curl -I</code> e janela anônima. Na próxima aula, esse porteiro
+vira uma proteção de verdade: quem pode entrar, o que cada papel vê e por que esconder o menu não protege
+nada.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

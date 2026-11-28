@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>error.jsx | Guia Next.js</title>
+<meta name="description" content="O error.jsx do App Router: a fronteira que aparece quando a página quebra, as props error e reset, o use client obrigatório e o aviso que ajuda o cliente da padaria.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>error.jsx: o aviso quando a tela <span class="hl">quebra</span></h1>
+<p class="intro">A Ana já tem a vitrine da padaria no ar, com pães, preços e o cabeçalho bonito. Num sábado
+de movimento, o arquivo de preços chega pela metade e o componente que monta a lista tropeça num campo que
+não veio. O cliente que estava comprando vê uma tela branca — nada de mensagem, nada de botão, nada de
+saída. Nesta aula a Ana descobre que o Next.js não a deixa no escuro: o arquivo <code>error.jsx</code> é
+uma <em>fronteira</em> que aparece no lugar do pedaço quebrado, recebe o erro e oferece um botão para
+tentar de novo. Aprender a escrever essa fronteira é o que separa “o site caiu” de “o site avisou e
+continuou de pé”.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é uma fronteira de erro e por que ela não é um <code>try/catch</code>.</li>
+  <li>Por que o <code>error.jsx</code> começa com <code>"use client"</code> e precisa de <code>export default</code>.</li>
+  <li>O que as props <code>error</code> e <code>reset</code> trazem e o que fazer com elas.</li>
+  <li>Onde a fronteira mora: que pedaço da tela ela cobre e qual ela deixa passar.</li>
+  <li>Como separar a frase do cliente da mensagem técnica do terminal.</li>
+  <li>Como forçar um erro de propósito para testar o caminho do aviso.</li>
+</ul>
+</div>
+
+<h2>1. O dia em que a tela fica branca</h2>
+<p>Todo projeto tem um dia assim. A Ana mexeu no arquivo de preços, salvou e abriu a vitrine. A página que
+listava os pães simplesmente não apareceu: o navegador ficou branco, e no terminal do
+<code>npm run dev</code> nasceu um bloco vermelho. O código estava rodando no servidor, e o servidor
+encontrou uma linha que não sabia executar. Não é um problema de CSS nem de internet: é uma exceção, o
+mesmo tipo de coisa que a aula de <code>try/catch</code> mostrou, só que agora dentro de um componente.</p>
+<p>Quem vem do HTML puro espera que o navegador mostre alguma coisa — uma frase, o resto da página, o
+rodapé. Em React não é assim. Quando a função de um componente lança um erro durante a renderização, o
+React não sabe o que fazer com o resultado daquela conta e desiste da árvore inteira que estava montando.
+Sem ninguém para segurar o tombo, o Next devolve ao cliente uma página de erro genérica, ou uma tela
+vazia. Na padaria, isso significa perder a venda e ganhar um telefonema.</p>
+<p>O Next.js resolve isso com um arquivo de nome reservado. Você cria <code>app/error.jsx</code>, escreve
+o que deve aparecer no lugar do pedaço quebrado, e o roteador passa a montar essa fronteira em volta das
+páginas daquela pasta. Se o componente estourar, o cliente vê o seu aviso; o resto do documento — o
+cabeçalho, o rodapé, o menu que está no layout — continua na tela. A página quebrou, mas a loja não
+fechou.</p>
+<p>Antes de escrever a primeira linha, vale entender o que o terminal mostrou. Leia com calma: a mensagem
+não é um castigo, é um mapa. Ela diz o tipo do erro, o arquivo, a linha e a coluna onde o valor que faltou
+foi usado.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Starting...
+ ✓ Ready in 1.2s
+ GET /produtos/3 500 in 214ms
+
+ ⨯ TypeError: Cannot read properties of undefined (reading 'nome')
+    at Home (app/produtos/[id]/page.jsx:11:18)
+   9 |   const pao = paes.find((p) =&gt; p.id === id);
+  10 |   return (
+&gt; 11 |     &lt;h1&gt;{pao.nome}&lt;/h1&gt;
+     |            ^
+</pre>
+<p>A primeira linha diz o tipo: <code>TypeError</code>. A frase entre parênteses diz qual valor era
+<code>undefined</code> e qual propriedade se tentou ler dele: ninguém achou um pão com aquele
+<code>id</code>, o <code>find</code> devolveu <code>undefined</code>, e a linha 11 pediu <code>.nome</code>
+a ele. O <code>500</code> na linha do <code>GET</code> é o código de “deu erro no servidor”. Guarde esse
+código: a diferença entre <code>404</code> e <code>500</code> volta na aula de <code>not-found.jsx</code>.</p>
+
+<h2>2. Uma fronteira, não um <code>try/catch</code></h2>
+<p>A primeira ideia de quem já programa é embrulhar tudo num <code>try/catch</code>. Funciona para uma
+função comum, mas não para um componente: o componente não é chamado direto por você, é o React que chama,
+no meio de uma árvore grande. Você não tem onde segurar o resultado. O que o React oferece é outra coisa,
+uma <strong>fronteira de erro</strong> — em inglês, <em>error boundary</em>: um componente especial que o
+React consulta quando algo abaixo dele falha.</p>
+<p>No App Router você não escreve a fronteira na mão, nem cria uma classe. Você põe um arquivo com o nome
+<code>error.jsx</code> na pasta certa, exporta um componente, e o Next monta a fronteira em volta das
+páginas daquela pasta. É o mesmo raciocínio do <code>layout.jsx</code>: o nome do arquivo é a configuração.
+A diferença é que o layout embrulha sempre, e a fronteira só aparece quando há um erro.</p>
+<p>“Aparece quando há um erro” tem uma consequência que confunde muita gente: a fronteira
+<em>substitui</em> o conteúdo quebrado. Se o erro aconteceu no <code>page.jsx</code>, o cliente vê o seu
+aviso no lugar do conteúdo da página. O layout da pasta, porém, fica: ele não é filho da fronteira, é
+vizinho. Isso é bom — o cabeçalho com o nome da padaria continua na tela — e é também o motivo de existir
+um segundo arquivo, o <code>global-error.jsx</code>, para o caso de o problema estar justamente no layout
+raiz.</p>
+<p>Vale guardar três ideias que voltam nas próximas seções. Primeira: a fronteira é do React, não do
+Next; quem decide quando ela aparece é uma exceção durante a renderização. Segunda: ela cobre o que está
+<em>abaixo</em> dela na árvore, nunca o que está acima. Terceira: ela não impede o erro, ela só decide o
+que o cliente vê depois dele. O erro continua existindo, continua no terminal e continua merecendo
+conserto.</p>
+
+<h2>3. O arquivo e as duas obrigações</h2>
+<p>O arquivo tem duas exigências e nenhuma terceira. A primeira: começar com <code>"use client"</code> na
+primeira linha. Fronteira de erro precisa de interatividade — o botão de tentar de novo é um evento de
+clique — e evento só existe em Client Component. A segunda: <code>export default</code> em um componente
+que devolve JSX. Sem o <code>export default</code> o Next nem começa a montar o site: ele para e reclama
+que aquele arquivo reservado não exporta um componente.</p>
+<p>O corpo do arquivo é o corpo do aviso. Não há nada de mágico: é uma função que devolve o que deve
+aparecer na tela. Por convenção, ela recebe um objeto com as props <code>error</code> e <code>reset</code>,
+que a próxima seção destrincha. O nome da função é livre — <code>Erro</code>, <code>Error</code>,
+<code>Aviso</code> — porque quem importa esse arquivo é o próprio Next, e ele olha para o
+<code>export default</code>, não para o nome.</p>
+<pre class="term">"use client";
+
+export default function Erro({ error, reset }) {
+  return (
+    &lt;div&gt;
+      &lt;h2&gt;Algo deu errado&lt;/h2&gt;
+      &lt;p&gt;O forno não respondeu. Sua compra não foi cobrada.&lt;/p&gt;
+      &lt;button type="button" onClick={() =&gt; reset()}&gt;Tentar de novo&lt;/button&gt;
+    &lt;/div&gt;
+  );
+}
+</pre>
+<p>Repare no que <em>não</em> existe ali: nenhum <code>try</code>, nenhum <code>catch</code>, nenhuma
+verificação de <code>error</code> antes de desenhar. O componente não é chamado quando está tudo bem; ele
+só é montado quando já houve um erro. Escrever “se houver erro, mostre o aviso” dentro dele é redundante:
+quando ele roda, o erro já aconteceu.</p>
+<p>A caixa abaixo mostra a obrigação do <code>export default</code> de verdade. O arquivo
+<code>app/error.jsx</code> está lá, com a função escrita e exportada — só que com <code>export</code> e
+sem <code>default</code>. Rode e leia a frase do motor: é o mesmo tipo de parada que o
+<code>next build</code> faz. Depois troque por <code>export default</code> e rode de novo.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria">
+  <p class="try-task">O <code>app/error.jsx</code> existe, mas exporta a função sem a palavra
+  <code>default</code>. O Next não reconhece o componente e para antes de desenhar. Conserte o
+  <code>export</code> e veja a página voltar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/error.jsx
+"use client";
+
+export function Erro({ error, reset }) {
+  return &lt;p&gt;O forno não respondeu.&lt;/p&gt;;
+}</pre>
+<pre class="out">
+⨯ The error file must export a default React component: app/error.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/error.jsx
+"use client";
+
+export default function Erro({ error, reset }) {
+  return &lt;p&gt;O forno não respondeu.&lt;/p&gt;;
+}</pre>
+</div>
+
+<h2>4. As duas props: <code>error</code> e <code>reset</code></h2>
+<p>O componente recebe sempre o mesmo par de props. <code>error</code> é o objeto do erro: uma instância de
+<code>Error</code>, com <code>message</code>, <code>stack</code> e — nos erros que vêm do servidor — um
+<code>digest</code>, que é um código curto para você achar a ocorrência no log. <code>reset</code> é uma
+função: chamá-la pede ao Next que tente renderizar de novo o segmento que falhou. Não recarrega a página
+inteira, não perde o que está em volta; só tenta aquele pedaço outra vez.</p>
+<p>É tentador mostrar <code>error.message</code> direto na tela. Não faça. Em produção, a mensagem de um
+erro de servidor é propositalmente escondida do navegador — você veria um texto genérico — e, quando não é,
+ela costuma ser longa, técnica e cheia de caminho de arquivo. O cliente da padaria não precisa saber que
+<code>undefined</code> não tem propriedade <code>nome</code>. Ele precisa saber três coisas: que algo deu
+errado, que o pedido dele não foi cobrado, e o que fazer agora.</p>
+<p>O <code>digest</code> é a ponte entre os dois mundos. Ele aparece na tela para o cliente e no log para
+você; é por esse código que a Ana descobre, horas depois, qual erro do servidor causou aquele aviso. Por
+isso um bom aviso mostra um código curto em vez do texto do erro. É feio de ler e é exatamente o que se
+quer: quem entende o código é você, não o cliente.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Peça</th><th>O que é</th><th>O que fazer com ela</th></tr></thead>
+<tbody>
+<tr><td><code>error</code></td><td>o objeto do erro que estourou</td><td>registrar no console ou mandar para um serviço de log</td></tr>
+<tr><td><code>error.message</code></td><td>a frase técnica do erro</td><td>ler no terminal; não mostrar ao cliente</td></tr>
+<tr><td><code>error.digest</code></td><td>um código curto do erro no servidor</td><td>mostrar na tela e procurar no log</td></tr>
+<tr><td><code>reset</code></td><td>função que tenta renderizar de novo</td><td>ligar no botão “Tentar de novo”</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>O código abaixo é a versão completa e correta do arquivo, com as duas props em uso. Ela registra o erro
+técnico no console — onde só você vê —, mostra o código curto para o cliente e oferece a saída pelo botão.
+Copie para <code>app/error.jsx</code> e mude as frases para a sua padaria.</p>
+<pre class="term">"use client";
+
+export default function Erro({ error, reset }) {
+  console.error("vitrine quebrou:", error);
+
+  return (
+    &lt;section className="aviso"&gt;
+      &lt;h2&gt;Algo deu errado ao carregar a vitrine&lt;/h2&gt;
+      &lt;p&gt;Sua compra não foi cobrada. Tente de novo daqui a pouco.&lt;/p&gt;
+      &lt;p&gt;&lt;small&gt;Código: {error.digest ?? "sem código"}&lt;/small&gt;&lt;/p&gt;
+      &lt;button type="button" onClick={() =&gt; reset()}&gt;Tentar de novo&lt;/button&gt;
+      &lt;a href="/"&gt;Voltar para a vitrine&lt;/a&gt;
+    &lt;/section&gt;
+  );
+}
+</pre>
+
+<h2>5. Onde a fronteira mora e o que ela não cobre</h2>
+<p>O <code>error.jsx</code> fica dentro de uma pasta e vale para aquela pasta e para tudo abaixo dela. Um
+<code>app/error.jsx</code> é a fronteira do site inteiro; um <code>app/produtos/error.jsx</code> cobre
+<code>/produtos</code> e <code>/produtos/cafe</code>, mas não cobre <code>/pedidos</code>. Quanto mais
+perto do problema a fronteira fica, menor é o pedaço que ela apaga da tela — e melhor é a experiência de
+quem está comprando.</p>
+<p>A regra de ouro: cada fronteira cobre os <em>filhos</em> da sua pasta, não os irmãos. Ela não cobre o
+<code>layout.jsx</code> da própria pasta, porque o layout está acima dela na árvore. Isso explica o caso
+mais confuso: se o erro estourar no layout raiz, o <code>app/error.jsx</code> não tem como aparecer,
+porque o documento inteiro — <code>&lt;html&gt;</code>, <code>&lt;body&gt;</code> — é montado justamente
+por esse layout. Aí entra o <code>global-error.jsx</code>, que tem aula própria neste guia.</p>
+<p>Há ainda um terceiro caso: o erro que acontece no servidor durante o <code>next build</code>. Se a
+página é estática e quebra na hora de gerar o HTML, não existe cliente nenhum para ver aviso: o build
+falha, o terminal mostra o erro e o deploy não sai. Fronteira serve para o que quebra em tempo de
+execução, com alguém do outro lado.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Aconteceu em</th><th>Quem aparece</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td><code>app/page.jsx</code></td><td><code>app/error.jsx</code></td><td>a fronteira da pasta envolve a página</td></tr>
+<tr><td><code>app/produtos/page.jsx</code></td><td><code>app/produtos/error.jsx</code> ou o da raiz</td><td>vale a fronteira mais próxima</td></tr>
+<tr><td><code>app/layout.jsx</code> (raiz)</td><td><code>app/global-error.jsx</code></td><td>a fronteira normal não envolve o layout que a contém</td></tr>
+<tr><td>endereço que não existe</td><td><code>app/not-found.jsx</code></td><td>não é erro: é ausência de rota</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. O que o cliente lê e o que o terminal mostra</h2>
+<p>Existe uma diferença de público que muda tudo. O terminal é para você: ele pode — e deve — falar em
+inglês técnico, mostrar caminho de arquivo, imprimir a linha do erro. A tela é para quem compra pão: ela
+fala a língua da padaria e nunca mostra <code>TypeError</code>. Um bom par de arquivos mantém os dois
+mundos separados: o <code>console.error</code> no servidor para o log, o aviso curto no cliente.</p>
+<p>A caixa abaixo é o caso mais comum de todos: um valor que não veio. A lista tem dois pães, e o segundo
+chegou sem preço. Do jeito que está, a linha do sonho de creme termina em “R$” e nada — pior do que um erro
+visível, porque parece descuido da loja. O aviso que você vai escrever ocupa o lugar do preço, oferece o
+botão e deixa o resto da vitrine intacto.</p>
+<p>Uma observação sobre o motor desta caixa: ele desenha a <em>página</em>, não a fronteira. O bloco de
+aviso que você escreve aqui é o mesmo que vai para o corpo do <code>error.jsx</code>; a diferença é que,
+no site de verdade, quem dispara a troca é uma exceção, e não um <code>if</code>. Escreva o aviso aqui,
+confira o desenho e depois leve as linhas para o arquivo da fronteira.</p>
+
+<div class="trynext" data-goal="texto:Não conseguimos carregar o preço do sonho de creme;;texto:&lt;button">
+  <p class="try-task">O sonho de creme chegou sem preço e a linha termina em “R$” e nada. No lugar do preço
+  vazio, mostre a frase <em>Não conseguimos carregar o preço do sonho de creme.</em> e um botão
+  <code>Tentar de novo</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const paes = [
+  { id: 1, nome: "Pão francês", preco: "8,00" },
+  { id: 2, nome: "Sonho de creme", preco: null }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {paes.map((p) =&gt; (
+        &lt;li key={p.id}&gt;
+          {p.nome} — R$ {p.preco}
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;ul&gt;&lt;li&gt;Pão francês — R$ 8,00&lt;/li&gt;&lt;li&gt;Sonho de creme — R$ &lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const paes = [
+  { id: 1, nome: "Pão francês", preco: "8,00" },
+  { id: 2, nome: "Sonho de creme", preco: null }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {paes.map((p) =&gt; (
+        &lt;li key={p.id}&gt;
+          {p.nome} — {p.preco ? (
+            &lt;span&gt;R$ {p.preco}&lt;/span&gt;
+          ) : (
+            &lt;span&gt;
+              &lt;p&gt;Não conseguimos carregar o preço do sonho de creme.&lt;/p&gt;
+              &lt;button type="button"&gt;Tentar de novo&lt;/button&gt;
+            &lt;/span&gt;
+          )}
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. A anatomia de um aviso que ajuda</h2>
+<p>Um aviso bom responde a três perguntas, nesta ordem: o que aconteceu, o que isso significa para mim, e
+o que eu faço agora. “Erro 500” não responde nenhuma. “Algo deu errado ao carregar a vitrine. Sua compra
+não foi cobrada. Tente de novo ou volte para a vitrine.” responde as três em duas linhas. O tom é o da
+padaria: direto, sem culpa, sem piada e sem pedir desculpa cinco vezes.</p>
+<p>Depois do texto vem a escada de saídas. Primeiro o <code>reset</code>, para o caso de ter sido um
+tropeço passageiro. Depois um link para uma página que funciona — a vitrine, o cardápio, o contato. Se
+nada disso resolver, o telefone do balcão. O que não pode existir é um beco sem saída: um aviso que só diz
+“erro” obriga o cliente a apertar o botão de voltar do navegador, e é aí que a venda se perde de vez.</p>
+<p>Por último, a decoração mínima. Um título com <code>&lt;h2&gt;</code> para o leitor de tela anunciar a
+seção, um parágrafo com a frase humana, o botão e o link. Nada de imagem gigante de pão triste ocupando a
+tela inteira: em conexão ruim, a imagem do aviso pode demorar mais do que a página que quebrou.</p>
+
+<dl class="anatomy">
+<dt>Título do aviso</dt>
+<dd>Uma frase curta que diz o que falhou, no idioma da loja: “Algo deu errado ao carregar a vitrine”.</dd>
+<dt>Consequência</dt>
+<dd>O que isso significa para quem está comprando: “Sua compra não foi cobrada”. É a linha que acalma.</dd>
+<dt>Código do erro</dt>
+<dd>O <code>error.digest</code> em letra pequena. Serve para você achar o caso no log, não para o cliente entender.</dd>
+<dt>Botão <code>Tentar de novo</code></dt>
+<dd>Chama <code>reset()</code>. Não recarrega o site; pede ao Next que monte aquele pedaço outra vez.</dd>
+<dt>Link de saída</dt>
+<dd>Um caminho que funciona, como <code>/</code>. É o que impede o aviso de virar um beco sem saída.</dd>
+</dl>
+
+<div class="trynext" data-goal="texto:Algo deu errado ao carregar a vitrine;;texto:Tentar de novo;;texto:&lt;a href="/"&gt;Voltar para a vitrine&lt;/a&gt;">
+  <p class="try-task">O aviso de hoje é só “Forno em manutenção / Erro 500”: não diz o que aconteceu, não
+  diz o que fazer e não tem saída. Escreva o aviso completo — título, a frase
+  <em>Algo deu errado ao carregar a vitrine</em>, o botão <code>Tentar de novo</code> e o link
+  <code>Voltar para a vitrine</code> para <code>/</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;section&gt;
+      &lt;h2&gt;Forno em manutenção&lt;/h2&gt;
+      &lt;p&gt;Erro 500&lt;/p&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;section&gt;&lt;h2&gt;Forno em manutenção&lt;/h2&gt;&lt;p&gt;Erro 500&lt;/p&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;section&gt;
+      &lt;h2&gt;Algo deu errado ao carregar a vitrine&lt;/h2&gt;
+      &lt;p&gt;Sua compra não foi cobrada. Tente de novo daqui a pouco.&lt;/p&gt;
+      &lt;p&gt;&lt;small&gt;Código: 8f3c1&lt;/small&gt;&lt;/p&gt;
+      &lt;button type="button"&gt;Tentar de novo&lt;/button&gt;
+      &lt;a href="/"&gt;Voltar para a vitrine&lt;/a&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. As três armadilhas de quem está começando</h2>
+<p>A primeira armadilha é esquecer o <code>"use client"</code>. O arquivo existe, o export está certo, e
+mesmo assim o Next reclama da fronteira. O motivo é sempre o mesmo: o componente de erro é interativo por
+natureza e precisa rodar no navegador. A diretiva tem de ser a primeiríssima linha do arquivo — antes dos
+imports, antes dos comentários de verdade. Um espaço em branco antes não atrapalha; uma linha de
+<code>import</code> antes, sim.</p>
+<p>A segunda é chamar <code>reset</code> dentro do <code>onClick</code> errado: escrever
+<code>onClick={reset()}</code>, com parênteses. Isso <em>chama</em> a função na hora em que o componente é
+montado, e não quando o cliente clica. O certo é passar a função sem chamar:
+<code>onClick={() =&gt; reset()}</code> ou <code>onClick={reset}</code>. É o mesmo cuidado que a aula de
+eventos pediu.</p>
+<p>A terceira é querer cobrir tudo com uma fronteira só. Se o aviso mora na raiz, qualquer tropeço numa
+página interna apaga a vitrine inteira — inclusive o menu lateral que funcionava. A fronteira certa é a
+mais próxima do problema: um <code>error.jsx</code> dentro de <code>app/produtos</code> troca só o miolo da
+vitrine e deixa o resto da loja de pé.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A fronteira nunca aparece</p>
+<p>A Ana criou <code>app/erro.jsx</code>, com “o” no fim, e jurou que tinha criado a fronteira. O Next
+ignorou o arquivo: só o nome exato <code>error.jsx</code> é reservado. O sintoma é a tela branca continuar
+mesmo depois do arquivo existir. Confira o nome com <code>ls app</code> antes de investigar qualquer outra
+coisa.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O aviso aparece, mas o cabeçalho sumiu</p>
+<p>O erro estava no <code>app/layout.jsx</code>, e o <code>error.jsx</code> mora <em>dentro</em> desse
+layout: não há como ele desenhar uma moldura que já falhou. Nesse caso o Next procura o
+<code>global-error.jsx</code>. Se nem ele existe, não sobra nada para mostrar e o cliente vê a página
+padrão do navegador.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">Clicar em “Tentar de novo” não resolve nada</p>
+<p>O botão está certo; o erro é que a causa continua lá. <code>reset()</code> tenta renderizar de novo o
+mesmo segmento, com os mesmos dados. Se o arquivo de preços continua pela metade, o aviso volta na hora —
+e isso é bom: significa que a fronteira está funcionando. O conserto é na origem, não no aviso.</p>
+</div>
+
+<h2>9. Registrar o erro para o dono da loja</h2>
+<p>Um aviso sem registro é um aviso que ninguém conserta. Na primeira vez em que o cliente vê
+“Algo deu errado”, a Ana precisa saber qual foi o erro, em qual página e a que horas. É para isso que o
+<code>console.error</code> existe dentro da fronteira: no servidor, ele escreve no terminal; em produção,
+escreve no log do serviço onde o site está hospedado.</p>
+<p>Registre uma vez, no começo do componente, e registre o objeto inteiro — não só a mensagem. O objeto
+traz a pilha de chamadas, que é o que diz <em>onde</em> o problema nasceu. Uma linha basta:
+<code>console.error("vitrine quebrou:", error)</code>. Se a padaria crescer, esse mesmo ponto é onde entra
+uma ferramenta de monitoramento: você troca o <code>console.error</code> por uma chamada ao serviço e o
+resto do aviso continua igual.</p>
+<p>Combine o registro com o <code>digest</code>. O cliente lê “Código: 8f3c1” na tela e manda esse código
+pelo WhatsApp; no log, a linha do erro traz o mesmo código. Em dois minutos a Ana sai de “o site está
+quebrado” para “foi o preço do sonho de creme que veio vazio”. Esse é o tipo de conversa que só existe
+quando alguém pensou no assunto antes.</p>
+
+<h2>10. Forçando um erro de propósito</h2>
+<p>Não dá para escrever uma boa fronteira sem ver a fronteira funcionando. O jeito mais rápido é plantar um
+erro de propósito: uma linha <code>throw new Error("teste do aviso")</code> no começo do
+<code>page.jsx</code>, um <code>F5</code> e pronto — o aviso aparece. Depois apague a linha e salve. Faça
+isso em cada pasta onde existe fronteira; em cinco minutos você descobre se a hierarquia está como
+imaginava.</p>
+<p>Há um detalhe de ambiente. Em desenvolvimento, o Next mostra por cima da página um painel vermelho com a
+pilha do erro. Ele não substitui o seu aviso: ele aparece junto, e às vezes esconde. Para ver o que o
+cliente vê, feche o painel ou rode <code>npm run build</code> e <code>npm start</code> — em produção o
+painel some e sobra só a sua fronteira.</p>
+<p>Último cuidado: erro dentro do <code>onClick</code> não é pego pela fronteira. Fronteira de erro cobre a
+renderização; se o clique de um botão lançar uma exceção, quem trata é o seu código, com
+<code>try/catch</code>. Misturar os dois casos é a origem de metade dos “o aviso não apareceu” que você vai
+ouvir por aí.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a fronteira</p>
+<div class="ex-code">"use <input data-answer="client">";
+
+export default function Erro({ error, <input data-answer="reset"> }) {
+  console.error("vitrine quebrou:", error);
+
+  return (
+    &lt;section&gt;
+      &lt;h2&gt;Algo deu errado&lt;/h2&gt;
+      &lt;button type="button" onClick={() =&gt; reset()}&gt;Tentar de novo&lt;/button&gt;
+    &lt;/section&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: a primeira resposta é a diretiva que transforma o arquivo em Client Component; a
+segunda é o nome da prop que tenta renderizar o pedaço de novo. A ordem das props não importa, o nome
+sim.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o arquivo <code>app/error.jsx</code> faz?</p>
+<label><input type="radio" name="q1"> impede que o erro aconteça no servidor</label>
+<label><input type="radio" name="q1"> aparece no lugar do segmento que quebrou, com as props <code>error</code> e <code>reset</code></label>
+<label><input type="radio" name="q1"> substitui o <code>app/layout.jsx</code> quando falta o layout</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Para que serve o <code>"use client"</code> na primeira
+linha do <code>error.jsx</code>?</p>
+<label><input type="radio" name="q2"> para o erro aparecer no console do navegador</label>
+<label><input type="radio" name="q2"> para o Next gerar a página no build</label>
+<label><input type="radio" name="q2"> porque a fronteira tem evento de clique e precisa rodar no navegador</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O erro estourou dentro do <code>app/layout.jsx</code>
+raiz. Qual arquivo pode aparecer no lugar do documento?</p>
+<label><input type="radio" name="q3"> <code>app/global-error.jsx</code></label>
+<label><input type="radio" name="q3"> <code>app/error.jsx</code></label>
+<label><input type="radio" name="q3"> <code>app/not-found.jsx</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Quando um componente lança um erro, o React desiste da árvore que estava montando; sem uma fronteira, o
+cliente vê uma tela vazia ou uma página genérica. No App Router a fronteira é um arquivo de nome
+reservado, <code>error.jsx</code>, com <code>"use client"</code> na primeira linha e
+<code>export default</code> em um componente que devolve o aviso. Ele recebe <code>error</code> — o objeto
+do erro, com <code>message</code> e <code>digest</code> — e <code>reset</code>, a função que pede ao Next
+que monte aquele segmento outra vez. A fronteira cobre a pasta onde está e o que está abaixo dela, nunca o
+layout da própria pasta; por isso o erro no layout raiz só tem o <code>global-error.jsx</code> para
+aparecer. O cliente lê o que aconteceu, o que isso significa e o que fazer agora; o terminal fica com a
+mensagem técnica e o <code>console.error</code>. E um bom aviso sempre tem saída: o botão de tentar de novo
+e um link para uma página que funciona. Na próxima aula o assunto é o vizinho dessa fronteira: o
+<code>not-found.jsx</code>, que aparece quando o endereço é que não existe.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

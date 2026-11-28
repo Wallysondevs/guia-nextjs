@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotas dinâmicas [id] | Guia Next.js</title>
+<meta name="description" content="Rotas dinâmicas no App Router: a pasta [id], o params como Promise, o await, a tabela de rotas com o símbolo dinâmico, o generateStaticParams e a rota fixa que ganha do buraco.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Rotas dinâmicas: a pasta <span class="hl">[id]</span></h1>
+<p class="intro">A padaria da Ana tem quarenta pães no catálogo e cada um precisa de uma página. Até agora a
+receita era uma pasta por endereço: <code>app/produtos/pao-de-queijo/page.jsx</code>,
+<code>app/produtos/sonho/page.jsx</code>, e assim por diante — quarenta arquivos iguais, cada um repetindo
+o mesmo desenho. Pior: quando chega um pão novo, alguém precisa lembrar de criar a pasta. Nesta aula a Ana
+aprende o atalho que resolve os quarenta de uma vez: uma pasta com o nome entre colchetes,
+<code>[id]</code>, que atende a qualquer código de produto e entrega esse código ao componente. É o degrau
+que separa o nível 1 do nível 2.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Como uma pasta com colchetes atende a infinitos endereços.</li>
+  <li>O que chega na prop <code>params</code> e por que ela é uma promessa.</li>
+  <li>O <code>await params</code> e o que acontece quando ele falta.</li>
+  <li>Como ler o símbolo <code>ƒ</code> na tabela de rotas do build.</li>
+  <li>O que é o <code>generateStaticParams</code> e quando ele economiza trabalho.</li>
+  <li>Por que uma rota fixa ganha de uma rota dinâmica quando as duas casam.</li>
+</ul>
+</div>
+
+<h2>1. Uma pasta para cada pão não escala</h2>
+<p>No começo era simples. A vitrine tinha três pães, e a Ana criou três pastas, cada uma com o seu
+<code>page.jsx</code>. Funcionava, e o desenho de cada página era copiado e colado. Quando o catálogo chegou
+a quarenta, o problema deixou de ser estético: quarenta pastas para manter, quarenta cópias do mesmo HTML e
+um buraco novo toda vez que a Ana esquecia de criar a pasta de um pão.</p>
+<p>O que todas essas páginas têm em comum é a forma. O endereço muda no último pedaço —
+<code>/produtos/pao-de-queijo</code>, <code>/produtos/sonho</code> — e o conteúdo é sempre o mesmo desenho,
+preenchido com o dado daquele pão. Ou seja: o endereço tem um buraco, e o buraco é justamente a parte que
+identifica o produto.</p>
+<p>O App Router representa esse buraco com colchetes no nome da pasta. Em vez de
+<code>app/produtos/sonho/page.jsx</code>, você cria <code>app/produtos/[id]/page.jsx</code> e pronto: a
+mesma página atende <code>/produtos/7</code>, <code>/produtos/sonho</code>, <code>/produtos/abc</code> e
+qualquer outra coisa que apareça naquele lugar do endereço. O valor que o cliente digitou chega ao
+componente como uma prop.</p>
+<p>Vale entender o que o colchete faz e o que ele não faz. Ele cria um <em>parâmetro de rota</em>, um
+pedaço variável do caminho. O nome dentro dos colchetes é o nome da chave que você vai receber — pode ser
+<code>[id]</code>, <code>[codigo]</code>, <code>[slug]</code>. O que não muda é a posição: o colchete ocupa
+um segmento inteiro do endereço, entre duas barras.</p>
+
+<dl class="anatomy">
+<dt>O colchete</dt>
+<dd>Marca que aquele segmento é variável. Sem ele, a pasta é um endereço fixo.</dd>
+<dt>O nome dentro</dt>
+<dd>Vira a chave em <code>params</code>: <code>[id]</code> produz <code>params.id</code>. Use um nome que diga o que é.</dd>
+<dt>O <code>page.jsx</code></dt>
+<dd>Continua sendo necessário. A pasta com colchetes abre o endereço; o arquivo é que desenha a tela.</dd>
+<dt>A posição</dt>
+<dd>O colchete ocupa um segmento inteiro. <code>/produtos/[id]</code> casa com <code>/produtos/7</code>, não com <code>/produtos/7/extra</code>.</dd>
+<dt>O valor</dt>
+<dd>Chega como texto, mesmo quando parece número. <code>/produtos/7</code> entrega a string <code>"7"</code>.</dd>
+</dl>
+
+<h2>2. Uma pasta só, quarenta endereços</h2>
+<p>Criar a pasta é o trabalho todo. Vá em <code>app/produtos</code>, crie uma pasta chamada exatamente
+<code>[id]</code> — com os colchetes, sem espaço — e dentro dela o <code>page.jsx</code> de sempre. O Next
+passa a reconhecer o padrão e a entregar o valor no lugar do buraco. Nada de configuração, nada de arquivo
+de rotas, nada de expressão regular.</p>
+<p>Atenção a um detalhe de sistema de arquivos: no Linux, os colchetes são caracteres comuns e o nome da
+pasta é literalmente <code>[id]</code>. Alguns editores tentam interpretar o colchete como padrão de busca;
+se a pasta aparecer com outro nome, renomeie à mão. E cuidado com dois erros de digitação fatais: colchete
+no arquivo em vez da pasta, e colchete vazio, <code>[]</code>, que não cria parâmetro nenhum.</p>
+<p>O endereço que nasce é um padrão, não uma lista. O Next não sabe quais ids existem; ele sabe que
+qualquer valor naquela posição casa com a sua página. É por isso que a página precisa se defender quando o
+id não corresponde a nada — o assunto da seção 8.</p>
+<p>A caixa abaixo é o antes e o depois. A Ana tinha uma pasta com o nome do pão, o que resolvia um endereço
+só. Transforme em <code>[id]</code> e veja a tabela de rotas mudar de <code>/produtos/pao</code> para
+<code>/produtos/[id]</code> — e o pão do id 7 aparecer.</p>
+
+<div class="trynext" data-goal="rota:/produtos/[id];;texto:&lt;h1&gt;Pão de queijo&lt;/h1&gt;" data-rota="/produtos/7">
+  <p class="try-task">A caixa abre em <code>/produtos/7</code>, mas só existe a pasta do pão francês. Renomeie
+  a pasta para <code>[id]</code>, espere o <code>params</code> e mostre o nome do pão que veio no
+  <code>id</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/pao/page.jsx
+export default function Produto() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos/pao
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/pao ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+const paes = {
+  "7": "Pão de queijo",
+  "9": "Sonho de creme"
+};
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;{paes[id] || "Pão da vitrine"}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>3. <code>params</code>: o valor que chegou do endereço</h2>
+<p>O componente da página recebe um objeto de props com uma chave chamada <code>params</code>. É um dicionário
+com um item para cada colchete do caminho: um para <code>[id]</code>, dois para
+<code>[categoria]/[id]</code>. O valor é sempre texto — mesmo que pareça número, mesmo que você tenha
+digitado um número. Se precisar de número, converta com <code>Number(id)</code> e trate o caso do que não
+converte.</p>
+<p>No Next moderno, <code>params</code> não é o objeto em si: é uma <strong>promessa</strong> que resolve
+para o objeto. Essa mudança existe para permitir que o Next comece a renderizar antes de saber todos os
+valores. Na prática, você escreve sempre a mesma linha, com <code>await</code>:
+<code>const { id } = await params</code>.</p>
+<p>Quem esquece o <code>await</code> não recebe erro. Recebe <code>undefined</code>: desestruturar uma
+promessa dá um objeto vazio, e o seu <code>id</code> fica sem valor. A página não quebra; ela só mostra a
+coisa errada para todo mundo — o sintoma mais chato de diagnosticar, porque não há mensagem vermelha em
+lugar nenhum.</p>
+<pre class="term">// app/produtos/[categoria]/[id]/page.jsx
+const paes = {
+  "doces-9": { nome: "Sonho de creme", preco: "6,00" }
+};
+
+export default async function Produto({ params }) {
+  const { categoria, id } = await params;
+  const pao = paes[`${categoria}-${id}`];
+
+  if (!pao) {
+    return &lt;h1&gt;Não temos esse pão hoje&lt;/h1&gt;;
+  }
+
+  return (
+    &lt;article&gt;
+      &lt;h1&gt;{pao.nome}&lt;/h1&gt;
+      &lt;p&gt;{categoria} — R$ {pao.preco}&lt;/p&gt;
+    &lt;/article&gt;
+  );
+}
+</pre>
+<p>A caixa abaixo é exatamente esse tropeço. O <code>await</code> ficou de fora, e o resultado é o mesmo
+texto para todos os pães: o fallback. Coloque o <code>await</code> e veja o pão do id 7 aparecer.</p>
+
+<div class="trynext" data-goal="texto:&lt;h1&gt;Pão de queijo&lt;/h1&gt;" data-rota="/produtos/7">
+  <p class="try-task">O componente lê <code>params.id</code> sem esperar a promessa, então recebe
+  <code>undefined</code> e cai no fallback. Espere o <code>params</code> com <code>await</code> e mostre o
+  pão do id 7.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+const paes = {
+  "7": "Pão de queijo",
+  "9": "Sonho de creme"
+};
+
+export default function Produto({ params }) {
+  const { id } = params;
+  return &lt;h1&gt;{paes[id] || "Pão da vitrine"}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Pão da vitrine&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+const paes = {
+  "7": "Pão de queijo",
+  "9": "Sonho de creme"
+};
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;{paes[id] || "Pão da vitrine"}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>4. A tabela de rotas mostra o padrão, não a lista</h2>
+<p>Uma rota dinâmica aparece no build com o nome do padrão e um símbolo diferente:
+<code>ƒ /produtos/[id]</code>. O <code>ƒ</code> quer dizer dinâmica — aquela página é montada a cada pedido,
+porque depende de um valor que só se sabe na hora. É o oposto do <code>○</code>, que marca o que foi gerado
+no build e é servido igual para todo mundo.</p>
+<p>Essa distinção não é curiosidade acadêmica: ela decide cache, custo e velocidade. Uma página
+<code>○</code> é um arquivo pronto; uma página <code>ƒ</code> custa servidor a cada visita. Quando você
+abre o build e vê <code>ƒ</code> numa rota que deveria ser estática, é sinal de que alguma coisa dinâmica
+entrou ali — um parâmetro não resolvido, uma leitura de cookie, uma busca sem cache.</p>
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+
+ ✓ Compiled successfully in 1724ms
+ ✓ Generating static pages (5/5)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /produtos
+├ ○ /produtos/pao
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>Leia a tabela como um mapa do site. <code>/produtos</code> é a vitrine, estática. <code>/produtos/pao</code>
+é a página fixa que a Ana criou para o pão francês. E <code>/produtos/[id]</code> é o buraco, que responde
+por tudo o mais. As três convivem, e a ordem em que o Next decide quem responde é o assunto da seção 7.</p>
+
+<h2>5. O que cabe num colchete</h2>
+<p>Um colchete ocupa exatamente um segmento: <code>/produtos/[id]</code> casa com
+<code>/produtos/7</code> e não casa com <code>/produtos/7/avaliacoes</code>. Para pegar vários segmentos de
+uma vez existem os colchetes triplos, o <em>catch-all</em>: <code>[...slug]</code> vira um array com todos
+os pedaços, e <code>[[...slug]]</code> faz o mesmo aceitando também a ausência total. Esses dois têm aula
+própria; aqui basta saber que existem e que não são a escolha padrão.</p>
+<p>O nome dentro do colchete é livre, mas precisa ser estável: é a chave que o componente vai ler. Trocar
+<code>[id]</code> por <code>[codigo]</code> não muda os endereços que a página atende; muda o nome da prop
+de <code>params.id</code> para <code>params.codigo</code>. Renomear a pasta sem ajustar o componente é uma
+fonte silenciosa de <code>undefined</code>.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pasta</th><th>Atende</th><th><code>params</code> que chega</th></tr></thead>
+<tbody>
+<tr><td><code>app/produtos/pao</code></td><td>só <code>/produtos/pao</code></td><td>nenhum</td></tr>
+<tr><td><code>app/produtos/[id]</code></td><td><code>/produtos/7</code>, <code>/produtos/sonho</code></td><td><code>{ id: "7" }</code></td></tr>
+<tr><td><code>app/produtos/[categoria]/[id]</code></td><td><code>/produtos/doces/9</code></td><td><code>{ categoria: "doces", id: "9" }</code></td></tr>
+<tr><td><code>app/produtos/[...slug]</code></td><td><code>/produtos/doces/9/fotos</code></td><td><code>{ slug: ["doces", "9", "fotos"] }</code></td></tr>
+<tr><td><code>app/produtos/[[...slug]]</code></td><td>o acima, mais <code>/produtos</code></td><td><code>{ slug: [] }</code> ou indefinido</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. <code>generateStaticParams</code>: o buraco com lista conhecida</h2>
+<p>Rota dinâmica não é sinônimo de rota lenta. Se os valores possíveis são conhecidos no momento do build —
+os quarenta pães do catálogo, por exemplo —, você pode dizer isso ao Next com uma função chamada
+<code>generateStaticParams</code>. Ela devolve uma lista de objetos, um para cada endereço que deve ser
+gerado de antemão.</p>
+<p>Com essa lista, o Next monta as quarenta páginas no build, como se fossem estáticas: elas deixam de custar
+servidor a cada visita. O cliente ganha velocidade; o servidor ganha
+folga; e você continua com um único arquivo de página. É o melhor dos dois mundos quando o catálogo é
+fechado.</p>
+<p>Quando o catálogo muda a cada hora, a lista envelhece. Aí o caminho é deixar a rota dinâmica mesmo, com
+cache e revalidação — assuntos das próximas aulas. A regra de bolso: lista estável, gere no build; lista que
+muda sozinha, deixe dinâmico.</p>
+<pre class="term">// app/produtos/[id]/page.jsx
+export async function generateStaticParams() {
+  const paes = await listarPaes();   // quarenta itens
+
+  return paes.map((p) =&gt; ({ id: String(p.id) }));
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const pao = await buscarPao(id);
+
+  return &lt;h1&gt;{pao.nome}&lt;/h1&gt;;
+}
+</pre>
+<p>Repare que o formato é sempre <code>{ chave: valor }</code>, com a chave igual ao nome do colchete. Um
+erro comum é devolver <code>{ produto: id }</code> quando a pasta se chama <code>[id]</code> — o Next não
+encontra a chave e o endereço não é gerado, sem aviso nenhum.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Catálogo da padaria</th><th>Vale a pena gerar no build?</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>quarenta pães fixos, que mudam uma vez por semana</td><td>sim, todos</td><td>HTML pronto, sem servidor pensando a cada visita</td></tr>
+<tr><td>preço do dia, que muda a cada hora</td><td>não</td><td>a lista envelhece antes de o build terminar</td></tr>
+<tr><td>milhares de produtos, poucos visitados</td><td>sim, só os mais vendidos</td><td>os demais continuam sendo gerados sob demanda</td></tr>
+<tr><td>catálogo que vem de um CMS</td><td>sim, com revalidação</td><td>gera no build e atualiza quando o CMS avisa</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>7. Quando a rota fixa e a dinâmica casam</h2>
+<p>Pode acontecer de duas pastas atenderem ao mesmo endereço. A Ana tem <code>app/produtos/[id]</code>, que
+pega tudo, e quer uma página especial para o pão francês, com a história da família. Ela cria
+<code>app/produtos/pao</code>. Quem responde em <code>/produtos/pao</code>?</p>
+<p>A rota fixa. O Next resolve do mais específico para o mais genérico: primeiro tenta o endereço literal,
+depois os parâmetros, depois o catch-all. É uma regra boa, porque permite tratar casos especiais sem abrir
+mão do buraco para o resto. E é uma regra que surpreende quem espera que a última pasta criada ganhe.</p>
+<p>A consequência prática: se você criar uma pasta fixa e esquecer de apagar o conteúdo dela, o endereço
+para de mostrar o dado dinâmico e passa a mostrar o texto fixo — para sempre, e sem erro no terminal. A
+caixa abaixo é esse caso, ao contrário: o pão francês precisa de uma página própria.</p>
+
+<div class="trynext" data-goal="texto:○ /produtos/pao;;texto:&lt;h1&gt;Pão francês&lt;/h1&gt;" data-rota="/produtos/pao">
+  <p class="try-task">A caixa abre em <code>/produtos/pao</code> e cai na página dinâmica, que não conhece
+  esse id e mostra o fallback. Crie a rota fixa <code>app/produtos/pao/page.jsx</code> com o pão francês e
+  confira a tabela: o endereço literal ganha do buraco.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+const paes = {
+  "7": "Pão de queijo",
+  "9": "Sonho de creme"
+};
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;{paes[id] || "Pão da vitrine"}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Pão da vitrine&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+const paes = {
+  "7": "Pão de queijo",
+  "9": "Sonho de creme"
+};
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;{paes[id] || "Pão da vitrine"}&lt;/h1&gt;;
+}
+
+// app/produtos/pao/page.jsx
+export default function PaoFrances() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>8. O id que não existe</h2>
+<p>Rota dinâmica aceita qualquer coisa, inclusive o que não existe. <code>/produtos/xyz</code> casa com o
+padrão <code>[id]</code>, o componente recebe <code>"xyz"</code> e precisa decidir o que fazer. Se ele
+devolve um título vazio, o cliente vê uma página em branco; se devolve um produto qualquer, o cliente compra
+o pão errado. Nenhum dos dois é aceitável.</p>
+<p>A decisão é sempre a mesma: procure o dado, e, se ele não existir, responda com um aviso ou com
+<code>notFound()</code>. O aviso é melhor quando a mensagem é específica (“esse pão saiu da vitrine hoje”);
+o <code>notFound()</code> é melhor quando você quer o 404 com o desenho do <code>not-found.jsx</code> e o
+status HTTP correto para o Google.</p>
+<p>Há ainda um caso de higiene: valide o formato antes de consultar. Se o id é sempre numérico, um valor
+como <code>"pao"</code> não precisa chegar ao banco. Uma checagem simples evita consulta inútil e devolve a
+resposta mais rápido.</p>
+
+<h2>9. Os tropeços mais comuns</h2>
+<p>O primeiro é colocar o colchete no arquivo em vez da pasta: <code>app/produtos/[id].jsx</code>. O Next
+não reconhece <code>[id].jsx</code> como página — só <code>page.jsx</code> é — e o endereço não existe. O
+sintoma é um 404 para todos os produtos, com a pasta aparentemente certa.</p>
+<p>O segundo é esquecer o <code>await</code>. Já vimos: o componente recebe <code>undefined</code>, cai no
+fallback e ninguém vê erro. Se todos os produtos mostram o mesmo texto, comece a investigação por aqui.</p>
+<p>O terceiro é renomear a pasta sem renomear a chave. A pasta vira <code>[codigo]</code>, o componente
+continua lendo <code>params.id</code>, e o valor não chega. O conserto é sempre nos dois lugares; a pasta e
+o código andam juntos.</p>
+
+<div class="cenario">
+<p class="cen-titulo">Todos os produtos mostram “Pão da vitrine”</p>
+<p>O fallback está funcionando demais: o <code>id</code> chega <code>undefined</code> em todas as páginas. A
+causa mais comum é o <code>await</code> que ficou de fora, seguida pelo nome da chave trocado. O teste é
+rápido: escreva o id na tela, como <code>&lt;p&gt;{id}&lt;/p&gt;</code>, e veja o que aparece.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A página certa existe, mas a fixa responde</p>
+<p>Existe <code>app/produtos/[id]</code> e também <code>app/produtos/pao</code> com um texto antigo. Em
+<code>/produtos/pao</code> quem responde é a fixa, e o texto antigo aparece. Não é bug: é a precedência do
+literal sobre o parâmetro. Apague a pasta fixa ou atualize o conteúdo dela.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O build gera 40 páginas e uma delas falha</p>
+<p>Com <code>generateStaticParams</code>, um id da lista que não existe no banco derruba o build inteiro. A
+função que monta a lista deve devolver só os ids reais, e a página deve tratar o caso do dado ausente. O
+build é o primeiro cliente do seu site: se ele quebra, ninguém publica.</p>
+</div>
+
+<h2>10. Do endereço ao dado</h2>
+<p>Com o <code>id</code> em mãos, o resto é o que você já sabe: buscar o dado, tratar a ausência, desenhar.
+A diferença é que agora a busca recebe um parâmetro — e busca com parâmetro é a porta de entrada para os
+assuntos do nível 2: consultar o banco, cachear a resposta, revalidar quando o preço muda.</p>
+<p>Uma dica de organização: mantenha a função de busca fora do componente, num arquivo à parte. A página
+fica curta e a busca pode ser reaproveitada pelo <code>generateMetadata</code>, pelo
+<code>generateStaticParams</code> e por outras páginas. Quando o assunto virar cache, você mexe em um lugar
+só.</p>
+<p>E lembre que <code>params</code> não é o único jeito de receber valor pela URL. O que vem depois do ponto
+de interrogação — <code>/produtos?categoria=doces</code> — chega em <code>searchParams</code>, que também é
+uma promessa e tem aula própria. Parâmetro de rota é para identidade; query string é para filtro.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.2s
+ GET /produtos/7 200 in 41ms
+ GET /produtos/sonho 200 in 36ms
+ GET /produtos/xyz 200 in 39ms
+ GET /produtos/pao 200 in 12ms
+</pre>
+<p>Leia as quatro linhas com atenção. Três delas respondem <code>200</code> porque a página dinâmica
+encontrou o pão — e a do <code>xyz</code> também responde <code>200</code>, porque o componente devolveu o
+fallback em vez de recusar o endereço. Se a intenção fosse 404, faltou <code>notFound()</code>. A quarta
+linha, do pão francês, é a rota fixa respondendo mais rápido, sem passar pelo buraco.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a rota dinâmica</p>
+<div class="ex-code">// quero atender /produtos/7, /produtos/sonho e qualquer outro código:
+
+app/produtos/<input data-answer="[id]">/page.jsx
+
+// dentro do page.jsx:
+
+export default async function Produto({ params }) {
+  const { id } = <input data-answer="await params">;
+  const pao = await buscarPao(id);
+  return &lt;h1&gt;{pao.nome}&lt;/h1&gt;;
+}
+
+// e, para gerar os quarenta endereços no build:
+
+export async function <input data-answer="generateStaticParams">() {
+  return (await listarPaes()).map((p) =&gt; ({ id: String(p.id) }));
+}</div>
+<p class="ex-dica">Dica: a primeira resposta é o nome da pasta, com colchetes e tudo; a segunda é a linha que
+espera a promessa do <code>params</code>; a terceira é a função que devolve a lista de endereços para o
+build.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Qual pasta atende o endereço
+<code>/produtos/7</code>?</p>
+<label><input type="radio" name="q1"> <code>app/produtos/7/page.jsx</code>, uma pasta por produto</label>
+<label><input type="radio" name="q1"> <code>app/produtos/[id].jsx</code>, o colchete no arquivo</label>
+<label><input type="radio" name="q1"> <code>app/produtos/[id]/page.jsx</code>, o colchete na pasta</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. O que chega na prop <code>params</code> e como se lê o
+valor?</p>
+<label><input type="radio" name="q2"> um objeto pronto: <code>params.id</code>, sem espera</label>
+<label><input type="radio" name="q2"> uma promessa: <code>const { id } = await params</code></label>
+<label><input type="radio" name="q2"> uma string com o endereço inteiro</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Existem <code>app/produtos/[id]/page.jsx</code> e
+<code>app/produtos/pao/page.jsx</code>. Quem responde em <code>/produtos/pao</code>?</p>
+<label><input type="radio" name="q3"> a rota fixa <code>app/produtos/pao</code></label>
+<label><input type="radio" name="q3"> a rota dinâmica <code>[id]</code>, que pega tudo</label>
+<label><input type="radio" name="q3"> as duas, uma embaixo da outra</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Rota dinâmica é uma pasta com o nome entre colchetes: <code>app/produtos/[id]/page.jsx</code> atende
+qualquer valor naquela posição do endereço e entrega o valor na prop <code>params</code>, sempre como texto.
+No Next moderno <code>params</code> é uma promessa, e a leitura é sempre <code>const { id } = await
+params</code>; sem o <code>await</code>, o valor fica <code>undefined</code> e a página mostra o fallback sem
+erro nenhum. O build mostra o padrão com o símbolo <code>ƒ</code>, ao lado das rotas estáticas
+<code>○</code>. Dois colchetes na mesma pasta produzem duas chaves; colchetes triplos, o catch-all, capturam
+vários segmentos e têm aula própria. Quando os valores são conhecidos, o
+<code>generateStaticParams</code> gera os endereços no build, com um objeto por id. E, quando uma rota fixa
+e uma dinâmica casam, ganha a fixa: literal antes de parâmetro, parâmetro antes de catch-all. Falta só
+tratar o id que não existe, com aviso ou <code>notFound()</code>. Na próxima aula o assunto é justamente
+esse valor: ler <code>params</code> em todos os lugares onde ele aparece.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotas interceptadas | Guia Next.js</title>
+<meta name="description" content="Rotas interceptadas no Next.js: a gaveta do produto por cima da vitrine, os prefixos (.), (..) e (...), o slot @gaveta, o default.jsx e o que muda no link direto.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Rotas <span class="hl">interceptadas</span></h1>
+<p class="intro">A Ana montou a vitrine da padaria: uma grade com a foto e o preço de cada produto. Quando o
+cliente clica no pão de queijo, ela quer que o detalhe apareça como uma <em>gaveta</em> por cima da vitrine —
+a lista continua atrás, o cliente fecha e volta para onde estava. Só que ela quer também um endereço de
+verdade na barra do navegador: <code>/produtos/2</code>, para o cliente copiar e mandar no grupo da família, e
+para o Google encontrar o pão de queijo. Duas vontades que parecem brigar, e que o Next resolve com uma
+convenção de pastas de nome esquisito: <strong>rota interceptada</strong>.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que significa <em>interceptar</em> uma rota, em português claro.</li>
+  <li>O que os prefixos <code>(.)</code>, <code>(..)</code>, <code>(..)(..)</code> e <code>(...)</code> querem dizer.</li>
+  <li>Como montar a pasta <code>@gaveta</code> e por que o layout raiz recebe uma prop com esse nome.</li>
+  <li>Por que a rota interceptada não substitui a página cheia: as duas precisam existir.</li>
+  <li>Como o Next escolhe entre gaveta e página cheia, e como ver isso no terminal.</li>
+  <li>Como fechar a gaveta e o que fazer quando o clique abre a página errada.</li>
+</ul>
+</div>
+
+<h2>1. A gaveta e a página cheia</h2>
+<p>Existem dois jeitos de mostrar o detalhe de um produto, e os dois têm defeito quando usados sozinhos. O
+primeiro é trocar de página: o cliente clica, a vitrine inteira desaparece, aparece a página do pão de queijo,
+e para voltar ele usa o botão do navegador — perdendo a posição da rolagem e o filtro que tinha escolhido. O
+segundo é abrir a gaveta com JavaScript, sem mexer na URL: nada recarrega, a lista continua atrás, mas o
+endereço na barra continua <code>/produtos</code>. Aí o cliente não consegue copiar o link do pão de queijo,
+o Google não vê produto nenhum, e o F5 fecha a gaveta como se ela nunca tivesse existido.</p>
+<p>Interceptar é pedir as duas coisas ao mesmo tempo. Você escreve <em>duas</em> páginas para o mesmo endereço:
+uma completa, com cabeçalho, descrição, preço e botão de comprar; e outra pequena, só com o essencial, que
+serve de gaveta. O Next decide qual das duas usar olhando <strong>como</strong> o pedido chegou. Se o cliente
+clicou num link de dentro do site, ele mostra a gaveta por cima da página em que o cliente já estava. Se o
+pedido veio de fora — link colado, favorito, F5, Google — ele mostra a página completa.</p>
+<p>Repare no que isso significa: a mesma URL, <code>/produtos/2</code>, pode produzir duas telas diferentes, e
+nenhuma delas é falsa. A gaveta não é um <code>if</code> escondido no meio do componente; é uma página de
+verdade, com arquivo próprio, que o Next monta dentro do layout em que o cliente estava. É por isso que a
+convenção mora nas <em>pastas</em>: o lugar onde você põe o arquivo é a instrução.</p>
+
+<h2>2. A convenção dos parênteses com ponto</h2>
+<p>O nome da pasta interceptada começa com parênteses e pontos. Cada combinação diz de que altura a rota está
+sendo interceptada, contando a partir da pasta onde o arquivo está. Pense em subir escada: <code>(.)</code>
+não sobe nada, <code>(..)</code> sobe um degrau, <code>(..)(..)</code> sobe dois, e <code>(...)</code> vai
+direto do último andar até a portaria.</p>
+
+<dl class="anatomy">
+<dt>(.)</dt>
+<dd>Intercepta uma rota do <strong>mesmo nível</strong>. Em <code>app/@gaveta/(.)produtos/[id]/page.jsx</code>,
+a pasta <code>(.)produtos</code> representa <code>app/produtos</code>, que está no mesmo nível de
+<code>app/@gaveta</code>.</dd>
+<dt>(..)</dt>
+<dd>Intercepta uma rota <strong>um nível acima</strong>. Serve quando a gaveta mora dentro de uma pasta mais
+funda: <code>app/produtos/@gaveta/(..)carrinho/page.jsx</code> enxerga <code>app/carrinho</code>.</dd>
+<dt>(..)(..)</dt>
+<dd>Dois níveis acima. Você quase nunca escreve isso, e quando escreve é sinal de que a pasta da gaveta está
+funda demais.</dd>
+<dt>(...)</dt>
+<dd>Intercepta a partir da <strong>raiz</strong> de <code>app</code>, não importa onde o arquivo esteja. É o
+prefixo que combina com gavetas globais, tipo “entrar” ou “carrinho”.</dd>
+<dt>@gaveta</dt>
+<dd>O <em>slot</em>: uma pasta que começa com <code>@</code> não vira endereço. Ela cria um espaço com nome no
+layout para receber uma parte da tela.</dd>
+</dl>
+
+<p>Esses prefixos são só pastas com nome esquisito — não há configuração, não há arquivo de rotas. O Next lê o
+nome, entende o nível, e guarda essa página como “a versão interceptada de <code>/produtos/[id]</code>”. O
+resto do caminho depois do prefixo tem de bater exatamente com a rota original: <code>produtos/[id]</code>.
+Se você escrever <code>(.)produto</code> no singular, o Next vai procurar <code>/produto/[id]</code> e a
+gaveta simplesmente não abre.</p>
+
+<h2>3. O slot: uma pasta que começa com arroba</h2>
+<p>Para a gaveta aparecer <em>por cima</em> da vitrine, a rota interceptada não pode substituir a página; ela
+precisa ser desenhada em outro lugar da tela. Esse “outro lugar” é um slot: uma pasta com nome começando em
+<code>@</code> dentro de <code>app</code>. O slot não cria endereço nenhum — ele cria uma <strong>prop</strong>
+no layout do nível em que está, com o mesmo nome da pasta, sem o arroba.</p>
+<p>No layout raiz da padaria, isso quer dizer que o componente recebe duas props: <code>children</code>, que é
+a página da URL, e <code>gaveta</code>, que é o conteúdo do slot. O layout escolhe onde cada uma aparece. Se a
+gaveta estiver vazia, o slot entrega <code>null</code> e nada é desenhado.</p>
+
+<pre class="file" data-file="app/layout.jsx">export default function RootLayout({ children, gaveta }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+        {gaveta}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}</pre>
+
+<p>E o slot precisa de um arquivo chamado <code>default.jsx</code>: é o que o Next mostra quando nenhuma rota
+interceptada está ativa. Sem ele, o slot fica sem conteúdo definido e o build reclama — é o mesmo papel do
+<code>default</code> nas rotas paralelas, que você viu na aula anterior. Devolver <code>null</code> é o
+suficiente.</p>
+
+<pre class="file" data-file="app/@gaveta/default.jsx">export default function GavetaVazia() {
+  return null;
+}</pre>
+
+<p>Com o layout pronto e o <code>default.jsx</code> no lugar, a gaveta é um arquivo de página comum. A única
+coisa diferente é o caminho: ele começa com <code>@gaveta/(.)</code>. Dentro do arquivo você usa
+<code>params</code> como em qualquer rota dinâmica — lembrando que, no Next moderno, <code>params</code>
+chega como promessa e precisa de <code>await</code>.</p>
+
+<pre class="file" data-file="app/@gaveta/(.)produtos/[id]/page.jsx">export default async function GavetaDoProduto({ params }) {
+  const { id } = await params;
+  return (
+    &lt;div className="gaveta"&gt;
+      &lt;a href="/produtos"&gt;Fechar&lt;/a&gt;
+      &lt;h2&gt;Produto {id}&lt;/h2&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+
+<h2>4. O par de arquivos: as duas versões da mesma URL</h2>
+<p>Aqui está o ponto que mais confunde quem está começando: a rota interceptada <strong>não substitui</strong>
+a página cheia. As duas convivem, e as duas têm de existir. Se você apagar
+<code>app/produtos/[id]/page.jsx</code> e deixar só a gaveta, o link colado no grupo da família não abre
+página nenhuma — porque, para o Next, não existe versão completa daquele endereço.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Quando aparece</th><th>O que costuma ter</th></tr></thead>
+<tbody>
+<tr><td><code>app/produtos/[id]/page.jsx</code></td><td>link direto, F5, Google, primeiro acesso</td><td>página inteira: cabeçalho, foto grande, descrição, preço, botão de comprar</td></tr>
+<tr><td><code>app/@gaveta/(.)produtos/[id]/page.jsx</code></td><td>clique num link de dentro do site</td><td>a versão curta: foto pequena, nome, preço e o botão de fechar</td></tr>
+<tr><td><code>app/@gaveta/default.jsx</code></td><td>sempre que não há gaveta aberta</td><td><code>null</code> — ou um aviso fixo, se você quiser</td></tr>
+<tr><td><code>app/produtos/page.jsx</code></td><td>a vitrine, de onde o cliente clica</td><td>a grade com os links para cada <code>/produtos/[id]</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Leia a tabela como um mapa de arquivos, não como código. A regra que vale a pena guardar é a do meio: a
+gaveta é uma <em>versão curta da mesma página</em>. Se o conteúdo que você escrever na gaveta for idêntico ao
+da página cheia, você não ganhou nada e pagou o preço de manter dois arquivos. A gaveta existe para ser
+pequena.</p>
+
+<h2>5. Como o Next escolhe entre as duas</h2>
+<p>A escolha não é feita por você, e não aparece no código. Ela é feita pelo tipo de navegação. Clique em um
+link interno (o <code>&lt;Link&gt;</code> do Next) é uma navegação do lado do cliente: o Next já tem o layout
+montado, então ele encaixa a versão interceptada e a gaveta aparece sem recarregar a página. Já um pedido
+novo — endereço digitado, link colado, F5 — chega ao servidor sem contexto nenhum: o Next não sabe de onde o
+cliente veio, então entrega a página completa, do zero.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que o cliente fez</th><th>O que o Next entrega</th><th>Dá para notar assim</th></tr></thead>
+<tbody>
+<tr><td>clicou em um <code>&lt;Link&gt;</code> da vitrine</td><td>gaveta por cima da vitrine</td><td>a tela não pisca; o terminal não imprime um <code>GET</code> novo</td></tr>
+<tr><td>colou <code>loja.test/produtos/2</code> no navegador</td><td>página cheia</td><td>o terminal imprime <code>GET /produtos/2</code></td></tr>
+<tr><td>apertou F5 com a gaveta aberta</td><td>página cheia</td><td>a gaveta “fecha” sozinha, para sempre</td></tr>
+<tr><td>usou o botão voltar do navegador</td><td>volta para a vitrine</td><td>a gaveta some sem nova requisição</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Existe uma armadilha nessa tabela, e ela pega quase todo mundo: <code>&lt;a href="/produtos/2"&gt;</code> e
+<code>&lt;Link href="/produtos/2"&gt;</code> parecem a mesma coisa no HTML final, mas só o segundo é navegação
+do cliente. Com a tag <code>&lt;a&gt;</code> crua, o navegador joga a página fora e pede tudo de novo ao
+servidor — logo, página cheia. A gaveta nunca abre, e você jura que escreveu a pasta certa.</p>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.1s
+
+ GET /produtos 200 in 41ms
+ GET /produtos/2 200 in 33ms
+</pre>
+
+<p>O terminal é o seu detector de mentira. Na sessão acima, alguém clicou num produto e o servidor imprimiu
+<code>GET /produtos/2</code>: houve pedido novo, então a tela veio do servidor — página cheia, sem gaveta. Se o
+clique tivesse sido numa navegação do cliente, nada apareceria depois do primeiro <code>GET /produtos</code>.</p>
+
+<h2>6. A gaveta precisa de um lugar para a página</h2>
+<p>O erro número um de quem monta a primeira gaveta é esquecer o <code>{children}</code> no layout que serve de
+moldura. Sem ele, a moldura aparece, o cabeçalho aparece, e o conteúdo do produto não aparece em lugar nenhum.
+É exatamente o que a caixa abaixo faz de propósito.</p>
+<p>Na caixa, o papel do slot <code>@gaveta</code> é feito por um layout comum, em
+<code>app/produtos/layout.jsx</code>: o efeito na tela é o mesmo — moldura por fora, página por dentro —, e o
+motor do guia não conhece o arroba no caminho dos arquivos. O que você treina aqui é o que o slot exige: um
+lugar reservado para <code>children</code>.</p>
+
+<div class="trynext" data-goal="texto:Pão de queijo" data-rota="/produtos/2">
+  <p class="try-task">A gaveta abriu vazia: o layout da vitrine desenha a moldura e esquece o lugar da
+  página. Coloque <code>{children}</code> dentro da moldura, rode de novo e veja o pão de queijo aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/layout.jsx
+// aqui faz o papel do app/@gaveta/layout.jsx
+export default function Gaveta({ children }) {
+  return (
+    &lt;div className="gaveta"&gt;
+      &lt;p&gt;Vitrine da padaria&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+export default function GavetaDoProduto() {
+  return &lt;h2&gt;Pão de queijo&lt;/h2&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div class="gaveta"&gt;&lt;p&gt;Vitrine da padaria&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/layout.jsx
+// aqui faz o papel do app/@gaveta/layout.jsx
+export default function Gaveta({ children }) {
+  return (
+    &lt;div className="gaveta"&gt;
+      &lt;p&gt;Vitrine da padaria&lt;/p&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+export default function GavetaDoProduto() {
+  return &lt;h2&gt;Pão de queijo&lt;/h2&gt;;
+}</pre>
+</div>
+
+<p>Depois do conserto, o HTML da rota <code>/produtos/2</code> tem a moldura com o produto dentro:
+<code>&lt;div class="gaveta"&gt;&lt;p&gt;Vitrine da padaria&lt;/p&gt;&lt;h2&gt;Pão de queijo&lt;/h2&gt;&lt;/div&gt;</code>.
+Numa gaveta de verdade, essa moldura é o layout raiz com a vitrine atrás e o slot desenhado por cima.</p>
+
+<h2>7. A vitrine precisa de links de verdade</h2>
+<p>Gaveta sem link não abre. O caminho é sempre o mesmo: a vitrine desenha um link para cada produto, e é o
+clique nesse link que faz o Next procurar uma versão interceptada daquela URL. Se o item da lista é um
+<code>&lt;div&gt;</code> com <code>onClick</code>, ou um link para <code>/produtos/2#detalhe</code>, a
+interceptação não acontece.</p>
+
+<div class="trynext" data-goal="texto:href=&quot;/produtos/2&quot;" data-rota="/produtos">
+  <p class="try-task">A vitrine lista os produtos, mas nenhum item é um link: clicar não faz nada. Envolva o
+  nome de cada produto num link para <code>/produtos/{id}</code> e rode. O Verificar cobra o endereço do pão
+  de queijo na saída.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Pão de queijo" },
+  { id: 3, nome: "Café coado" }
+];
+
+export default function Vitrine() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;li&gt;Café coado&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Pão de queijo" },
+  { id: 3, nome: "Café coado" }
+];
+
+export default function Vitrine() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;&lt;a href={"/produtos/" + p.id}&gt;{p.nome}&lt;/a&gt;&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>No projeto de verdade, troque o <code>&lt;a&gt;</code> por <code>&lt;Link&gt;</code>: é o que transforma o
+clique numa navegação do cliente — a condição para a gaveta abrir em vez da página cheia. A caixa usa
+<code>&lt;a&gt;</code> porque o motor das caixas não importa módulos; o HTML que sai é o mesmo, mas o
+comportamento do navegador não é.</p>
+
+<h2>8. Fechar a gaveta: dois jeitos, dois resultados</h2>
+<p>Fechar parece detalhe e não é. A gaveta é uma página montada dentro do layout atual, e o cliente chegou ali
+por um clique. Se o botão de fechar aponta para <code>/</code>, o cliente perde a vitrine e cai na página
+inicial; se aponta para <code>/produtos</code>, volta para a vitrine. E há um terceiro jeito, o mais fiel ao
+“voltar de onde eu vim”: o botão chama <code>router.back()</code>, que desfaz a navegação no histórico.</p>
+<p><code>router.back()</code> tem um efeito colateral conhecido: quem abriu <code>/produtos/2</code> colando o
+link no navegador não tem para onde voltar. O histórico pode levar para fora do site. Por isso a receita
+recomendada é sempre a mesma: comece com um link fixo para a listagem, que funciona em qualquer situação, e só
+troque por <code>router.back()</code> quando você tiver certeza de que existe uma entrada anterior.</p>
+
+<div class="trynext" data-goal="texto:href=&quot;/produtos&quot;" data-rota="/produtos/2">
+  <p class="try-task">O botão de fechar da gaveta manda o cliente para a página inicial da padaria. Faça-o
+  voltar para a vitrine, em <code>/produtos</code>, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+export default function GavetaDoProduto() {
+  return (
+    &lt;div className="gaveta"&gt;
+      &lt;a href="/"&gt;Fechar&lt;/a&gt;
+      &lt;h2&gt;Pão de queijo&lt;/h2&gt;
+      &lt;p&gt;R$ 5,00 a unidade&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div class="gaveta"&gt;&lt;a href="/"&gt;Fechar&lt;/a&gt;&lt;h2&gt;Pão de queijo&lt;/h2&gt;&lt;p&gt;R$ 5,00 a unidade&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+export default function GavetaDoProduto() {
+  return (
+    &lt;div className="gaveta"&gt;
+      &lt;a href="/produtos"&gt;Fechar&lt;/a&gt;
+      &lt;h2&gt;Pão de queijo&lt;/h2&gt;
+      &lt;p&gt;R$ 5,00 a unidade&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Só que o botão de fechar também é um link, e um link tem destino. Numa gaveta real, o destino é
+<code>/produtos</code> — a vitrine — e não a home: quem estava vendo pão de queijo quer voltar para a lista de
+pães, não para a porta de entrada. Guarde essa ideia junto com o <code>await params</code>: a gaveta é uma
+rota dinâmica como outra qualquer, recebe o <code>id</code> da URL e espera a promessa, exatamente como a
+página cheia.</p>
+
+<h2>9. Os erros da primeira vez</h2>
+<p>Três coisas dão errado com frequência, e cada uma tem um sintoma próprio. O importante é não sair mudando
+tudo de uma vez: leia o sintoma, ache o arquivo, mexa em um lugar só.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A gaveta abre como página cheia</p>
+<p>O clique levou para a tela inteira e a vitrine sumiu. Quase sempre é o link: você usou <code>&lt;a&gt;</code>
+em vez de <code>&lt;Link&gt;</code>, o navegador recarregou tudo e o servidor entregou a página completa. O
+outro suspeito é o caminho: a pasta tem de ser <code>(.)produtos/[id]</code>, no mesmo nível da rota original.
+Confira o terminal: se apareceu um <code>GET /produtos/2</code> novo no clique, houve recarga.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O slot ficou vazio e o resto da página sumiu</p>
+<p>Você escreveu <code>@gaveta</code> no layout raiz e esqueceu o <code>{children}</code>, ou trocou a ordem:
+ficou só <code>{gaveta}</code> e a página da URL não é desenhada. O layout raiz precisa dos dois lugares —
+<code>{children}</code> é a página, <code>{gaveta}</code> é o slot. E lembre do
+<code>app/@gaveta/default.jsx</code>: sem ele, o slot não tem o que mostrar quando não há gaveta aberta.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A gaveta aparece na URL errada</p>
+<p>O cliente clica num produto e a gaveta mostra o pedido de outro, ou abre em <code>/produtos</code> sem id.
+Aí o problema está no nível do prefixo: <code>(..)</code> sobe um degrau e <code>(.)</code> fica no mesmo
+andar. Em <code>app/@gaveta</code>, o certo para <code>/produtos/[id]</code> é <code>(.)produtos</code>. Se a
+gaveta mora em <code>app/produtos/@gaveta</code>, aí sim vira <code>(..)</code>.</p>
+</div>
+
+<pre class="term">$ npm run dev
+
+ GET /produtos 200 in 41ms
+ GET /produtos/2 200 in 35ms
+ GET /produtos 200 in 28ms
+</pre>
+
+<p>Esse terminal conta a história de um clique que virou recarga: a vitrine, o pedido da página cheia e, no
+fim, a volta para a lista. Se a gaveta tivesse funcionado, o segundo <code>GET</code> não existiria.</p>
+
+<h2>10. Quando não interceptar</h2>
+<p>Rota interceptada é uma faca boa para um corte específico: mostrar um detalhe sem perder o contexto. Fora
+desse caso, ela atrapalha. Página que precisa de link compartilhado com prévia bonita, formulário longo que o
+cliente preenche, tela de pagamento — tudo isso quer a página cheia, e o teste é simples: se a pessoa vai
+passar mais de meio minuto ali, ela merece endereço próprio sem gaveta.</p>
+
+<p>Vale comparar com os dois vizinhos, porque os três moram em pastas parecidas e fazem coisas diferentes:</p>
+<ul>
+  <li><strong>rota interceptada</strong> — mostra uma versão curta da mesma URL por cima da tela atual. Use
+  quando o cliente só dá uma espiada e fecha.</li>
+  <li><strong>rota paralela</strong> (<code>@nome</code> sem parênteses) — desenha duas seções independentes no
+  mesmo layout. Use quando a tela tem partes que carregam em ritmos diferentes.</li>
+  <li><strong>página comum</strong> — troca a tela inteira. Use quando o conteúdo é o destino, não uma
+  passagem.</li>
+</ul>
+
+<div class="warning">
+<strong>Cuidado com a acessibilidade</strong>
+<p>Uma gaveta é uma caixa flutuante: se ela não devolver o foco ao botão que a abriu, quem navega com teclado
+fica perdido. Dê um <code>role="dialog"</code>, um <code>aria-label</code> com o nome do produto e um
+<code>aria-modal</code>, e lembre que o foco precisa voltar ao lugar de origem quando a gaveta fecha. O Next
+resolve o roteamento; o diálogo continua sendo sua responsabilidade.</p>
+</div>
+
+<p>Uma última armadilha de leitura: no build, o Next pode listar a versão interceptada na tabela de rotas com
+o prefixo no nome. Isso não significa que ela criou um endereço novo — significa apenas que o compilador está
+te mostrando o arquivo que ele reconheceu. O endereço público continua um só:
+<code>/produtos/[id]</code>.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o caminho da gaveta</p>
+<div class="ex-code">app/@gaveta/<input data-answer="(.)">produtos/[id]/page.jsx</div>
+<p class="ex-dica">Dica: a gaveta mora em <code>app/@gaveta</code> e a página original em
+<code>app/produtos</code> — as duas pastas estão no mesmo nível. Se você escrever <code>(..)</code>, o Next vai
+procurar <code>/produtos/[id]</code> um degrau acima e não vai achar nada.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Para que serve o arquivo <code>app/@gaveta/default.jsx</code>?</p>
+<label><input type="radio" name="q1"> para definir o estilo padrão da gaveta</label>
+<label><input type="radio" name="q1"> para dizer o que o slot mostra quando nenhuma gaveta está aberta</label>
+<label><input type="radio" name="q1"> para criar a rota <code>/default</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O cliente colou <code>loja.test/produtos/2</code> no navegador. O que ele vê?</p>
+<label><input type="radio" name="q2"> a gaveta, porque a URL é a mesma</label>
+<label><input type="radio" name="q2"> um erro, porque a rota está interceptada</label>
+<label><input type="radio" name="q2"> a página cheia, porque o pedido chegou de fora do site</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O clique no produto abriu a página inteira em vez da gaveta. Qual é o suspeito mais provável?</p>
+<label><input type="radio" name="q3"> o item da vitrine usa <code>&lt;a&gt;</code> em vez de <code>&lt;Link&gt;</code></label>
+<label><input type="radio" name="q3"> o <code>default.jsx</code> está devolvendo <code>null</code></label>
+<label><input type="radio" name="q3"> a pasta <code>@gaveta</code> está na raiz de <code>app</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Rota interceptada é uma segunda página para a mesma URL: uma versão curta, que o Next desenha dentro do
+layout em que o cliente já está quando o pedido vem de um clique interno, e a versão completa, entregue quando
+o pedido chega de fora. A convenção mora no nome da pasta: <code>(.)</code> no mesmo nível,
+<code>(..)</code> um acima, <code>(..)(..)</code> dois acima e <code>(...)</code> a partir da raiz. A versão
+curta mora dentro de um slot — uma pasta com <code>@</code> no nome —, e o layout do nível recebe o slot como
+prop, ao lado de <code>children</code>; o slot precisa de um <code>default.jsx</code> para o estado vazio. As
+duas páginas têm de existir: sem a cheia, o link colado no grupo da família quebra. Os três erros clássicos são
+link com <code>&lt;a&gt;</code> no lugar de <code>&lt;Link&gt;</code>, <code>{children}</code> esquecido no
+layout e prefixo de nível errado. E o detector de mentira é sempre o terminal: se o clique imprimiu um
+<code>GET</code> novo, houve recarga, e a gaveta não abriu. Na próxima aula você começa a buscar dados no
+servidor, que é de onde vem o conteúdo dessas duas versões.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

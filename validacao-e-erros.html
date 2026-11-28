@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Validação e erros | Guia Next.js</title>
+<meta name="description" content="Validar no servidor e devolver mensagens claras: a forma do retorno, o erro por campo, os valores digitados preservados e os atributos de acessibilidade.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Validação e <span class="hl">erros</span></h1>
+<p class="intro">Na semana passada entrou no catálogo da padaria um produto sem nome e com preço negativo. A
+Ana não fez nada de errado: o formulário dela deixou, o navegador deixou, e a action gravou. Nesta aula ela
+descobre onde a validação precisa morar — no servidor, antes de qualquer gravação — e como devolver uma
+resposta que a tela saiba mostrar: uma mensagem por campo, os valores que ela digitou preservados e os
+atributos que fazem o leitor de tela anunciar o erro no lugar certo.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que validar no servidor, mesmo quando o formulário já valida no navegador.</li>
+  <li>O formato de retorno <code>{ ok, erros, valores }</code> e por que ele facilita a tela.</li>
+  <li>Como devolver erro sem quebrar a página nem perder o que a Ana digitou.</li>
+  <li>A diferença entre erro esperado (<code>return</code>) e erro inesperado (<code>throw</code>).</li>
+  <li>Como ligar a mensagem ao campo com <code>aria-invalid</code> e <code>aria-describedby</code>.</li>
+  <li>Como resumir vários erros no topo do formulário sem irritar quem lê.</li>
+</ul>
+</div>
+
+<h2>1. O produto que entrou sem nome</h2>
+<p>A cena é banal e é justamente por isso que ela acontece. A Ana abriu o formulário de produto novo, digitou o
+preço e apertou <kbd>Tab</kbd> antes de digitar o nome. O cursor pulou para o botão. Ela apertou
+<kbd>Enter</kbd> por hábito, e o pedido foi. A action recebeu <code>nome</code> vazio e <code>preco</code>
+igual a <code>-2</code>, não reclamou — por que reclamaria? — e gravou as duas coisas no banco.</p>
+<p>No dia seguinte, o catálogo mostra um item sem título por dois reais negativos, e o relatório de vendas fecha
+no vermelho. Ninguém consegue explicar. A explicação é chata e conhecida: o formulário era a única barreira, e
+formulário é barreira de tela, não de sistema. Qualquer pessoa com o console aberto — ou com um celular e má
+vontade — manda o que quiser para a sua action. O servidor precisa repetir a conferência, sempre.</p>
+<p>Validar, aqui, não é desconfiar da Ana. É proteger o banco de dados de um erro de digitação e a própria Ana
+de uma tela que aceita o que não deveria. A regra do guia é curta: <strong>o navegador ajuda, o servidor
+decide</strong>. O navegador evita a viagem inútil; o servidor impede a gravação errada.</p>
+
+<h2>2. Onde cada validação vive</h2>
+<p>Um formulário de verdade tem três camadas, e cada uma tem um papel. A camada do navegador é a mais rápida e a
+mais frágil: atributos como <code>required</code> e <code>type="number"</code> avisam antes de enviar, mas
+qualquer pessoa desliga isso em dois cliques. A camada do servidor é a única obrigatória: ela roda na action,
+antes do banco, e vale para todo mundo que chama aquele código, inclusive quem não usou a sua tela.</p>
+<p>A terceira camada é o banco, com restrições como <code>NOT NULL</code> e <code>CHECK</code>. Ela é a última
+linha de defesa e a mais cara de corrigir, porque o erro chega como exceção e não como mensagem bonita. O
+desenho saudável é: navegador para o conforto, servidor para a regra, banco para o desastre.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Camada</th><th>O que ela garante</th><th>Dá para burlar?</th><th>O que mostrar ao usuário</th></tr></thead>
+<tbody>
+<tr><td>navegador</td><td>aviso imediato, sem ida ao servidor</td><td>sim, em dois cliques</td><td>dica ao lado do campo</td></tr>
+<tr><td>action no servidor</td><td>a regra de negócio de verdade</td><td>não</td><td>mensagem por campo</td></tr>
+<tr><td>banco de dados</td><td>a integridade dos dados</td><td>não</td><td>erro inesperado, log</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>3. A forma do retorno</h2>
+<p>Uma action que valida não “dá erro”: ela devolve um resultado. Esse resultado precisa de um formato fixo, e o
+guia usa sempre o mesmo, porque assim a tela pode ser escrita uma vez e reaproveitada em todos os formulários da
+padaria. Três campos contam a história inteira: se deu certo, o que deu errado e o que a pessoa havia
+digitado.</p>
+
+<dl class="anatomy">
+<dt>ok</dt>
+<dd>Booleano. <code>true</code> quando tudo passou e a gravação aconteceu; <code>false</code> quando há algo a
+corrigir. A tela usa esse campo para decidir entre a mensagem de sucesso e a lista de erros.</dd>
+<dt>erros</dt>
+<dd>Um objeto com uma chave por campo: <code>{ nome: "Informe o nome", preco: "Preço inválido" }</code>. Objeto
+e não texto solto, porque a mensagem precisa aparecer ao lado do campo certo.</dd>
+<dt>valores</dt>
+<dd>O que a pessoa digitou, campo por campo. Serve para devolver o formulário preenchido depois do erro — e é o
+que evita a raiva de perder tudo o que foi escrito.</dd>
+<dt>mensagem</dt>
+<dd>Opcional e de outro nível: uma frase sobre o formulário inteiro, como “Não foi possível salvar agora”. Erro
+de campo vai em <code>erros</code>; erro geral vai aqui.</dd>
+</dl>
+
+<p>Repare que não há nada de Next nesse formato: é um objeto JavaScript comum. A vantagem aparece quando você
+liga a action ao <code>useActionState</code>, porque o estado que ele guarda é exatamente esse objeto. Mas antes
+de ligar qualquer hook, vale escrever a validação como uma função separada, que recebe os dados e devolve o
+objeto. Função separada é fácil de testar, fácil de ler e não depende de navegador nenhum.</p>
+
+<h2>4. A action que devolve erro em vez de quebrar</h2>
+<p>Leia o código abaixo com calma: ele é o esqueleto de toda action de formulário do guia. A função recebe o
+estado anterior e o <code>FormData</code>, lê os campos com <code>get</code>, valida, e devolve
+<code>{ ok: false, erros, valores }</code> quando algo está fora do lugar. Só quando tudo passa é que o banco é
+chamado. Nenhum <code>throw</code> na validação — erro de digitação não é exceção, é resposta.</p>
+
+<pre class="file" data-file="app/produtos/nova-action.js">"use server";
+
+export async function salvarProduto(anterior, formData) {
+  const nome = String(formData.get("nome") || "").trim();
+  const preco = Number(formData.get("preco"));
+  const erros = {};
+
+  if (!nome) {
+    erros.nome = "Informe o nome do produto";
+  }
+  if (!Number.isFinite(preco) || preco &lt;= 0) {
+    erros.preco = "Informe um preço maior que zero";
+  }
+
+  if (Object.keys(erros).length &gt; 0) {
+    return { ok: false, erros, valores: { nome, preco: String(formData.get("preco") || "") } };
+  }
+
+  await gravarNoBanco({ nome, preco });
+  return { ok: true, erros: {}, valores: { nome, preco: "" } };
+}</pre>
+
+<p>Três detalhes fazem diferença. O primeiro é o <code>.trim()</code>: um campo com três espaços parece
+preenchido para o olho e é vazio para o banco. O segundo é <code>Number(...)</code> antes de comparar, porque
+todo campo de formulário chega como texto — <code>"4.50"</code> e <code>4.5</code> são coisas diferentes em
+JavaScript. O terceiro é devolver os valores mesmo quando há erro: é isso que permite redesenhar o formulário
+com o que já foi digitado.</p>
+
+<div class="trynext" data-goal="texto:Informe um preço maior que zero">
+  <p class="try-task">A validação confere o nome e esquece o preço. A Ana mandou um pedido com preço
+  <code>-2</code> e a caixa mostrou a tela limpa. Faça a regra do preço existir e a mensagem aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+function validar(dados) {
+  const erros = {};
+  if (!dados.nome.trim()) {
+    erros.nome = "Informe o nome do produto";
+  }
+  return erros;
+}
+
+export default function Produto() {
+  const erros = validar({ nome: "Pão de queijo", preco: "-2" });
+
+  return (
+    &lt;form action="/produtos" method="post"&gt;
+      &lt;input name="nome" /&gt;
+      &lt;input name="preco" /&gt;
+      {erros.nome ? &lt;p&gt;{erros.nome}&lt;/p&gt; : null}
+      {erros.preco ? &lt;p&gt;{erros.preco}&lt;/p&gt; : null}
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form action="/produtos" method="post"&gt;&lt;input name="nome"/&gt;&lt;input name="preco"/&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+function validar(dados) {
+  const erros = {};
+  if (!dados.nome.trim()) {
+    erros.nome = "Informe o nome do produto";
+  }
+  if (!Number.isFinite(Number(dados.preco)) || Number(dados.preco) &lt;= 0) {
+    erros.preco = "Informe um preço maior que zero";
+  }
+  return erros;
+}
+
+export default function Produto() {
+  const erros = validar({ nome: "Pão de queijo", preco: "-2" });
+
+  return (
+    &lt;form action="/produtos" method="post"&gt;
+      &lt;input name="nome" /&gt;
+      &lt;input name="preco" /&gt;
+      {erros.nome ? &lt;p&gt;{erros.nome}&lt;/p&gt; : null}
+      {erros.preco ? &lt;p&gt;{erros.preco}&lt;/p&gt; : null}
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. Uma mensagem por campo, não um grito genérico</h2>
+<p>Existe uma tentação forte de devolver uma frase só: “dados inválidos”. Ela é honesta e é inútil. A Ana olha
+para o formulário, vê dois campos e não sabe qual dos dois o sistema não gostou. A mensagem por campo resolve
+isso porque aparece ao lado do problema: quem lê já sabe onde mexer.</p>
+<p>Por isso <code>erros</code> é um objeto e não uma string. Cada chave é o nome do campo — o mesmo
+<code>name</code> do input — e cada valor é a frase que a pessoa vai ler. A tela não precisa adivinhar nada:
+para cada campo, ela olha <code>erros[campo]</code> e, se existir, desenha a mensagem embaixo.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A mensagem apareceu no lugar errado</p>
+<p>O formulário tinha um parágrafo só, no rodapé, mostrando o primeiro erro encontrado. A Ana corrigiu o nome,
+enviou de novo e a mensagem continuou falando do nome — porque a ordem do objeto não mudou e o preço ainda
+estava errado. Uma mensagem por campo, desenhada junto do campo, resolve o problema de comunicação e o de
+ordem de uma vez.</p>
+</div>
+
+<h2>6. Não perder o que a Ana digitou</h2>
+<p>Uma action que devolve erro sem devolver os valores obriga a pessoa a digitar tudo de novo. Numa padaria, isso
+significa redigitar descrição, preço, categoria e validade. O conserto é pequeno e o efeito é enorme: o
+formulário redesenha cada campo com <code>defaultValue</code> vindo de <code>valores</code>.</p>
+<p><code>defaultValue</code> e não <code>value</code>, porque o formulário é de servidor: o React grava o valor
+inicial no HTML e o navegador cuida do resto. Com <code>value</code> sem <code>onChange</code>, o campo ficaria
+travado e o usuário não conseguiria nem corrigir o que digitou. É um dos erros mais comuns de quem vem do React
+de navegador.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O campo travou depois do erro</p>
+<p>Você trocou <code>defaultValue</code> por <code>value</code> para “garantir” que o valor voltasse. O valor
+voltou e o campo parou de aceitar digitação: sem um manipulador de mudança, o React redesenha o input sempre
+com o mesmo texto e cada tecla é desfeita. Em formulário de servidor, o atributo certo é
+<code>defaultValue</code>.</p>
+</div>
+
+<div class="trynext" data-goal="texto:value=&quot;4.5&quot;">
+  <p class="try-task">O nome estava vazio e o preço <code>4.5</code> estava certo — mas, depois do erro, o
+  formulário voltou em branco e a Ana perdeu o preço. Devolva o que ela digitou para o campo de preço.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+async function salvarProduto(anterior, formData) {
+  "use server";
+  const nome = String(formData.get("nome") || "").trim();
+  const preco = String(formData.get("preco") || "");
+
+  if (!nome) {
+    return {
+      ok: false,
+      erros: { nome: "Informe o nome do produto" },
+      valores: { nome, preco }
+    };
+  }
+
+  return { ok: true, erros: {}, valores: { nome: "", preco: "" } };
+}
+
+export default async function NovoProduto() {
+  const dados = new FormData();
+  dados.set("nome", "");
+  dados.set("preco", "4.5");
+  const estado = await salvarProduto({ ok: true, erros: {}, valores: {} }, dados);
+
+  return (
+    &lt;form action="/produtos/novo" method="post"&gt;
+      &lt;input name="nome" defaultValue={estado.valores.nome} /&gt;
+      &lt;input name="preco" /&gt;
+      {estado.erros.nome ? &lt;p&gt;{estado.erros.nome}&lt;/p&gt; : null}
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos/novo
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/novo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form action="/produtos/novo" method="post"&gt;&lt;input name="nome" value=""/&gt;&lt;input name="preco"/&gt;&lt;p&gt;Informe o nome do produto&lt;/p&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+async function salvarProduto(anterior, formData) {
+  "use server";
+  const nome = String(formData.get("nome") || "").trim();
+  const preco = String(formData.get("preco") || "");
+
+  if (!nome) {
+    return {
+      ok: false,
+      erros: { nome: "Informe o nome do produto" },
+      valores: { nome, preco }
+    };
+  }
+
+  return { ok: true, erros: {}, valores: { nome: "", preco: "" } };
+}
+
+export default async function NovoProduto() {
+  const dados = new FormData();
+  dados.set("nome", "");
+  dados.set("preco", "4.5");
+  const estado = await salvarProduto({ ok: true, erros: {}, valores: {} }, dados);
+
+  return (
+    &lt;form action="/produtos/novo" method="post"&gt;
+      &lt;input name="nome" defaultValue={estado.valores.nome} /&gt;
+      &lt;input name="preco" defaultValue={estado.valores.preco} /&gt;
+      {estado.erros.nome ? &lt;p&gt;{estado.erros.nome}&lt;/p&gt; : null}
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<p>A caixa chama a action direto, com um <code>FormData</code> montado na mão: é assim que você testa uma action
+sem clicar em nada. No app de verdade quem monta esse <code>FormData</code> é o navegador, quando a Ana envia o
+formulário — mas o conteúdo é o mesmo, e o retorno também.</p>
+
+<h2>7. Erro de campo e erro do formulário</h2>
+<p>Existem dois tipos de problema e eles merecem dois lugares na tela. O primeiro é do campo: o nome está vazio, o
+preço é negativo, a validade está no passado. A mensagem aparece embaixo do campo, o campo ganha contorno
+vermelho e o foco vai para ele. O segundo é do formulário inteiro: o banco caiu, a conexão expirou, o limite de
+produtos foi atingido. Nenhum campo tem culpa, e a mensagem precisa aparecer no topo, como um aviso.</p>
+<p>Misturar os dois é o que produz aquele formulário irritante em que cada linha vermelha parece um defeito
+diferente. Separe no formato: <code>erros</code> para os campos, <code>mensagem</code> para o conjunto. A tela
+decide onde desenhar cada um, e o leitor de tela também: campo com erro usa <code>aria-describedby</code>;
+aviso geral usa <code>role="alert"</code>.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Situação</th><th>Onde vai</th><th>Na tela</th><th>Exemplo</th></tr></thead>
+<tbody>
+<tr><td>campo vazio ou inválido</td><td><code>erros.nome</code></td><td>parágrafo embaixo do campo</td><td>“Informe o nome do produto”</td></tr>
+<tr><td>regra de negócio do campo</td><td><code>erros.preco</code></td><td>parágrafo embaixo do campo</td><td>“Informe um preço maior que zero”</td></tr>
+<tr><td>falha do sistema</td><td><code>mensagem</code></td><td>aviso no topo do formulário</td><td>“Não foi possível salvar agora”</td></tr>
+<tr><td>deu tudo certo</td><td><code>ok: true</code></td><td>mensagem de sucesso</td><td>“Produto salvo”</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. Erro esperado e erro inesperado</h2>
+<p>Nem todo erro é mensagem para o usuário. <strong>Erro esperado</strong> é o que a validação prevê: campo
+vazio, número fora da faixa, e-mail sem arroba. Ele volta como <code>return</code>, porque é parte do fluxo
+normal — acontece todos os dias e a tela sabe o que fazer. <strong>Erro inesperado</strong> é o que ninguém
+previu: o banco fora do ar, uma variável de ambiente faltando, um <code>TypeError</code> no meio da função. Ele
+sobe como <code>throw</code> e é capturado pelo <code>error.jsx</code> mais próximo, que mostra a tela de
+desculpas.</p>
+<p>A confusão entre os dois custa caro nos dois sentidos. Se você faz <code>throw</code> para campo vazio, a
+pessoa cai na tela de erro genérica e perde o formulário — sem saber qual campo corrigir. Se você faz
+<code>return</code> para banco fora do ar, a tela mostra “Informe o nome do produto” quando o problema é outro,
+e o log fica vazio porque nada foi lançado.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A tela de erro engoliu o formulário</p>
+<p>A validação usava <code>throw new Error("Preço inválido")</code>. Resultado: a Ana errou o preço, a página
+trocou por “Algo deu errado” e o que ela tinha digitado sumiu. Erro de digitação nunca deve chegar ao
+error boundary: devolva o objeto, desenhe a mensagem e deixe a pessoa continuar de onde parou.</p>
+</div>
+
+<h2>9. A mensagem que o leitor de tela encontra</h2>
+<p>Uma mensagem vermelha embaixo do campo resolve para quem enxerga. Quem usa leitor de tela precisa de duas
+ligações: o campo precisa avisar que está inválido, e precisa apontar para o texto que explica o motivo. Os
+atributos são <code>aria-invalid="true"</code> e <code>aria-describedby</code> com o <code>id</code> do
+parágrafo. Sem eles, a mensagem existe na página e não existe para o leitor.</p>
+<p>Repare que a ligação é por <code>id</code>, então o parágrafo precisa de um <code>id</code> estável e único.
+O padrão do guia é <code>erro-</code> mais o nome do campo: <code>erro-nome</code>,
+<code>erro-preco</code>. Se o campo tem uma dica fixa além do erro, ele pode apontar para os dois
+<code>ids</code> separados por espaço — o leitor lê na ordem.</p>
+
+<div class="trynext" data-goal="texto:aria-describedby=&quot;erro-preco&quot;">
+  <p class="try-task">O erro do preço está na tela e invisível para o leitor de tela. Ligue o campo à mensagem:
+  marque o campo como inválido e aponte para o <code>id</code> do parágrafo de erro.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+export default function NovoProduto() {
+  const erro = { campo: "preco", mensagem: "Informe um preço maior que zero" };
+
+  return (
+    &lt;form action="/produtos/novo" method="post"&gt;
+      &lt;label htmlFor="preco"&gt;Preço&lt;/label&gt;
+      &lt;input id="preco" name="preco" defaultValue="0" /&gt;
+      &lt;p&gt;{erro.mensagem}&lt;/p&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos/novo
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/novo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form action="/produtos/novo" method="post"&gt;&lt;label for="preco"&gt;Preço&lt;/label&gt;&lt;input id="preco" name="preco" value="0"/&gt;&lt;p&gt;Informe um preço maior que zero&lt;/p&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+export default function NovoProduto() {
+  const erro = { campo: "preco", mensagem: "Informe um preço maior que zero" };
+
+  return (
+    &lt;form action="/produtos/novo" method="post"&gt;
+      &lt;label htmlFor="preco"&gt;Preço&lt;/label&gt;
+      &lt;input
+        id="preco"
+        name="preco"
+        defaultValue="0"
+        aria-invalid="true"
+        aria-describedby="erro-preco"
+      /&gt;
+      &lt;p id="erro-preco"&gt;{erro.mensagem}&lt;/p&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<h2>10. O resumo no topo e o que vai para o log</h2>
+<p>Quando há três erros, a pessoa precisa saber que há três — e não descobrir um por vez. Um resumo acima do
+formulário, dentro de uma região viva, faz esse papel: “2 campos precisam de atenção”. Ele não substitui as
+mensagens de campo; ele avisa que existem. E, como região viva, o leitor de tela anuncia o resumo quando a
+página volta do servidor.</p>
+<p>O que não vai para a tela é o detalhe técnico. Nome de tabela, mensagem do banco, <code>stack trace</code> —
+tudo isso é para o log do servidor, não para a Ana. A tela mostra o que a pessoa pode fazer; o terminal guarda o
+que você precisa para consertar. No código, isso é uma linha de <code>console.error</code> antes de devolver a
+mensagem genérica.</p>
+
+<div class="trynext" data-goal="texto:2 campos precisam de atenção">
+  <p class="try-task">O resumo no topo é fixo e não conta quantos erros existem. Use o objeto de erros para
+  escrever quantos campos precisam de atenção — hoje são dois.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+const erros = {
+  nome: "Informe o nome do produto",
+  preco: "Informe um preço maior que zero"
+};
+
+export default function NovoProduto() {
+  return (
+    &lt;form action="/produtos/novo" method="post"&gt;
+      &lt;p role="alert"&gt;Corrija os campos abaixo&lt;/p&gt;
+      &lt;ul&gt;
+        {Object.keys(erros).map((campo) =&gt; (
+          &lt;li key={campo}&gt;{erros[campo]}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos/novo
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/novo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form action="/produtos/novo" method="post"&gt;&lt;p role="alert"&gt;Corrija os campos abaixo&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Informe o nome do produto&lt;/li&gt;&lt;li&gt;Informe um preço maior que zero&lt;/li&gt;&lt;/ul&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+const erros = {
+  nome: "Informe o nome do produto",
+  preco: "Informe um preço maior que zero"
+};
+const quantidade = Object.keys(erros).length;
+
+export default function NovoProduto() {
+  return (
+    &lt;form action="/produtos/novo" method="post"&gt;
+      &lt;p role="alert"&gt;{quantidade} campos precisam de atenção&lt;/p&gt;
+      &lt;ul&gt;
+        {Object.keys(erros).map((campo) =&gt; (
+          &lt;li key={campo}&gt;{erros[campo]}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.2s
+ ✓ Compiled /produtos/novo in 380ms
+
+ POST /produtos/novo 200 in 24ms
+Erros de validação: { nome: 'Informe o nome do produto' }
+ POST /produtos/novo 200 in 19ms
+Erros de validação: { preco: 'Informe um preço maior que zero' }
+ POST /produtos/novo 200 in 41ms
+</pre>
+
+<p>Leia as três últimas linhas. As duas primeiras mostram envios que <em>falharam na validação</em> e mesmo
+assim responderam <code>200</code> — porque o formulário respondeu normalmente, com a lista de erros. A terceira
+não tem mensagem de erro: passou na validação, gravou o produto. Essa é a assinatura de um formulário bem
+feito: erro de digitação não é falha de servidor, é conversa.</p>
+
+<p>E, para ter certeza de que a regra vale mesmo sem navegador, existe um truque que vale a pena adotar: copie a
+função de validação para um arquivo e rode no terminal. Se ela recusar o preço negativo ali, ela vai recusar na
+action também, porque é a mesma função.</p>
+
+<pre class="term">$ node validar.js
+
+{ nome: 'Informe o nome do produto',
+  preco: 'Informe um preço maior que zero' }
+</pre>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a validação do preço</p>
+<div class="ex-code">const nome = String(formData.get("nome") || "").trim();
+const preco = Number(formData.get("preco"));
+const erros = {};
+
+if (!nome) {
+  erros.nome = "Informe o nome do produto";
+}
+if (!Number.isFinite(preco) || preco &lt;= <input data-answer="0">) {
+  erros.preco = "Informe um preço <input data-answer="maior|maior que"> que zero";
+}
+
+if (Object.keys(erros).length &gt; 0) {
+  return { ok: <input data-answer="false">, erros };
+}</div>
+<p class="ex-dica">Dica: o preço de um produto da padaria precisa ser positivo, então a comparação é com zero; a
+palavra que completa a frase da mensagem é “maior”; e <code>ok</code> é o que a tela lê para decidir se mostra
+a lista de erros.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Onde a validação precisa existir, obrigatoriamente?</p>
+<label><input type="radio" name="q1"> só no navegador, com <code>required</code></label>
+<label><input type="radio" name="q1"> só no banco de dados</label>
+<label><input type="radio" name="q1"> na action, no servidor, antes de gravar</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. Para que serve o campo <code>valores</code> do retorno?</p>
+<label><input type="radio" name="q2"> para guardar a data da última alteração</label>
+<label><input type="radio" name="q2"> para redesenhar o formulário com o que já foi digitado</label>
+<label><input type="radio" name="q2"> para escolher qual banco de dados usar</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Um campo vazio deve ser tratado como…</p>
+<label><input type="radio" name="q3"> erro esperado, devolvido com <code>return</code></label>
+<label><input type="radio" name="q3"> erro inesperado, lançado com <code>throw</code></label>
+<label><input type="radio" name="q3"> sucesso, porque o banco aceita nulo</label>
+</div>
+
+<h2>Resumo</h2>
+<p>A validação mora no servidor: o navegador ajuda com aviso imediato, mas a action é quem decide se grava. A
+resposta de uma action que valida tem sempre a mesma forma — <code>ok</code>, <code>erros</code> por campo,
+<code>valores</code> digitados e, quando o problema é do formulário inteiro, <code>mensagem</code>. Erro de
+digitação volta com <code>return</code> e vira parágrafo embaixo do campo; erro inesperado sobe com
+<code>throw</code> e vira a tela do <code>error.jsx</code>. Para não perder o trabalho da Ana, cada campo é
+redesenhado com <code>defaultValue</code> vindo de <code>valores</code>. E para que a mensagem exista também
+para quem usa leitor de tela, o campo inválido leva <code>aria-invalid="true"</code> e aponta para o
+<code>id</code> do parágrafo com <code>aria-describedby</code>, enquanto o resumo de erros usa
+<code>role="alert"</code>. Na próxima aula a action passa a mandar em duas coisas que a validação não resolve:
+para onde ir depois de salvar e qual cache jogar fora.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

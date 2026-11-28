@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSS global | Guia Next.js</title>
+<meta name="description" content="O CSS global do App Router na padaria da Ana: globals.css importado no layout raiz, className no lugar de class, variáveis CSS, CSS Modules e os erros do primeiro dia.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>CSS <span class="hl">global</span></h1>
+<p class="intro">A padaria da Ana funciona: as páginas abrem, os links navegam, o catálogo lista os pães.
+Só que tudo está em Times New Roman, com margens de 1998 e links azuis sublinhados. Falta a camada que
+veste o site — e no Next ela começa em um arquivo só: <code>app/globals.css</code>, importado uma vez no
+layout raiz. Nesta aula a Ana entende por que o import fica ali, por que o JSX escreve
+<code>className</code> e não <code>class</code>, como usar variáveis de cor e quando o CSS global deixa
+de ser a ferramenta certa.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Onde mora o CSS global e por que ele é um arquivo só.</li>
+  <li>Como o <code>import</code> no layout raiz alcança todas as páginas.</li>
+  <li>A diferença entre <code>class</code> no HTML e <code>className</code> no JSX.</li>
+  <li>Como o nome da classe liga a tag ao estilo — e o que acontece quando erra uma letra.</li>
+  <li>Variáveis CSS para manter as cores da padaria em um lugar só.</li>
+  <li>Quando usar CSS global e quando o assunto é CSS Modules.</li>
+</ul>
+</div>
+
+<h2>1. A padaria sem estilo</h2>
+<p>Um site sem CSS não é um site feio: é um site ilegível. O navegador aplica o estilo padrão dele —
+Times New Roman, títulos do mesmo tamanho, listas com marcador redondo, links azuis — e o resultado
+parece um documento de texto. No celular, pior: o texto encosta na borda, a tabela estoura, o botão fica
+do tamanho de uma unha.</p>
+<p>A Ana já passou pelas aulas de estrutura e agora tem uma árvore de pastas decente: layout raiz, grupo
+da loja, catálogo com categorias. O que falta é a parte que o cliente vê primeiro. E aqui aparece uma
+vantagem do Next: como o layout raiz embrulha todas as páginas, um único arquivo de estilo importado ali
+vale para o site inteiro.</p>
+<p>Isso não é mágica. O Next compila o CSS, junta tudo o que a página precisa e entrega no
+<code>head</code>. Você não escreve <code>&lt;link&gt;</code> em lugar nenhum, não copia caminho de
+arquivo em cada página e não se preocupa com ordem de carregamento: o import declara a dependência e o
+build resolve.</p>
+
+<h2>2. O <code>globals.css</code> que já vem no projeto</h2>
+<p>Quando você criou o projeto com <code>create-next-app</code>, escolheu não usar Tailwind e o gerador
+criou <code>app/globals.css</code> junto com o layout e a página. Abra o arquivo: são poucas linhas, quase
+sempre um reset e algumas regras de tipografia. O nome não é obrigatório — podia ser
+<code>estilos.css</code> —, mas <code>globals</code> é a convenção que todo mundo reconhece.</p>
+<p>O arquivo mora dentro de <code>app/</code>, e não em <code>public/</code>. Essa diferença importa:
+o que está em <code>public/</code> é servido como arquivo estático, sem passar pelo build; o que está em
+<code>app/</code> é processado, pode importar outro CSS e é otimizado junto com a página. CSS que você
+escreve é código; CSS que o cliente baixa pronto é arquivo público.</p>
+<p>O layout raiz já tem uma linha parecida com <code>import "./globals.css";</code>. É ela que liga o
+estilo ao site. Sem essa linha, o arquivo existe no projeto e não faz nada — e esse é um dos erros mais
+comuns de quem apaga código “que não estava sendo usado”.</p>
+
+<h2>3. A anatomia do CSS global</h2>
+<p>Um <code>globals.css</code> de padaria tem quatro partes: variáveis, reset, tipografia base e as
+classes que as páginas usam. Não precisa ser grande; precisa ser organizado. O exemplo abaixo é o arquivo
+inteiro do projeto da Ana, na versão que ela usa no resto da aula.</p>
+<pre class="term">:root {
+  --cor-preco: #7a4b1e;
+  --cor-fundo: #fdf8f0;
+  --cor-texto: #2b2118;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--cor-fundo);
+  color: var(--cor-texto);
+  font-family: system-ui, sans-serif;
+  line-height: 1.6;
+}
+
+.loja header { padding: 12px 20px; border-bottom: 1px solid #e6d9c6; }
+
+.preco { color: var(--cor-preco); font-weight: 700; }
+
+.cartao { padding: 16px; border-radius: 12px; background: #fff; }
+
+.cartao.destaque { outline: 2px solid var(--cor-preco); }
+</pre>
+<p>As variáveis ficam em <code>:root</code>, que é o elemento raiz do documento — na prática, o site
+inteiro. Elas são lidas com <code>var(--cor-preco)</code> em qualquer regra e em qualquer página. Mudar o
+marrom da padaria passa a ser uma linha, e não uma caçada por dezesseis lugares.</p>
+<p>O reset com <code>box-sizing</code> e <code>margin: 0</code> no <code>body</code> evita a moldura
+branca em volta da página. A tipografia base define a fonte e o espaçamento entre linhas do site todo. E
+as classes — <code>.preco</code>, <code>.cartao</code> — são os ganchos que as páginas vão usar no
+<code>className</code>.</p>
+
+<dl class="anatomy">
+<dt>app/globals.css</dt>
+<dd>O arquivo de estilo global. Fica dentro de <code>app/</code> e é processado pelo build, ao contrário
+do que estivesse em <code>public/</code>.</dd>
+<dt>import "./globals.css"</dt>
+<dd>A linha no layout raiz que aplica o arquivo ao site. O caminho é relativo ao arquivo do layout.</dd>
+<dt>:root</dt>
+<dd>O seletor do documento. É onde ficam as variáveis <code>--cor-…</code> lidas com
+<code>var()</code>.</dd>
+<dt>.preco</dt>
+<dd>Uma classe do CSS global. Vale para qualquer elemento de qualquer página que receba
+<code>className="preco"</code>.</dd>
+<dt>className</dt>
+<dd>O nome que o JSX usa para o atributo <code>class</code>. Sem ele, a classe não chega ao HTML.</dd>
+</dl>
+
+<h2>4. O import no layout raiz</h2>
+<p>O import fica no <code>app/layout.jsx</code>, antes do componente, junto com os outros imports. O Next
+lê essa linha na hora de montar a página e injeta o CSS no documento. Como o layout raiz embrulha todas
+as rotas, o efeito é global — inclusive nas páginas que ainda nem existem.</p>
+<p>No App Router, o CSS global pode ser importado em qualquer layout, página ou componente dentro de
+<code>app/</code>. A recomendação, porém, é uma só: importe no layout raiz. Assim você tem um lugar
+previsível para procurar, uma ordem de carregamento estável e nenhuma surpresa quando a página muda. Se
+você importar o mesmo arquivo em três lugares, o Next não duplica o CSS, mas a leitura do projeto fica
+confusa.</p>
+<p>O CSS global também vale para o <code>body</code>. Se a padaria quer uma classe no corpo inteiro —
+para o tema claro ou escuro —, é no layout raiz que ela entra, no <code>&lt;body className="site"&gt;</code>.
+A caixa abaixo faz exatamente isso.</p>
+
+<div class="trynext" data-goal="texto:class=&quot;site&quot;">
+  <p class="try-task">O CSS global da padaria usa <code>body.site</code> para pintar o fundo, mas o
+  <code>&lt;body&gt;</code> do layout está sem classe. Ponha <code>site</code> no <code>body</code> e
+  rode até a classe aparecer no HTML.</p>
+<pre class="jsx">// app/globals.css
+body { margin: 0; font-family: system-ui, sans-serif; }
+body.site { background: #fdf8f0; }
+
+// app/layout.jsx
+// No seu projeto, esta é a linha do CSS: import "./globals.css";
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Pão quentinho todo dia.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Pão quentinho todo dia.&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/globals.css
+body { margin: 0; font-family: system-ui, sans-serif; }
+body.site { background: #fdf8f0; }
+
+// app/layout.jsx
+// No seu projeto, esta é a linha do CSS: import "./globals.css";
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body className="site"&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Pão quentinho todo dia.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare que o editor da caixa traz a linha do CSS como comentário, e não como
+<code>import</code>. O motor que roda as caixas carrega JSX, não folha de estilo: um
+<code>import "./globals.css"</code> ali derrubaria a renderização com “Cannot find module”. O painel
+mostra o HTML, não o CSS. Nos seus arquivos, em <code>/home/ana/padaria</code>, a linha é de verdade e
+fica na primeira posição do <code>app/layout.jsx</code>. É por isso que a missão é sobre a classe — ela é
+a ponte entre o HTML e o CSS, e essa ponte o painel consegue provar.</p>
+
+<h2>5. <code>className</code>, não <code>class</code></h2>
+<p>No HTML, a classe de um elemento é o atributo <code>class</code>. No JSX, é
+<code>className</code>. O motivo é histórico e chato: <code>class</code> é palavra reservada do
+JavaScript, e o JSX é JavaScript. Em vez de criar uma exceção na gramática, o React escolheu outro nome.
+Você escreve <code>className</code>, o React converte para <code>class</code> no HTML final.</p>
+<p>Escrever <code>class="preco"</code> no JSX não dá erro de compilação, e é aí que mora o perigo: o
+console avisa “Invalid DOM property” e o atributo pode até aparecer no HTML, mas você está fora do
+caminho suportado. Em componentes que recebem estilo por prop, o valor se perde. O hábito certo é
+<code>className</code>, sempre.</p>
+<p>Quando o valor é dinâmico, o <code>className</code> recebe uma expressão entre chaves — a mesma
+interpolação de qualquer atributo. É assim que o menu da aula de <code>usePathname</code> pinta o item
+ativo: <code>className=&#123;ativo ? "ativo" : ""&#125;</code>. O CSS não sabe que houve uma conta; ele só
+vê a classe que chegou.</p>
+
+<div class="trynext" data-goal="texto:class=&quot;preco&quot;">
+  <p class="try-task">O preço está sem classe, então o CSS global não tem como pintá-lo. Ponha a classe
+  <code>preco</code> no parágrafo do valor e rode até o painel mostrar
+  <code>class="preco"</code>.</p>
+<pre class="jsx">// app/globals.css
+.preco { color: #7a4b1e; font-weight: 700; }
+body { margin: 0; font-family: system-ui, sans-serif; }
+
+// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const horarios = ["6h", "8h", "10h", "12h", "16h"];
+
+export default function Pao() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Pão francês&lt;/h1&gt;
+      &lt;p&gt;R$ 9,00&lt;/p&gt;
+      &lt;p&gt;Assado na casa da Ana, na esquina da rua das Flores.&lt;/p&gt;
+      &lt;ul&gt;
+        {horarios.map((h) =&gt; (
+          &lt;li key={h}&gt;Forno às {h}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;&lt;p&gt;R$ 9,00&lt;/p&gt;&lt;p&gt;Assado na casa da Ana, na esquina da rua das Flores.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Forno às 6h&lt;/li&gt;&lt;li&gt;Forno às 8h&lt;/li&gt;&lt;li&gt;Forno às 10h&lt;/li&gt;&lt;li&gt;Forno às 12h&lt;/li&gt;&lt;li&gt;Forno às 16h&lt;/li&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/globals.css
+.preco { color: #7a4b1e; font-weight: 700; }
+body { margin: 0; font-family: system-ui, sans-serif; }
+
+// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const horarios = ["6h", "8h", "10h", "12h", "16h"];
+
+export default function Pao() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Pão francês&lt;/h1&gt;
+      &lt;p className="preco"&gt;R$ 9,00&lt;/p&gt;
+      &lt;p&gt;Assado na casa da Ana, na esquina da rua das Flores.&lt;/p&gt;
+      &lt;ul&gt;
+        {horarios.map((h) =&gt; (
+          &lt;li key={h}&gt;Forno às {h}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. O nome da classe é uma chave</h2>
+<p>CSS não adivinha. O seletor <code>.cartao</code> casa com o atributo <code>class="cartao"</code> e com
+nada mais. Se o HTML traz <code>class="cartão"</code>, com acento, o navegador procura uma regra
+<code>.cartão</code> que ninguém escreveu e o estilo simplesmente não aparece. Não há aviso, não há erro
+no console: há um elemento sem estilo.</p>
+<p>As três confusões mais comuns são acento, maiúscula e espaço a mais. <code>cartao</code> não é
+<code>cartão</code>; <code>Preco</code> não é <code>preco</code>; e <code>" preco"</code> com espaço na
+frente é uma classe vazia seguida de <code>preco</code> — que funciona por acidente, mas atrapalha a
+leitura. Nome de classe é texto exato, e a única fonte da verdade é o arquivo CSS.</p>
+<p>Uma classe por vez também é limitante. Para juntar duas, separe por espaço dentro da mesma string:
+<code>className="cartao destaque"</code>. Não use vírgula, não passe um array (aquilo vira
+<code>cartao,destaque</code> e nenhuma regra casa). O atributo <code>class</code> é uma lista separada por
+espaços; o JSX só repassa o que você escreveu.</p>
+
+<div class="trynext" data-goal="texto:class=&quot;cartao destaque&quot;">
+  <p class="try-task">O cartão está sem estilo: a classe foi escrita com acento, e o CSS tem
+  <code>.cartao</code> sem acento. Conserte o nome e aproveite para somar a classe
+  <code>destaque</code>, que o CSS já prevê. Rode até o painel mostrar <code>class="cartao destaque"</code>.</p>
+<pre class="jsx">// app/globals.css
+.cartao { padding: 16px; border-radius: 12px; background: #fff; }
+.cartao.destaque { outline: 2px solid #7a4b1e; }
+.preco { color: #7a4b1e; font-weight: 700; }
+
+// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Cartao() {
+  return (
+    &lt;section className="cartão"&gt;
+      &lt;h2&gt;Pão francês&lt;/h2&gt;
+      &lt;p className="preco"&gt;R$ 9,00&lt;/p&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;section class="cartão"&gt;&lt;h2&gt;Pão francês&lt;/h2&gt;&lt;p class="preco"&gt;R$ 9,00&lt;/p&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/globals.css
+.cartao { padding: 16px; border-radius: 12px; background: #fff; }
+.cartao.destaque { outline: 2px solid #7a4b1e; }
+.preco { color: #7a4b1e; font-weight: 700; }
+
+// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Cartao() {
+  return (
+    &lt;section className="cartao destaque"&gt;
+      &lt;h2&gt;Pão francês&lt;/h2&gt;
+      &lt;p className="preco"&gt;R$ 9,00&lt;/p&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. Variáveis CSS e o tema da padaria</h2>
+<p>Cor repetida é dívida. Se o marrom da padaria aparece em oito regras e o cliente decide mudar para
+verde, você edita oito linhas e torce para não ter esquecido uma. Variáveis CSS resolvem isso de forma
+simples: um valor com nome, declarado em <code>:root</code>, usado com <code>var()</code> em qualquer
+lugar.</p>
+<p>Elas também abrem a porta do tema escuro sem duplicar arquivo. Basta redeclarar as variáveis dentro de
+um seletor que valha naquele contexto — por exemplo, <code>[data-theme="dark"]</code> no
+<code>html</code> — e todo o resto do CSS continua igual, porque continua lendo as mesmas variáveis. Este
+próprio guia funciona assim: aquele botão de tema no topo troca um atributo e o site inteiro muda de
+cor.</p>
+<p>Variável CSS não é variável de JavaScript. Ela não existe fora do CSS, não aparece no
+<code>console.log</code> e não precisa de <code>import</code>. É texto que o navegador resolve na hora de
+pintar. Se você precisa do valor no JavaScript, leia com
+<code>getComputedStyle(document.documentElement).getPropertyValue("--cor-preco")</code> — e, no servidor,
+isso não existe.</p>
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully in 1620ms
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /catalogo
+└ ○ /catalogo/pao
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+CSS  app/globals.css   1.4 kB
+</pre>
+<p>O build mostra uma única folha de estilo, com o tamanho do arquivo. Em desenvolvimento, o Next injeta o
+CSS sem recarregar a página inteira: você salva o <code>globals.css</code> e vê a cor mudar na hora. Em
+produção, o CSS é minificado e servido com cache longo — por isso o arquivo tem um nome com
+<em>hash</em> em <code>.next/static</code>, e por isso o cliente baixa a versão nova quando você
+publica.</p>
+
+<h2>8. CSS global e CSS Modules</h2>
+<p>Nem todo estilo deve ser global. Uma classe como <code>.preco</code> é intencionalmente ampla: vale
+para qualquer preço do site. Já o estilo do cartão de produto é específico, e um nome genérico como
+<code>.cartao</code> pode colidir com o cartão de outra tela — em um projeto grande, colide mesmo.</p>
+<p>Para esse caso existe o CSS Module: um arquivo terminado em <code>.module.css</code> cujas classes são
+renomeadas no build e não vazam para fora. Você importa o arquivo como objeto e usa
+<code>estilos.cartao</code>, e o Next troca por um nome único. O resultado é que duas telas podem ter um
+<code>.cartao</code> cada uma sem se atropelar. A próxima aula é sobre isso.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Critério</th><th>CSS global</th><th>CSS Module</th></tr></thead>
+<tbody>
+<tr><td>onde fica o import</td><td>layout raiz, uma vez</td><td>em cada componente que usa</td></tr>
+<tr><td>alcance da classe</td><td>site inteiro</td><td>só o arquivo importado</td></tr>
+<tr><td>nome final no HTML</td><td><code>cartao</code></td><td>algo como <code>cartao__a1b2c</code></td></tr>
+<tr><td>colisão entre telas</td><td>possível</td><td>não acontece</td></tr>
+<tr><td>uso típico</td><td>reset, tipografia, variáveis, tema</td><td>componente, página, bloco</td></tr>
+</tbody>
+</table>
+</div>
+<p>Não é escolha exclusiva. O projeto saudável tem os dois: um global pequeno, com o que é de todos, e
+modules para o que é de um pedaço. O erro é jogar tudo no global e descobrir a colisão seis meses
+depois.</p>
+
+<h2>9. Ordem, cascata e especificidade</h2>
+<p>CSS global é uma via de mão única: tudo o que está ali vale para todas as páginas e entra na mesma
+cascata. Duas regras que atingem o mesmo elemento e têm a mesma especificidade são decididas pela ordem —
+a última vence. É por isso que o reset vem primeiro e as classes de componente depois.</p>
+<p>Quando o estilo “não pega”, a pergunta certa é qual regra está ganhando. O inspetor do navegador
+mostra a lista inteira, com as derrotadas riscadas. Na maioria das vezes, o culpado não é o Next nem o
+import: é uma regra mais específica em outro lugar, ou a classe escrita com um nome ligeiramente
+diferente.</p>
+<p>O <code>!important</code> é o atalho que vira problema. Ele existe, funciona e cria dívida: a próxima
+pessoa precisa de dois para vencer um. Se você chegou ao ponto de precisar dele para ajustar uma margem,
+provavelmente o seletor está amplo demais — e a solução é um CSS Module, não um grito no arquivo.</p>
+
+<h2>10. Os erros do primeiro dia</h2>
+<p>O primeiro é o CSS que não aparece porque o <code>import</code> foi apagado do layout. O arquivo está
+lá, as classes estão certas, e nada muda. O segundo é a classe com acento, maiúscula ou espaço — o HTML
+sai com um nome que nenhuma regra casa. O terceiro é escrever <code>class</code> no lugar de
+<code>className</code>: o React avisa no console e o hábito fica errado.</p>
+<pre class="term">$ npm run dev
+
+⚠ Warning: Invalid DOM property `class`. Did you mean `className`?
+  <section class="cartao">
+
+ GET / 200 in 91ms
+</pre>
+<p>O aviso aponta o elemento e a linha. Ele não impede a página de abrir, e é justamente por isso que
+muita gente ignora — até o dia em que a classe não chega ao HTML e o cartão perde o estilo em
+produção.</p>
+<div class="cenario">
+<p class="cen-titulo">O CSS funciona no computador da Ana e não no celular</p>
+<p>Provavelmente a regra existe, mas depende de largura. Uma classe que só aparece dentro de
+<code>@media</code> some no aparelho pequeno se o breakpoint estiver invertido. Abra o inspetor com o
+celular simulado, confira se a regra está ativa e olhe o valor do <code>@media</code> — 375 px é o
+tamanho que este guia usa como teste.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O arquivo de estilo está em public/</p>
+<p>Você criou <code>public/estilo.css</code> e não importou nada. Em <code>public/</code> o arquivo é
+servido como está, sem passar pelo build, e continua sem efeito a menos que você escreva um
+<code>&lt;link&gt;</code> no <code>head</code>. Para CSS do projeto, o lugar é <code>app/</code>, e o
+import é no layout raiz.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A cor não muda porque a variável foi sobrescrita</p>
+<p>Você trocou <code>--cor-preco</code> em <code>:root</code> e o preço continua marrom. Confira se o
+seletor do preço usa <code>var(--cor-preco)</code> e não um valor fixo herdado do CSS anterior, e se
+outra regra mais específica não está sobrescrevendo. O inspetor mostra o valor final e a origem.</p>
+</div>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Causa provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>nenhum estilo no site</td><td>import apagado do layout</td><td><code>import "./globals.css";</code></td></tr>
+<tr><td>um elemento sem estilo</td><td>classe com acento ou maiúscula</td><td>copiar o nome exato do CSS</td></tr>
+<tr><td>aviso no console sobre <code>class</code></td><td><code>class</code> no JSX</td><td>usar <code>className</code></td></tr>
+<tr><td>estilo de outra tela vazando</td><td>global grande demais</td><td>mover para CSS Module</td></tr>
+<tr><td>CSS sem efeito em <code>public/</code></td><td>arquivo fora de <code>app/</code></td><td>mover e importar no layout</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Ligue o estilo à página</p>
+<div class="ex-code">// app/layout.jsx
+import "<input data-answer="./globals.css">";
+
+// app/page.jsx
+export default function Pao() {
+  return &lt;p className="<input data-answer="preco">"&gt;R$ 9,00&lt;/p&gt;;
+}</div>
+<p class="ex-dica">Dica: o caminho começa com ponto e barra porque o layout e o CSS estão na mesma pasta,
+e o nome da classe é o mesmo seletor que você escreveu no arquivo, sem acento e em minúsculas.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Onde fica o import do CSS global?</p>
+<label><input type="radio" name="q1"> em cada <code>page.jsx</code> que usa o estilo</label>
+<label><input type="radio" name="q1"> no <code>app/layout.jsx</code>, uma vez</label>
+<label><input type="radio" name="q1"> no <code>public/</code>, como arquivo estático</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Por que o JSX usa <code>className</code>?</p>
+<label><input type="radio" name="q2"> porque o CSS exige outro nome</label>
+<label><input type="radio" name="q2"> porque o navegador não aceita <code>class</code></label>
+<label><input type="radio" name="q2"> porque <code>class</code> é palavra reservada do JavaScript</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual é a diferença prática do CSS Module?</p>
+<label><input type="radio" name="q3"> as classes são renomeadas no build e não vazam para outras telas</label>
+<label><input type="radio" name="q3"> ele dispensa o <code>import</code></label>
+<label><input type="radio" name="q3"> ele só funciona com Tailwind instalado</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O CSS global do App Router mora em <code>app/globals.css</code> e é aplicado por um
+<code>import "./globals.css";</code> no layout raiz — um arquivo, um import, todas as páginas. No JSX, a
+classe se escreve com <code>className</code>, e duas classes se separam por espaço dentro da mesma
+string. O nome da classe é uma chave exata: acento, maiúscula e espaço a mais criam um nome que nenhuma
+regra casa. Variáveis em <code>:root</code> guardam as cores da padaria e são lidas com
+<code>var()</code>, o que deixa troca de tema e mudança de marca em uma linha. Para o que é de todos
+— reset, tipografia, tema — o global é a ferramenta; para o que é de um componente, o CSS Module, que
+isola o nome e evita colisão. E, quando o estilo não pega, o inspetor do navegador mostra qual regra
+ganhou na cascata antes de você culpar o Next.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script>/* sonda temporaria */
+setInterval(function(){
+  document.querySelectorAll(".trynext").forEach(function(c,i){
+    var st = c.querySelector(".try-status");
+    if (!st) return;
+    if (st.__last !== st.textContent) { st.__last = st.textContent; console.log("[pg] box" + (i+1) + " t=" + Math.round(performance.now()) + " " + st.textContent); }
+  });
+}, 25);
+</script>
+<script src="assets/site.js"></script>
+</body>
+</html>

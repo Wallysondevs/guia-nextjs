@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Query string e params | Guia Next.js</title>
+<meta name="description" content="Ler a query string e os params de uma route handler do Next.js: new URL(request.url).searchParams, get e getAll, valores padrão, número validado e rota dinâmica [id].">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Query string e <span class="hl">params</span></h1>
+<p class="intro">A API da padaria já devolve a lista de produtos, mas sempre inteira e sempre na mesma
+ordem. O painel do caixa quer só os primeiros, o celular do entregador quer filtrar por sabor e a página de
+cada produto quer um só. Quem carrega essas escolhas é a própria URL, em duas partes que a Ana vai aprender
+a separar: o caminho com <code>[id]</code>, que chega em <code>params</code>, e a query string depois da
+interrogação, que chega em <code>searchParams</code>. Tudo com um detalhe que pega todo mundo: o que vem da
+URL é sempre texto.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>A diferença entre o pedaço do caminho (<code>params</code>) e a query string (<code>searchParams</code>).</li>
+  <li>Como ler a query com <code>new URL(request.url).searchParams</code>.</li>
+  <li>O que <code>get</code>, <code>getAll</code> e <code>has</code> devolvem.</li>
+  <li>Como dar valor padrão sem confundir “ausente” com “vazio”.</li>
+  <li>Como converter número e recusar o que não é número.</li>
+  <li>Como ler o <code>[id]</code> de uma rota dinâmica com <code>await params</code>.</li>
+  <li>O que fazer com acento, espaço e parâmetro repetido na URL.</li>
+</ul>
+</div>
+
+<h2>1. Duas gavetas na mesma URL</h2>
+<p>Uma URL tem partes com papéis diferentes. A origem (<code>https://loja.test</code>) diz onde está o
+servidor. O caminho (<code>/api/produtos/7</code>) diz <em>qual recurso</em> você quer. A query string
+(<code>?limite=2&amp;sabor=pão</code>) diz <em>como</em> você quer: filtro, ordenação, página, formato. São
+duas gavetas, e misturar as duas é a origem de metade das APIs confusas que existem por aí.</p>
+<p>A regra que o guia segue é simples e vale para qualquer framework. O que <strong>identifica</strong> o
+recurso vai no caminho: o produto 7 é o produto 7, não existe outro. O que <strong>ajusta</strong> a
+resposta vai na query: quantos, em que ordem, com qual filtro. O caminho muda a identidade; a query muda só
+a apresentação.</p>
+<dl class="anatomy">
+<dt>https://loja.test</dt>
+<dd>A origem: protocolo e domínio. Muda quando o site muda de casa, não quando o pedido muda.</dd>
+<dt>/api/produtos</dt>
+<dd>O caminho fixo: qual pasta da sua aplicação responde.</dd>
+<dt>/7</dt>
+<dd>O segmento dinâmico. Vira a chave <code>id</code> dentro de <code>params</code>.</dd>
+<dt>?limite=2</dt>
+<dd>A query string começa na interrogação. Chave e valor, sempre como texto.</dd>
+<dt>&amp;sabor=pão</dt>
+<dd>O segundo parâmetro. O <code>&amp;</code> separa um do outro, e repare que não há espaço na URL.</dd>
+</dl>
+<p>Repare que a query é opcional e o caminho não: <code>/api/produtos?limite=2</code> e
+<code>/api/produtos</code> são o mesmo recurso, servido de dois jeitos. Já <code>/api/produtos/7</code> e
+<code>/api/produtos/8</code> são recursos diferentes. Quando você tiver dúvida sobre onde colocar uma
+informação nova, faça essa pergunta — se trocar o valor muda <em>o que</em> você está pedindo, é caminho; se
+muda <em>como</em>, é query.</p>
+
+<h2>2. Lendo a query com <code>new URL(request.url)</code></h2>
+<p>Dentro de uma route handler, a requisição tem o endereço completo em <code>request.url</code>. A partir
+dele você cria um objeto <code>URL</code> — o mesmo do navegador, disponível no servidor — e pede
+<code>searchParams</code>. Esse objeto é um <code>URLSearchParams</code>, com métodos prontos para pegar
+cada chave sem você precisar quebrar texto na mão.</p>
+<pre class="syntax">// app/api/produtos/route.js
+export async function GET(request) {
+  const { searchParams } = new URL(request.url);
+  const sabor = searchParams.get("sabor");     // null quando não veio
+  const limite = searchParams.get("limite");   // "2", sempre texto
+  return Response.json({ sabor, limite });
+}</pre>
+<p>Três coisas para guardar desse trecho. A primeira: <code>get</code> devolve <code>null</code> quando a
+chave não existe — não devolve <code>undefined</code>, não devolve string vazia. A segunda: quando a chave
+existe, o valor é <strong>texto</strong>, mesmo que você tenha mandado um número; <code>"2"</code> não é
+<code>2</code>. A terceira: o valor já vem decodificado, então <code>?sabor=p%C3%A3o</code> chega como
+<code>pão</code>, sem você chamar <code>decodeURIComponent</code>.</p>
+<p>Se você preferir o atalho do Next, o objeto que chega na route handler é um <code>NextRequest</code>, que
+tem <code>request.nextUrl.searchParams</code> — o mesmo resultado, sem criar o <code>URL</code>. O guia usa
+o <code>new URL(request.url)</code> porque é JavaScript puro: funciona em qualquer handler, em qualquer
+versão e em qualquer runtime, e é o que você vai reconhecer lendo código de outras pessoas.</p>
+<p>Agora o primeiro exercício da aula. A caixa tem um painel que chama a rota com
+<code>?limite=2</code> e conta quantos produtos voltaram. Hoje a rota ignora a query e devolve os quatro.
+Sua tarefa é fazer o <code>limite</code> valer.</p>
+
+<div class="trynext" data-goal="texto:2 produto(s)">
+  <p class="try-task">A rota responde com os quatro produtos, mesmo com <code>?limite=2</code> na URL. Leia
+  o <code>limite</code> do <code>searchParams</code> e corte a lista com <code>slice</code> — no handler e
+  no painel. O painel tem de mostrar <code>2 produto(s)</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/produtos/route.js
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Café" },
+  { id: 3, nome: "Pão de queijo" },
+  { id: 4, nome: "Broa" }
+];
+
+export async function GET(request) {
+  return Response.json({ produtos });
+}
+
+// app/page.jsx
+const url = "http://loja.test/api/produtos?limite=2";
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Café" },
+  { id: 3, nome: "Pão de queijo" },
+  { id: 4, nome: "Broa" }
+];
+
+async function GET(request) {
+  return Response.json({ produtos });
+}
+
+export default async function Painel() {
+  const res = await GET(new Request(url));
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;{dados.produtos.length} produto(s)&lt;/p&gt;
+      &lt;ul&gt;
+        {dados.produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;status: 200&lt;/p&gt;&lt;p&gt;4 produto(s)&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Café&lt;/li&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;li&gt;Broa&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/produtos/route.js
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Café" },
+  { id: 3, nome: "Pão de queijo" },
+  { id: 4, nome: "Broa" }
+];
+
+export async function GET(request) {
+  const { searchParams } = new URL(request.url);
+  const limite = Number(searchParams.get("limite") ?? 10);
+  return Response.json({ produtos: produtos.slice(0, limite) });
+}
+
+// app/page.jsx
+const url = "http://loja.test/api/produtos?limite=2";
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Café" },
+  { id: 3, nome: "Pão de queijo" },
+  { id: 4, nome: "Broa" }
+];
+
+async function GET(request) {
+  const { searchParams } = new URL(request.url);
+  const limite = Number(searchParams.get("limite") ?? 10);
+  return Response.json({ produtos: produtos.slice(0, limite) });
+}
+
+export default async function Painel() {
+  const res = await GET(new Request(url));
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;{dados.produtos.length} produto(s)&lt;/p&gt;
+      &lt;ul&gt;
+        {dados.produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Como nas aulas anteriores, o mesmo corpo aparece em dois lugares: no <code>route.js</code>, que é o
+handler e faz a rota existir, e na função do painel dentro de <code>app/page.jsx</code>, que executa esse
+corpo e imprime o resultado — o motor da caixa não abre um servidor HTTP, então é assim que você vê a
+resposta sem <code>curl</code>. Aqui o painel monta a URL de exemplo com
+<code>new Request(url)</code>, e a função lê a query dela exatamente como leria a de verdade.</p>
+
+<h2>3. Valor padrão: cuidado com o vazio</h2>
+<p>Nem toda chamada traz a query. O painel do caixa pode pedir a lista sem limite, e a rota precisa
+funcionar. O jeito curto de dar padrão é o operador <code>??</code>, que só troca quando o valor é
+<code>null</code> ou <code>undefined</code> — exatamente o que <code>get</code> devolve quando a chave não
+veio. Não use <code>||</code> aqui: ele troca também quando o valor é <code>0</code> ou string vazia, e aí
+um <code>?limite=0</code> viraria 10 sem ninguém entender.</p>
+<pre class="syntax">const limite = Number(searchParams.get("limite") ?? 10);   // ausente vira 10
+const vazio   = Number(searchParams.get("limite") || 10);   // 0 também vira 10 — errado aqui</pre>
+<p>Repare que o <code>Number</code> fica por fora do <code>??</code>. Se você fizer
+<code>Number</code> primeiro e <code>??</code> depois, o <code>null</code> já virou <code>NaN</code> e o
+padrão nunca entra. A ordem é: pegar o texto com padrão, depois converter.</p>
+<p>E tem um caso que engana: <code>?limite=</code>, com a chave e nada depois. O <code>get</code> devolve
+string vazia, não <code>null</code>, e <code>Number("")</code> é zero. Se zero não faz sentido para o seu
+campo, a validação da próxima seção pega. Se faz, ótimo — mas decida de propósito, em vez de descobrir
+pelo bug.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Na URL</th><th><code>searchParams.get("limite")</code></th><th><code>Number(… ?? 10)</code></th></tr></thead>
+<tbody>
+<tr><td>sem <code>limite</code></td><td><code>null</code></td><td><code>10</code></td></tr>
+<tr><td><code>?limite=2</code></td><td><code>"2"</code></td><td><code>2</code></td></tr>
+<tr><td><code>?limite=</code></td><td><code>""</code></td><td><code>0</code></td></tr>
+<tr><td><code>?limite=abc</code></td><td><code>"abc"</code></td><td><code>NaN</code></td></tr>
+<tr><td><code>?limite=2&amp;limite=5</code></td><td><code>"2"</code> (o primeiro)</td><td><code>2</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>4. Tudo que vem da URL é texto — e pode ser lixo</h2>
+<p>O cliente escreve a URL. Isso significa que ele pode escrever qualquer coisa, e a sua rota precisa
+sobreviver. <code>?limite=abc</code> não é um ataque sofisticado: é um usuário curioso, um link colado
+errado ou um bug no front. O handler não pode devolver uma lista vazia silenciosa, nem <code>NaN</code> na
+resposta, nem 500.</p>
+<p>A sequência é sempre a mesma: pegar o texto, converter, conferir. Converter sem conferir é o que
+transforma um erro de digitação numa lista de zero produtos que ninguém sabe explicar. E o lugar de
+conferir é antes de usar o valor em qualquer coisa — <code>slice(0, NaN)</code> devolve lista vazia,
+<code>for</code> com <code>NaN</code> não roda, e <code>new Date(NaN)</code> gera uma data inválida que só
+aparece três camadas depois.</p>
+<p>Para inteiros, três checagens resolvem: é número (<code>Number.isFinite</code>), é inteiro
+(<code>Number.isInteger</code>) e está na faixa (maior que zero, menor que o máximo que você aceita).
+Repare que <code>Number.isFinite</code> já recusa <code>NaN</code> e <code>Infinity</code>; não precisa
+testar <code>isNaN</code> separado. Se o valor não passa, responda <code>400</code> com uma frase que diga
+qual parâmetro está errado e qual é o formato aceito.</p>
+<pre class="syntax">const bruto = searchParams.get("limite");
+const limite = bruto === null ? 10 : Number(bruto);
+if (!Number.isInteger(limite) || limite &lt; 1 || limite &gt; 50) {
+  return Response.json(
+    { erro: "limite precisa ser um número entre 1 e 50" },
+    { status: 400 }
+  );
+}</pre>
+<p>O teto não é preciosismo. Uma rota que aceita <code>?limite=999999</code> aceita que qualquer cliente
+peça a lista inteira e o servidor monte um JSON gigante. Um teto de 50 (ou 100) mantém a resposta
+previsível e o servidor de pé, e é o tipo de limite que se decide no primeiro dia, não no dia do incidente.</p>
+
+<div class="trynext" data-goal="texto:status: 400;;texto:limite precisa ser número">
+  <p class="try-task">O painel pede <code>?limite=abc</code> e a rota devolve <code>0 produto(s)</code> com
+  status 200 — mentindo que deu tudo certo. Valide o limite e responda <code>400</code> com a mensagem
+  <code>limite precisa ser número</code>, nos dois lugares.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/produtos/route.js
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Café" },
+  { id: 3, nome: "Pão de queijo" },
+  { id: 4, nome: "Broa" }
+];
+
+export async function GET(request) {
+  const { searchParams } = new URL(request.url);
+  const limite = Number(searchParams.get("limite") ?? 10);
+  return Response.json({ produtos: produtos.slice(0, limite) });
+}
+
+// app/page.jsx
+const url = "http://loja.test/api/produtos?limite=abc";
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Café" },
+  { id: 3, nome: "Pão de queijo" },
+  { id: 4, nome: "Broa" }
+];
+
+async function GET(request) {
+  const { searchParams } = new URL(request.url);
+  const limite = Number(searchParams.get("limite") ?? 10);
+  return Response.json({ produtos: produtos.slice(0, limite) });
+}
+
+export default async function Painel() {
+  const res = await GET(new Request(url));
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;{(dados.produtos || []).length} produto(s)&lt;/p&gt;
+      &lt;p&gt;mensagem: {dados.erro || "(sem erro)"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;status: 200&lt;/p&gt;&lt;p&gt;0 produto(s)&lt;/p&gt;&lt;p&gt;mensagem: (sem erro)&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/produtos/route.js
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Café" },
+  { id: 3, nome: "Pão de queijo" },
+  { id: 4, nome: "Broa" }
+];
+
+export async function GET(request) {
+  const { searchParams } = new URL(request.url);
+  const bruto = searchParams.get("limite");
+  const limite = bruto === null ? 10 : Number(bruto);
+  if (!Number.isInteger(limite) || limite &lt; 1) {
+    return Response.json({ erro: "limite precisa ser número" }, { status: 400 });
+  }
+  return Response.json({ produtos: produtos.slice(0, limite) });
+}
+
+// app/page.jsx
+const url = "http://loja.test/api/produtos?limite=abc";
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Café" },
+  { id: 3, nome: "Pão de queijo" },
+  { id: 4, nome: "Broa" }
+];
+
+async function GET(request) {
+  const { searchParams } = new URL(request.url);
+  const bruto = searchParams.get("limite");
+  const limite = bruto === null ? 10 : Number(bruto);
+  if (!Number.isInteger(limite) || limite &lt; 1) {
+    return Response.json({ erro: "limite precisa ser número" }, { status: 400 });
+  }
+  return Response.json({ produtos: produtos.slice(0, limite) });
+}
+
+export default async function Painel() {
+  const res = await GET(new Request(url));
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;{(dados.produtos || []).length} produto(s)&lt;/p&gt;
+      &lt;p&gt;mensagem: {dados.erro || "(sem erro)"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. <code>params</code>: o pedaço do caminho</h2>
+<p>A query é texto livre; o caminho é estrutura. Quando a pasta se chama <code>[id]</code>, o Next casa
+qualquer valor naquela posição e entrega em <code>params</code> — o segundo argumento do handler, como você
+viu na aula do GET. A diferença de tratamento é grande: em <code>params</code> você recebe um objeto com
+uma chave por pasta dinâmica, e em <code>searchParams</code> você recebe um objeto de busca com métodos.</p>
+<pre class="syntax">// app/api/produtos/[id]/route.js
+export async function GET(request, { params }) {
+  const { id } = await params;                    // params é promessa, precisa de await
+  const produto = produtos.find((p) =&gt; String(p.id) === id);
+  if (!produto) {
+    return Response.json({ erro: "Produto não encontrado" }, { status: 404 });
+  }
+  return Response.json({ produto });
+}</pre>
+<p>Os dois cuidados de sempre: <code>await</code>, porque no Next moderno o <code>params</code> chega
+como promessa, e a comparação como texto, porque <code>id</code> é <code>"7"</code> e o
+<code>produto.id</code> é <code>7</code>. O <code>String(p.id) === id</code> resolve sem converter o que
+veio da URL, mas se você preferir converter, use <code>Number(id)</code> e valide com
+<code>Number.isInteger</code> — o mesmo raciocínio da query.</p>
+<p>Quando a rota não encontra o recurso, a resposta é <code>404</code> com uma mensagem em português. Não é
+500: o servidor está bem, o recurso é que não existe. E não é 200 com <code>{ produto: null }</code>: o
+cliente que checa status precisa do número para distinguir “achei, mas está vazio” de “não existe”.</p>
+<p>No build, a pasta com colchetes vira uma linha só na tabela — o padrão, não cada valor possível. É a
+melhor prova de que a rota dinâmica existe e de que o Next entendeu o nome da pasta:</p>
+<pre class="term">$ npm run build
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/produtos
+└ ƒ /api/produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand</pre>
+<div class="cenario">
+<p class="cen-titulo">A rota responde 404 para todo id</p>
+<p>Você está lendo <code>params.id</code> sem <code>await</code>, ou desestruturando no lugar errado — com
+<code>params</code> como promessa, um <code>params.id</code> direto devolve <code>undefined</code> e o
+<code>find</code> nunca casa. O sintoma é sempre o mesmo: <code>404</code> para o produto que existe.
+Confira a linha do <code>await</code> antes de suspeitar do banco.</p>
+</div>
+
+<div class="trynext" data-goal="rota:/api/produtos/[id];;texto:status 99: 404;;texto:status 7: 200">
+  <p class="try-task">O painel chama o produto <code>7</code> e o <code>99</code>, e a função ignora o
+  <code>params</code>: os dois voltam 200. Crie <code>app/api/produtos/[id]/route.js</code>, espere o
+  <code>params</code>, procure o produto e responda <code>404</code> quando ele não existir — no handler e
+  no painel.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/produtos/route.js
+export async function GET() {
+  return Response.json({ produtos: [] });
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 7, nome: "Pão de queijo" }
+];
+
+async function GET(request, { params }) {
+  return Response.json({ produto: produtos[0] });
+}
+
+export default async function Painel() {
+  const sete = await GET(null, { params: Promise.resolve({ id: "7" }) });
+  const nove = await GET(null, { params: Promise.resolve({ id: "99" }) });
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status 7: {sete.status}&lt;/p&gt;
+      &lt;p&gt;status 99: {nove.status}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;status 7: 200&lt;/p&gt;&lt;p&gt;status 99: 200&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/produtos/route.js
+export async function GET() {
+  return Response.json({ produtos: [] });
+}
+
+// app/api/produtos/[id]/route.js
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 7, nome: "Pão de queijo" }
+];
+
+export async function GET(request, { params }) {
+  const { id } = await params;
+  const produto = produtos.find((p) =&gt; String(p.id) === id);
+  if (!produto) {
+    return Response.json({ erro: "Produto não encontrado" }, { status: 404 });
+  }
+  return Response.json({ produto });
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 7, nome: "Pão de queijo" }
+];
+
+async function GET(request, { params }) {
+  const { id } = await params;
+  const produto = produtos.find((p) =&gt; String(p.id) === id);
+  if (!produto) {
+    return Response.json({ erro: "Produto não encontrado" }, { status: 404 });
+  }
+  return Response.json({ produto });
+}
+
+export default async function Painel() {
+  const sete = await GET(null, { params: Promise.resolve({ id: "7" }) });
+  const nove = await GET(null, { params: Promise.resolve({ id: "99" }) });
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status 7: {sete.status}&lt;/p&gt;
+      &lt;p&gt;status 99: {nove.status}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. Os dois juntos: recurso no caminho, ajuste na query</h2>
+<p>Nada impede usar as duas gavetas na mesma chamada, e é o que a API da padaria faz quando o app precisa
+mostrar o preço de um produto em outra moeda: <code>/api/produtos/7?moeda=usd</code>. O caminho identifica o
+produto, a query ajusta a apresentação. O handler lê <code>params.id</code> e
+<code>searchParams.get("moeda")</code>, e cada um segue a sua regra de conversão.</p>
+<p>Um uso em que a query é claramente melhor que o caminho: paginação. <code>/api/produtos?page=2</code> não
+é “o recurso página 2”, é “a lista, a partir do item 21”. Se você criar uma pasta para cada página, o
+negócio vira uma bagunça de arquivos que não significa nada. Filtro, ordenação e paginação são sempre
+query.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Informação</th><th>Onde vai</th><th>Como se lê</th><th>Exemplo</th></tr></thead>
+<tbody>
+<tr><td>qual produto</td><td>caminho <code>[id]</code></td><td><code>const { id } = await params</code></td><td><code>/api/produtos/7</code></td></tr>
+<tr><td>quantos</td><td>query <code>limite</code></td><td><code>searchParams.get("limite")</code></td><td><code>?limite=2</code></td></tr>
+<tr><td>qual página</td><td>query <code>page</code></td><td><code>searchParams.get("page")</code></td><td><code>?page=3</code></td></tr>
+<tr><td>filtrar por sabor</td><td>query <code>sabor</code></td><td><code>searchParams.get("sabor")</code></td><td><code>?sabor=caf%C3%A9</code></td></tr>
+<tr><td>duas tags</td><td>query repetida</td><td><code>searchParams.getAll("tag")</code></td><td><code>?tag=doce&amp;tag=salgado</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Para a página (o <code>page.jsx</code>, não a rota), o Next entrega a query de outro jeito: numa prop
+chamada <code>searchParams</code>, que também é uma promessa. A função é a mesma, o lugar de ler é que
+muda:</p>
+<pre class="syntax">// app/produtos/page.jsx — na PÁGINA é prop, não request
+export default async function Produtos({ searchParams }) {
+  const { page } = await searchParams;
+  return &lt;h1&gt;Página {page ?? 1}&lt;/h1&gt;;
+}</pre>
+<p>Se você tentar <code>request.url</code> dentro de uma página, não existe <code>request</code>: página
+recebe props, rota recebe requisição. Essa assimetria confunde, mas tem lógica — a página é um componente
+que o Next renderiza com os dados que ele já separou; a rota é uma função que recebe o pedido cru.</p>
+
+<h2>7. Acento, espaço e o <code>+</code> que engana</h2>
+<p>URL não aceita espaço nem acento. O navegador (e o <code>fetch</code>, e o <code>curl</code>) codifica:
+espaço vira <code>%20</code>, acento vira <code>%C3%A3</code>. O <code>searchParams</code> já desfaz isso
+quando você chama <code>get</code>, então <code>?sabor=p%C3%A3o</code> chega como <code>pão</code> e você
+não precisa fazer nada. O problema aparece quando o valor é codificado duas vezes —
+<code>p%25C3%25A3o</code> — e chega como <code>p%C3%A3o</code> literal: aí o filtro não casa e ninguém
+entende.</p>
+<p>O <code>+</code> é uma armadilha à parte. Em formulário HTML, <code>+</code> significa espaço, e o
+<code>URLSearchParams</code> respeita isso: <code>?sabor=pão+de+queijo</code> chega como
+<code>pão de queijo</code>. Mas em <code>fetch</code> com URL montada na mão, um <code>+</code> de verdade
+(telefone <code>+55</code>, por exemplo) precisa ser codificado como <code>%2B</code>, senão vira espaço. É
+por isso que a forma segura de montar query é com o próprio objeto:</p>
+<pre class="syntax">const busca = new URLSearchParams({ sabor: "pão de queijo", limite: "2" });
+const res = await fetch(`/api/produtos?${busca}`);
+// /api/produtos?sabor=p%C3%A3o+de+queijo&amp;limite=2</pre>
+<p>Uma última armadilha de leitura: chave repetida. <code>?tag=doce&amp;tag=salgado</code> não é erro; é
+uma lista. O <code>get</code> devolve o primeiro valor e <code>getAll</code> devolve os dois. Se você quer
+aceitar várias tags, use <code>getAll</code> e valide cada item; se só aceita uma, decida o que fazer com a
+segunda — ignorar é aceitável, mas escolha de propósito.</p>
+
+<h2>8. Vendo a query no terminal</h2>
+<p>O teste de query é chato de fazer no navegador porque a barra de endereço escapa caracteres de um jeito
+próprio. No <code>curl</code>, você controla a URL inteira — e as aspas duplas em volta do endereço evitam
+que o shell coma o <code>&amp;</code>.</p>
+<pre class="term">$ curl -i "http://localhost:3000/api/produtos?limite=2&sabor=p%C3%A3o"
+
+HTTP/1.1 200 OK
+content-type: application/json
+
+{"produtos":[{"id":1,"nome":"Pão francês"},{"id":3,"nome":"Pão de queijo"}]}
+
+$ curl -i "http://localhost:3000/api/produtos?limite=abc"
+
+HTTP/1.1 400 Bad Request
+content-type: application/json
+
+{"erro":"limite precisa ser número"}</pre>
+<p>No primeiro comando, repare nas aspas: sem elas, o shell entenderia o <code>&amp;</code> como “rode o
+comando em segundo plano” e a sua URL chegaria cortada em <code>?limite=2</code>, sem o sabor. No segundo,
+repare no status: 400 com uma frase clara, em vez de uma lista vazia com 200. Essa diferença é o que separa
+uma API que ajuda quem chama de uma API que esconde o problema.</p>
+<p>E se você quiser ver o que o handler recebeu, sem adivinhar: devolva os valores lidos numa rota de
+depuração, ou registre no terminal com <code>console.log(request.url)</code>. O log do
+<code>npm run dev</code> mostra a URL completa, já codificada — a melhor forma de descobrir se o problema é
+no cliente que montou a URL ou no handler que leu.</p>
+
+<h2>9. As armadilhas que aparecem no primeiro mês</h2>
+<p>Três erros se repetem em toda API nova, e todos os três têm a ver com a fronteira entre texto e dado.
+Vale reconhecê-los pelo sintoma, porque o código parece certo quando você olha.</p>
+<div class="cenario">
+<p class="cen-titulo">“O filtro não funciona quando tem acento”</p>
+<p>O cliente está mandando <code>?sabor=pão</code> sem codificar, o navegador codifica na saída e o valor
+chega certo; mas em algum lugar do caminho alguém chamou <code>encodeURIComponent</code> duas vezes. O
+resultado é <code>p%C3%A3o</code> literal, que não casa com <code>pão</code>. No terminal,
+<code>console.log(request.url)</code> mostra a URL crua: se você vê <code>%25</code>, é codificação dupla.
+Codifique no cliente e deixe o servidor só decodificar.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“O número virou texto e a soma concatenou”</p>
+<p>O clássico <code>"2" + 1 = "21"</code>. Veio da query, logo é texto; <code>Number()</code> resolve, e
+<code>??</code> cuida do ausente. Se a sua conta está estranha, imprima <code>typeof</code> do valor antes de
+acusar o banco. O <code>typeof</code> é a ferramenta mais barata que existe para esse tipo de bug.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“Mudei a query e a resposta não mudou”</p>
+<p>Aqui quem engana é o cache do navegador, não o Next — desde a versão 15, o GET de uma route handler não é
+mais cacheado por padrão. Se a resposta veio igual, teste com <code>curl</code> ou com a aba anônima antes de
+mexer no código. Se o <code>curl</code> mostra a resposta certa e o navegador não, é cache do lado do
+cliente, e a solução é <code>cache: "no-store"</code> no <code>fetch</code>.</p>
+</div>
+
+<h2>10. O checklist de toda rota com URL variável</h2>
+<p>Juntando as duas gavetas, o handler que a Ana escreve tem sempre o mesmo esqueleto. Primeiro separa: o
+que identifica vem do <code>params</code>, o que ajusta vem do <code>searchParams</code>. Depois converte:
+cada valor que precisa ser número passa por <code>Number</code> e por <code>Number.isInteger</code>. Depois
+valida a faixa, com teto e com piso. Depois procura o recurso e responde 404 se ele não existe. E só então
+monta a resposta, com os dados já limpos.</p>
+<p>Esse esqueleto tem uma consequência boa: a rota fica previsível. Um cliente que chama
+<code>/api/produtos?limite=2&amp;page=3</code> sabe que recebe no máximo dois itens, que a página 3 existe ou
+não, e que erro vem com status 400 e uma frase. Previsibilidade é o que permite ao front tratar todas as
+rotas com o mesmo componente de erro.</p>
+<p>Vale também pensar em quem consome a API antes de inventar parâmetro. <code>limite</code> ou
+<code>per_page</code>? <code>page</code> ou <code>offset</code>? Não existe resposta certa universal, mas
+existe consistência: escolha um nome e use em todas as rotas da padaria. Cada nome diferente é uma linha a
+mais no front e uma chance a mais de erro de digitação.</p>
+<p>Por último, um hábito que economiza horas: teste a URL estranha. <code>?limite=0</code>,
+<code>?limite=-1</code>, <code>?limite=abc</code>, <code>?limite=999999</code>, <code>?limite</code> sem
+valor, o id que não existe, o id com letra. Se todos esses casos respondem com um status coerente e uma
+mensagem em português, a sua rota está pronta para o mundo — que é exatamente onde ela vai rodar.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a leitura da query</p>
+<div class="ex-code">const { searchParams } = new URL(request.url);
+const bruto = searchParams.<input data-answer="get">("limite");
+const limite = Number(bruto <input data-answer="??"> 10);
+if (!Number.isInteger(limite)) {
+  return Response.json({ erro: "limite inválido" }, { status: 400 });
+}</div>
+<p class="ex-dica">Dica: o método que pega uma chave da query é <code>get</code>, e o operador que só troca
+quando o valor é <code>null</code> ou <code>undefined</code> é <code>??</code> — não confunda com
+<code>||</code>, que trocaria também o zero.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Qual informação pertence à query string, e não ao caminho?</p>
+<label><input type="radio" name="q1"> o identificador do produto que você quer</label>
+<label><input type="radio" name="q1"> o nome da pasta que responde</label>
+<label><input type="radio" name="q1"> quantos itens e em que ordem você quer</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. O que <code>searchParams.get("limite")</code> devolve
+quando a URL é <code>/api/produtos</code>?</p>
+<label><input type="radio" name="q2"> <code>null</code></label>
+<label><input type="radio" name="q2"> <code>"0"</code></label>
+<label><input type="radio" name="q2"> <code>undefined</code></label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Por que <code>const { id } = await params</code> e não
+<code>params.id</code> direto?</p>
+<label><input type="radio" name="q3"> porque <code>params</code> só existe em páginas</label>
+<label><input type="radio" name="q3"> porque <code>params</code> é uma promessa e precisa ser esperada</label>
+<label><input type="radio" name="q3"> porque o ESLint do Next exige o <code>await</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>A URL tem duas gavetas: o caminho identifica o recurso e a query ajusta a resposta. O caminho variável
+mora numa pasta com colchetes (<code>app/api/produtos/[id]/route.js</code>) e chega no segundo argumento do
+handler, em <code>params</code> — que é uma promessa e pede <code>await</code>. A query chega em
+<code>new URL(request.url).searchParams</code> (ou <code>request.nextUrl.searchParams</code>, no atalho do
+Next), com <code>get</code> para uma chave, <code>getAll</code> para chave repetida e <code>has</code> para
+só saber se existe. <code>get</code> devolve <code>null</code> quando a chave não veio, e todo valor que
+vem da URL é texto: converta com <code>Number</code>, confira com <code>Number.isInteger</code> e valide a
+faixa com piso e teto antes de usar. Dê padrão com <code>??</code>, não com <code>||</code>, e lembre que
+<code>?limite=</code> chega como string vazia, não como ausente. O <code>searchParams</code> já decodifica
+acento e <code>+</code>; codificar duas vezes é o que quebra filtro com acento. Nada disso existe em
+<code>page.jsx</code>: na página, a query chega na prop <code>searchParams</code>, também uma promessa. E
+valor que não passa na validação responde 400 com uma frase que diga qual parâmetro está errado — nunca uma
+lista vazia com 200.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

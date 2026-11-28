@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login simples | Guia Next.js</title>
+<meta name="description" content="Login simples no Next.js: formulário com Server Action, conferência de senha com resumo, mensagem genérica, criação do cookie de sessão, redirect seguro e logout.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Login <span class="hl">simples</span>: entrar e sair</h1>
+<p class="intro">A Ana já tem crachá, ficha e validade. Falta a porta de entrada: a tela onde a cliente
+digita e-mail e senha, o código que confere se a senha está certa e o instante em que a sessão nasce. Um
+login parece fácil — dois campos e um botão — e é onde se concentram os erros mais caros de um site: senha
+viajando na URL, senha guardada em texto puro, mensagem que conta quem tem conta na padaria, redirecionamento
+que leva a pessoa para um site estranho. Nesta aula a Ana monta a tela de entrar com Server Action, confere
+senha sem nunca guardá-la, cria o cookie de sessão e escreve o botão de sair.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o formulário de login tem de ser <code>POST</code> e não <code>GET</code>.</li>
+  <li>Como uma Server Action recebe os campos com <code>FormData</code>.</li>
+  <li>Como conferir senha comparando resumos, sem guardar a senha.</li>
+  <li>Por que a mensagem de erro precisa ser sempre a mesma.</li>
+  <li>Como criar a sessão e redirecionar sem cair em <em>open redirect</em>.</li>
+  <li>Como proteger a página e como sair de verdade.</li>
+</ul>
+</div>
+
+<h2>1. A tela de entrar</h2>
+<p>A tela tem dois campos e um botão. O campo de e-mail é <code>type="email"</code>, o de senha é
+<code>type="password"</code> — que troca os caracteres por bolinhas e impede que alguém leia por cima do
+ombro. O formulário aponta para uma <strong>Server Action</strong>: uma função que roda no servidor quando o
+botão é apertado. Não há <code>fetch</code>, não há estado no cliente, não há <code>onSubmit</code>. O
+formulário funciona até com o JavaScript desligado.</p>
+<p>O método é <code>POST</code>, e isso não é detalhe. Em um formulário <code>GET</code>, os campos viram
+pedaços da URL — <code>/entrar?email=ana@loja.test&amp;senha=segredo</code>. A senha passa a aparecer no
+histórico do navegador, no autocompletar, no log do servidor, no <em>Referer</em> enviado ao próximo site e
+em qualquer proxy no caminho. É um dos erros mais antigos da web e ainda aparece em tutorial por aí. Toda vez
+que o formulário carrega dado sensível, ele é <code>POST</code>.</p>
+<pre class="syntax">// app/entrar/page.jsx
+import { entrar } from "./actions";
+
+export default function Entrar() {
+  return (
+    &lt;form action={entrar}&gt;
+      &lt;label htmlFor="email"&gt;E-mail&lt;/label&gt;
+      &lt;input id="email" name="email" type="email" autoComplete="email" required /&gt;
+
+      &lt;label htmlFor="senha"&gt;Senha&lt;/label&gt;
+      &lt;input id="senha" name="senha" type="password"
+             autoComplete="current-password" required /&gt;
+
+      &lt;button type="submit"&gt;Entrar&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}
+</pre>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Campo</th><th><code>type</code></th><th><code>name</code></th><th><code>autoComplete</code></th></tr></thead>
+<tbody>
+<tr><td>e-mail</td><td><code>email</code></td><td><code>email</code></td><td><code>email</code></td></tr>
+<tr><td>senha</td><td><code>password</code></td><td><code>senha</code></td><td><code>current-password</code></td></tr>
+<tr><td>“continuar conectado”</td><td><code>checkbox</code></td><td><code>lembrar</code></td><td>—</td></tr>
+<tr><td>botão</td><td><code>submit</code></td><td>—</td><td>—</td></tr>
+</tbody>
+</table>
+</div>
+<p>O atributo <code>name</code> é o que dá nome ao campo no <code>FormData</code>. Sem ele, o valor chega no
+servidor sem etiqueta e você não consegue ler. O <code>autoComplete</code> ajuda o gerenciador de senhas a
+saber o que preencher; <code>current-password</code> diz “esta é a senha de quem já tem conta”, enquanto
+<code>new-password</code> seria para cadastro. E o <code>required</code> evita o envio vazio antes mesmo de
+chegar ao servidor.</p>
+
+<h2>2. A action que recebe o formulário</h2>
+<p>A action é uma função <code>async</code> marcada com <code>"use server"</code>, no topo do arquivo ou
+dentro da função. Ela recebe o <code>FormData</code> e faz o trabalho: lê os campos, procura a conta, confere
+a senha, cria a sessão e redireciona. Se algo falhar, ela não devolve HTML nem JSON: devolve uma mensagem de
+erro que a tela mostra.</p>
+<dl class="anatomy">
+<dt><code>"use server"</code></dt>
+<dd>A marca que transforma a função em Server Action. Ela roda no servidor, mesmo sendo chamada de um
+formulário no navegador.</dd>
+<dt><code>formData.get("email")</code></dt>
+<dd>Lê o valor de um campo pelo atributo <code>name</code>. Devolve texto ou <code>null</code>.</dd>
+<dt><code>redirect("/painel")</code></dt>
+<dd>Manda o navegador para outro caminho. No Next, ele lança uma exceção interna — por isso nunca dentro de
+<code>try/catch</code>.</dd>
+<dt><code>resumo</code></dt>
+<dd>O resultado de uma função de hash aplicada à senha. É isso que fica no banco, nunca a senha.</dd>
+<dt><code>mensagem genérica</code></dt>
+<dd>“E-mail ou senha inválidos”, igual para os dois casos. Não conta se o e-mail existe.</dd>
+<dt><code>cookies()</code></dt>
+<dd>Dentro da action, pode escrever. É aqui que o <code>sid</code> da sessão nasce.</dd>
+<dt><code>sessão</code></dt>
+<dd>O registro que a action cria e que as páginas consultam para saber quem está logado.</dd>
+<dt><code>rate limit</code></dt>
+<dd>O limite de tentativas por IP e por conta. Sem ele, um script testa mil senhas por minuto.</dd>
+</dl>
+<p>Repare no que a action <em>não</em> faz: ela não decide se a pessoa pode ver o painel, não monta HTML e
+não guarda a senha em lugar nenhum. Ela só responde a uma pergunta — “esta senha confere com esta conta?” — e,
+se a resposta for sim, cria o crachá.</p>
+
+<h2>3. Conferir a senha sem guardar a senha</h2>
+<p>O banco da padaria tem uma tabela de clientes com e-mail e um campo chamado <code>senha_hash</code>. Não
+existe coluna “senha”. A senha que a cliente digita nunca é gravada: no cadastro, o servidor aplica uma
+função de resumo (hash) e guarda o resultado; no login, aplica a mesma função na senha digitada e compara os
+dois resumos. Se baterem, a senha estava certa. Se o banco vazar, ninguém lê as senhas — só os resumos.</p>
+<p>Duas escolhas importam aqui. A primeira é a função: use as feitas para senha, como <code>scrypt</code>
+(nativo do Node), <code>bcrypt</code> ou <code>argon2</code>. Um <code>sha256</code> simples é rápido demais,
+e rapidez é exatamente o que um invasor quer para testar bilhões de palpites. A segunda é o <em>salt</em>:
+cada senha recebe um valor aleatório antes do resumo, para que duas pessoas com a mesma senha tenham resumos
+diferentes. As bibliotecas de senha já fazem isso sozinhas — não invente a sua.</p>
+<p>A caixa abaixo simplifica o resumo de propósito, para você ver a <em>lógica</em> da comparação. O erro da
+versão inicial é o mais comum de todos: procurar a conta pelo e-mail e considerar que achou a pessoa, sem
+conferir a senha. Qualquer senha entra.</p>
+
+<div class="trynext" data-goal="texto:senha incorreta">
+  <p class="try-task">A função acha a conta pelo e-mail e já diz “bem-vinda”, sem olhar a senha. Compare o
+  resumo da senha digitada com o resumo guardado e recuse a tentativa errada com
+  <code>senha incorreta</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function resumir(texto) {
+  let total = 0;
+  for (const letra of texto) {
+    total = (total * 31 + letra.charCodeAt(0)) % 100000;
+  }
+  return "h" + total;
+}
+
+const contas = [
+  { email: "ana@loja.test", senhaHash: resumir("segredo") }
+];
+
+function conferir(email, senha) {
+  const conta = contas.find(function (c) { return c.email === email; });
+  if (!conta) return "e-mail ou senha inválidos";
+  return "bem-vinda, " + conta.email;
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;senha certa: {conferir("ana@loja.test", "segredo")}&lt;/li&gt;
+      &lt;li&gt;senha errada: {conferir("ana@loja.test", "chute")}&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;senha certa: bem-vinda, ana@loja.test&lt;/li&gt;&lt;li&gt;senha errada: bem-vinda, ana@loja.test&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function resumir(texto) {
+  let total = 0;
+  for (const letra of texto) {
+    total = (total * 31 + letra.charCodeAt(0)) % 100000;
+  }
+  return "h" + total;
+}
+
+const contas = [
+  { email: "ana@loja.test", senhaHash: resumir("segredo") }
+];
+
+function conferir(email, senha) {
+  const conta = contas.find(function (c) { return c.email === email; });
+  if (!conta) return "e-mail ou senha inválidos";
+  if (resumir(senha) !== conta.senhaHash) return "senha incorreta";
+  return "bem-vinda, " + conta.email;
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;senha certa: {conferir("ana@loja.test", "segredo")}&lt;/li&gt;
+      &lt;li&gt;senha errada: {conferir("ana@loja.test", "chute")}&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>for (const letra of texto)</code> percorre a string e o <code>charCodeAt(0)</code> pega o código
+de cada caractere. É um resumo didático: serve para mostrar que a comparação acontece entre resumos, nunca
+entre senhas. Em produção, troque a função por <code>scrypt</code> com <em>salt</em> e compare com uma
+função de tempo constante, porque comparar strings comuns com <code>===</code> pode vazar informação pelo
+tempo de resposta.</p>
+
+<h2>4. A mensagem que não entrega o cadastro</h2>
+<p>Quando o login falha, existem dois casos diferentes: o e-mail não existe, ou existe e a senha está errada.
+O instinto é ajudar — “e-mail não encontrado” para o primeiro, “senha incorreta” para o segundo. Não faça
+isso. Essas mensagens transformam a tela de login em um verificador de contas: qualquer pessoa digita
+e-mails até descobrir quem é cliente da padaria. Com a lista em mãos, o ataque deixa de ser cego.</p>
+<p>A resposta certa é uma só para os dois casos: <em>“E-mail ou senha inválidos”</em>. Mesmo texto, mesmo
+status, mesmo tempo de resposta — o ideal é até gastar o mesmo tempo calculando o resumo de uma senha falsa
+quando o e-mail não existe, para que o relógio não entregue a diferença. Parece paranoia; é o padrão.</p>
+<p>Junto com a mensagem genérica vem o limite de tentativas. Sem limite, um script testa senhas comuns até
+achar. O limite pode ser por IP, por conta ou pelos dois: depois de cinco erros em um minuto para o mesmo
+e-mail, espere. Depois de vinte para o mesmo IP, bloqueie por um tempo. E registre as tentativas — não a
+senha digitada, nunca, mas o e-mail alvo, o IP e o horário, para perceber um ataque em andamento.</p>
+<div class="warning">
+<strong>Nunca registre a senha</strong>
+<p>Nem no log, nem em analytics, nem em mensagem de erro, nem em “dados do formulário” que você salva para
+depurar. Senha só existe na memória, pelo tempo de calcular o resumo. Um <code>console.log(formData)</code>
+esquecido no código é uma senha em texto puro em produção.</p>
+</div>
+
+<h2>5. Depois do login: o crachá nasce</h2>
+<p>Senha conferida, chegou a hora de criar a sessão. A action chama a função <code>entrar</code> da aula
+anterior, que gera um <code>sid</code> novo, grava a ficha e escreve o cookie. Depois, redireciona para o
+painel. A ordem importa: primeiro o cookie, depois o <code>redirect</code> — porque o redirecionamento
+interrompe a execução da função. Se você redirecionar antes, o cookie nunca sai.</p>
+<p>O <code>redirect</code> do Next funciona lançando uma exceção especial, que ele mesmo captura e transforma
+em resposta <code>303</code> com o header <code>Location</code>. Isso tem uma consequência prática que
+derrubou muita gente: <strong>não coloque <code>redirect</code> dentro de <code>try/catch</code></strong>. O
+<code>catch</code> pega a exceção antes do Next, engole, e a pessoa fica na tela de login sem entender. Se
+precisar de <code>try/catch</code> em volta da consulta ao banco, chame o <code>redirect</code> depois do
+bloco.</p>
+<p>Na caixa abaixo, a action simplificada devolve justamente o que sairia na resposta: o status, o header
+<code>Location</code> e o <code>Set-Cookie</code>. A versão inicial autentica e não cria crachá nenhum — a
+cliente entra no painel e é expulsa no pedido seguinte.</p>
+
+<div class="trynext" data-goal="texto:Set-Cookie: sid=abc123;;texto:Location: /painel">
+  <p class="try-task">O login confere a senha, mas não cria sessão: a resposta não tem
+  <code>Set-Cookie</code> e o destino não está definido. Acrescente o crachá <code>sid=abc123</code> e o
+  <code>Location: /painel</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function responder(senhaCerta) {
+  if (!senhaCerta) {
+    return ["HTTP/1.1 200 OK", "Location: /entrar"];
+  }
+  return ["HTTP/1.1 303 See Other"];
+}
+
+export default function Home() {
+  const linhas = responder(true);
+  return (
+    &lt;ul&gt;
+      {linhas.map(function (linha) {
+        return &lt;li key={linha}&gt;{linha}&lt;/li&gt;;
+      })}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;HTTP/1.1 303 See Other&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function responder(senhaCerta) {
+  if (!senhaCerta) {
+    return ["HTTP/1.1 200 OK", "Location: /entrar"];
+  }
+  return [
+    "HTTP/1.1 303 See Other",
+    "Location: /painel",
+    "Set-Cookie: sid=abc123; Path=/; HttpOnly; SameSite=Lax"
+  ];
+}
+
+export default function Home() {
+  const linhas = responder(true);
+  return (
+    &lt;ul&gt;
+      {linhas.map(function (linha) {
+        return &lt;li key={linha}&gt;{linha}&lt;/li&gt;;
+      })}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>O status <code>303</code> é o certo para “terminei de processar o formulário, vá para outra página”. Ele
+diz ao navegador para trocar o método: o próximo pedido é <code>GET</code>, e recarregar a página não reenvia
+a senha. Um <code>200</code> com HTML de painel também funciona, mas aí o endereço continua
+<code>/entrar</code> e o botão “atualizar” vira uma re-submissão.</p>
+
+<h2>6. O destino que veio da URL</h2>
+<p>Um login bem feito lembra para onde a pessoa ia. A cliente abre <code>/painel/pedidos</code>, é mandada
+para <code>/entrar?de=/painel/pedidos</code> e, depois de entrar, volta para lá. O parâmetro
+<code>de</code> é uma conveniência — e uma porta, se usada sem cuidado. Se a action fizer
+<code>redirect(de)</code> direto, um link como <code>/entrar?de=https://site-malicioso.test</code> leva a
+cliente para o site do invasor <em>depois</em> de ela digitar a senha na padaria. Esse é o
+<strong>open redirect</strong>, e ele é usado em phishing justamente porque o primeiro clique é legítimo.</p>
+<p>A defesa é validar o destino com três regras: tem de começar com <code>/</code>; não pode começar com
+<code>//</code> (que o navegador interpreta como outro domínio); e não pode conter <code>:</code> antes da
+primeira barra. Na dúvida, ignore o parâmetro e mande para o painel. Um destino perdido é um incômodo; um
+redirecionamento aberto é um problema de segurança.</p>
+
+<div class="trynext" data-goal="texto:destino: /painel">
+  <p class="try-task">A action aceita qualquer destino que venha na URL, inclusive
+  <code>https://site-malicioso.test</code>. Aceite só caminho interno que comece com uma barra e devolva
+  <code>destino: /painel</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const parametros = { de: "https://site-malicioso.test" };
+
+function destinoSeguro(de) {
+  return de ?? "/painel";
+}
+
+export default function Home() {
+  const destino = destinoSeguro(parametros.de);
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;destino: {destino}&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;destino: https://site-malicioso.test&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const parametros = { de: "https://site-malicioso.test" };
+
+function destinoSeguro(de) {
+  if (!de) return "/painel";
+  if (!de.startsWith("/") || de.startsWith("//")) return "/painel";
+  if (de.indexOf(":") !== -1) return "/painel";
+  return de;
+}
+
+export default function Home() {
+  const destino = destinoSeguro(parametros.de);
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;destino: {destino}&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Com <code>de=/painel/pedidos</code>, a função devolve o caminho e a cliente volta para onde estava. Com
+qualquer coisa estranha, devolve <code>/painel</code>. Note que a validação é uma <em>lista do que aceita</em>
+(caminho interno), e não uma lista do que recusa — listas de recusa sempre esquecem um caso.</p>
+
+<h2>7. Sair e expirar</h2>
+<p>O botão de sair é uma action que chama <code>sair()</code>: apaga a ficha no servidor e manda o navegador
+esquecer o cookie. Depois, redireciona para <code>/entrar</code>. Simples, e mesmo assim cheio de armadilhas.
+A primeira é apagar só o cookie, que você já viu. A segunda é o botão ser um link <code>GET</code>: um
+<code>&lt;link rel="prefetch"&gt;</code>, um antivírus ou um scanner de e-mail pode visitar a URL e deslogar a pessoa sem ela
+pedir. Logout que muda estado é <code>POST</code>, com formulário e botão.</p>
+<p>A terceira armadilha é esquecer a expiração. A sessão da padaria dura oito horas; depois disso, a próxima
+página deve encontrar <code>null</code> em <code>sessaoAtual()</code> e mandar para o login com uma mensagem
+tranquila (“sua sessão expirou, entre de novo”). Sessão vencida não é erro: é rotina. Trate como estado
+normal, e não como tela de falha.</p>
+<p>Quando a pessoa troca a senha, faça mais do que atualizar o campo: apague todas as sessões daquele
+cliente e crie uma nova para o navegador da vez. É a diferença entre “mudei a fechadura” e “mudei a fechadura
+e recolhi as cópias da chave”.</p>
+
+<h2>8. Protegendo a página</h2>
+<p>Quem chega em <code>/painel</code> sem sessão não pode ver nada. A defesa fica no servidor, no lugar mais
+alto possível: um <code>layout.jsx</code> do grupo protegido, ou a própria página, chama
+<code>sessaoAtual()</code> e redireciona se vier <code>null</code>. Colocar a checagem no layout garante que
+todas as páginas filhas herdem a proteção sem repetir código.</p>
+<p>Existe um atalho, o middleware, que roda antes da página e pode redirecionar sem renderizar nada — é a
+próxima aula. Vale saber desde já que o middleware não substitui a checagem na página: ele olha o cookie, não
+a sessão. Um cookie pode existir e estar vencido. A regra de ouro é <strong>defender no fundo</strong>: a
+página que mostra o dado confere se aquela pessoa pode ver aquele dado, mesmo que o middleware já tenha
+deixado passar.</p>
+<p>E há a autorização, que é diferente de autenticação. Sessão responde “quem é”; autorização responde “o que
+pode”. A Ana é cliente e pode ver os próprios pedidos; o funcionário do balcão pode ver os pedidos do dia;
+ninguém além do dono pode mudar preço. Essas regras vão na consulta ao banco, com o id da sessão como
+filtro — nunca só na tela.</p>
+
+<h2>9. Os erros que custam caro</h2>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Padrão errado</th><th>O que quebra</th><th>O certo</th></tr></thead>
+<tbody>
+<tr><td>formulário <code>GET</code></td><td>senha na URL, no histórico e no log</td><td><code>POST</code> com Server Action</td></tr>
+<tr><td>senha em texto no banco</td><td>vazou o banco, vazaram as senhas</td><td>resumo com <code>scrypt</code> e <em>salt</em></td></tr>
+<tr><td>“e-mail não encontrado”</td><td>revela quem tem conta</td><td>mensagem única para os dois casos</td></tr>
+<tr><td><code>redirect(de)</code> direto</td><td>phishing com a marca da padaria</td><td>só caminho interno que começa com <code>/</code></td></tr>
+<tr><td>logout por link</td><td>scanner desloga a cliente</td><td>formulário <code>POST</code> com action</td></tr>
+<tr><td>sessão sem prazo</td><td>crachá eterno no notebook perdido</td><td>prazo curto e renovação</td></tr>
+</tbody>
+</table>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A senha aparece no terminal</p>
+<p>Você testa o login e o <code>next dev</code> mostra a senha na URL. Ela está no log porque o formulário é
+<code>GET</code>:</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ GET /entrar?email=ana@loja.test&senha=segredo 200 in 31ms
+</pre>
+<p>A linha tem tudo que um invasor precisa, e ela vai para o arquivo de log do servidor.</p>
+<p>Além de trocar para <code>POST</code>, limpe o terminal e considere a senha vazada — ela
+pode ter ido para arquivos de log e para o histórico do shell.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O <code>redirect</code> dentro do <code>try/catch</code></p>
+<p>A action tem <code>try { ... redirect("/painel") } catch (e) { return "erro" }</code>. O
+<code>redirect</code> lança, o <code>catch</code> engole, e a tela mostra “erro” mesmo com a senha certa. O
+conserto é mover o <code>redirect</code> para depois do bloco, ou tratar o erro antes de redirecionar.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Login funciona e a sessão “some”</p>
+<p>A action cria a sessão, mas a página seguinte não acha. Quase sempre é o cookie sem <code>Path=/</code>,
+ou com <code>Secure</code> em <code>http</code>, ou com <code>SameSite</code> incompatível com o domínio do
+painel. Confira a aba Application do navegador: se o cookie não está lá, a resposta não o mandou; se está e
+não é enviado, alguma opção está impedindo.</p>
+</div>
+
+<h2>10. Checklist de um login honesto</h2>
+<p>Antes de considerar a tela pronta, passe a lista. O formulário é <code>POST</code>? Os campos têm
+<code>name</code> e o de senha é <code>type="password"</code>? A action confere e-mail <em>e</em> senha? A
+senha é comparada por resumo, com função feita para isso? A mensagem de erro é a mesma nos dois casos? Existe
+limite de tentativas? O sucesso cria um <code>sid</code> novo, grava o cookie com <code>HttpOnly</code> e
+redireciona para um destino validado? O logout apaga dos dois lados e é <code>POST</code>? A página protegida
+confere a sessão de novo? Se todas as respostas forem sim, o login está melhor que a média da internet.</p>
+<pre class="term">$ curl -i -X POST http://localhost:3000/entrar \
+    -d "email=ana@loja.test" -d "senha=chute"
+
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+
+E-mail ou senha inválidos
+
+$ curl -i -X POST http://localhost:3000/entrar \
+    -d "email=ana@loja.test" -d "senha=segredo"
+
+HTTP/1.1 303 See Other
+location: /painel
+set-cookie: sid=7f3c9a1e-4b2d-4c8a-9f31-2a6e0d5b8c47; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax
+</pre>
+<p>Os dois casos têm o mesmo formato de resposta: uma página com a mensagem. A diferença está no sucesso, que
+não devolve página nenhuma — devolve um redirecionamento e um crachá. É esse contraste que o navegador
+transforma em “entrou”.</p>
+<p>Com a tela de entrar pronta, a padaria já tem o ciclo completo: a cliente digita, a action confere, a
+sessão nasce, as páginas leem e o botão de sair apaga. Falta o atalho que evita renderizar páginas para quem
+nem tem crachá. Na próxima aula, o <code>middleware.js</code>.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a action de entrar</p>
+<div class="ex-code">"use server";
+
+export async function entrar(formData) {
+  const email = formData.get("email");
+  const senha = formData.get("<input data-answer="senha">");
+  const conta = await acharConta(email);
+  if (!conta || resumir(senha) !== conta.senhaHash) {
+    return "E-mail ou senha inválidos";
+  }
+  await criarSessao(conta);
+  <input data-answer="redirect">("/painel");
+}</div>
+<p class="ex-dica">Dica: o primeiro é o nome do campo de senha do formulário; o segundo é a função do Next
+que manda o navegador para outra página. Ela interrompe a execução, então vem sempre no fim.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Por que o formulário de login não pode ser
+<code>GET</code>?</p>
+<label><input type="radio" name="q1"> porque o Next não aceita formulário sem JavaScript</label>
+<label><input type="radio" name="q1"> porque o banco não recebe <code>GET</code></label>
+<label><input type="radio" name="q1"> porque a senha iria na URL, no histórico e nos logs</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. O e-mail não existe no banco. Qual mensagem mostrar?</p>
+<label><input type="radio" name="q2"> “e-mail não encontrado, cadastre-se”</label>
+<label><input type="radio" name="q2"> “e-mail ou senha inválidos”, igual ao caso de senha errada</label>
+<label><input type="radio" name="q2"> “senha incorreta, tente de novo”</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que fica guardado na coluna de senha do banco?</p>
+<label><input type="radio" name="q3"> o resumo (hash) da senha, com salt</label>
+<label><input type="radio" name="q3"> a senha em texto puro, para poder recuperar</label>
+<label><input type="radio" name="q3"> a senha criptografada, que o site consegue desfazer</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Login é um formulário <code>POST</code> apontando para uma Server Action; com <code>GET</code>, a senha
+viaja na URL. A action lê <code>FormData</code>, procura a conta, compara o resumo da senha digitada com o
+resumo guardado — <code>scrypt</code> com <em>salt</em>, nunca texto puro — e, se bater, cria um
+<code>sid</code> novo, grava o cookie com <code>HttpOnly</code> e <code>SameSite</code> e chama
+<code>redirect</code> fora de qualquer <code>try/catch</code>. A mensagem de erro é sempre a mesma, para não
+revelar quem tem conta, e o limite de tentativas segura o teste de senhas. O destino guardado em
+<code>de</code> só vale se for caminho interno começando com uma barra. Logout é action, apaga cookie e
+ficha, e a página protegida confere a sessão de novo. Na próxima aula, o middleware que faz essa checagem
+antes de a página começar a renderizar.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

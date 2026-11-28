@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lazy e Suspense | Guia Next.js</title>
+<meta name="description" content="React.lazy e Suspense na prática: carregar um componente só quando ele entra na tela, escolher um fallback honesto, respeitar a ordem do HTML e usar o loading.jsx.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Esperar sem travar com <span class="hl">lazy e Suspense</span></h1>
+<p class="intro">Na aula anterior a Ana aprendeu a pedir um pedaço de código sob demanda. Agora ela quer
+entender o que acontece <em>enquanto</em> esse pedaço não chega — e é aí que entram duas peças do React:
+<code>lazy</code>, que declara “este componente ainda não está aqui”, e <code>Suspense</code>, que declara
+“enquanto ele não está, mostre isto no lugar”. Juntas, elas transformam uma página que trava em uma página
+que aparece em pedaços, na ordem em que os pedaços ficam prontos. A padaria da Ana tem uma vitrine, um
+estoque e um relatório de vendas; cada um chega na hora que pode, e nenhum segura o outro.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que <code>React.lazy</code> faz e por que ele precisa de um <code>Suspense</code> por perto.</li>
+  <li>Como escolher um <code>fallback</code> que informa sem empurrar a página.</li>
+  <li>Por que a ordem dos elementos no HTML decide quem aparece primeiro.</li>
+  <li>O que o <code>loading.jsx</code> faz sozinho, sem você escrever <code>Suspense</code>.</li>
+  <li>Os três erros que aparecem no console na primeira semana.</li>
+  <li>Como medir a espera no navegador em vez de adivinhar.</li>
+</ul>
+</div>
+
+<h2>1. A espera que hoje é da página inteira</h2>
+<p>Existe uma diferença enorme entre “o site está lento” e “o site está esperando uma coisa só”. Na
+padaria, a home mostra três blocos: a vitrine (uma foto e o nome do pão do dia), o estoque (quantos pães
+ainda há) e o relatório de vendas (um gráfico pesado). Se o gráfico demora, o cliente não vê nem o nome do
+pão — porque o navegador só pinta a página quando tem tudo. Esse é o comportamento antigo, o do
+“carregando” de tela branca.</p>
+<p>O React 18 mudou isso com uma ideia simples de enunciar e difícil de dominar: uma parte da tela pode
+estar <strong>pendente</strong> sem segurar o resto. Você marca o pedaço que pode esperar, diz o que
+mostrar no lugar dele e segue a vida. O navegador pinta o que já tem, o servidor manda o que já deu, e o
+resto chega depois. É isso que o par <code>lazy</code> + <code>Suspense</code> escreve no código, e é
+isso que o Next usa por baixo do <code>next/dynamic</code>, do <code>loading.jsx</code> e do streaming de
+páginas.</p>
+<p>Vale separar duas esperas que o iniciante confunde. A primeira é a do <strong>servidor</strong>: ele
+monta o HTML e pode ir mandando pedaços conforme ficam prontos. A segunda é a do
+<strong>navegador</strong>: ele recebe esse HTML, desenha, e depois baixa o JavaScript que torna a página
+interativa. As duas usam as mesmas palavras (<code>Suspense</code>, <code>fallback</code>), mas acontecem
+em máquinas diferentes. Quando você abre o “ver código-fonte” e o bloco não está lá, o problema é a
+primeira espera; quando o bloco está lá e o botão não responde, o problema é a segunda.</p>
+<p>Antes de ver código, fixe o vocabulário: <strong>lazy</strong> é o componente que ainda não chegou;
+<strong>limite</strong> (<em>boundary</em>) é a fronteira que decide o que espera junto;
+<strong>fallback</strong> é o que aparece nesse lugar enquanto a espera dura. Três palavras, três papéis —
+e confundir os três é a origem de quase todo bug desta aula.</p>
+
+<h2>2. <code>React.lazy</code>: o componente que chega depois</h2>
+<p><code>lazy</code> recebe uma função que devolve uma promessa de módulo — o mesmo
+<code>import()</code> que você já conhece — e devolve um componente. A diferença em relação ao
+<code>dynamic</code> é o endereço: <code>lazy</code> vem do <code>react</code>, é React puro, e por isso
+funciona em qualquer projeto React, com ou sem Next. A diferença prática é que o <code>lazy</code>
+<strong>exige</strong> um <code>&lt;Suspense&gt;</code> em volta; sem ele, o React reclama e a tela
+quebra.</p>
+<p>Repare no formato: <code>lazy</code> não recebe o módulo, recebe a <em>função</em> que devolve a
+promessa. É a mesma pegadinha do <code>dynamic</code>, e ela existe pelo mesmo motivo: quem decide a hora
+de pedir o arquivo é o React, não você.</p>
+
+<dl class="anatomy">
+<dt>lazy(fn)</dt>
+<dd>Devolve um componente que só executa quando aparece na tela. A função precisa devolver
+<code>import("…")</code>, nunca o resultado dele.</dd>
+<dt>&lt;Suspense&gt;</dt>
+<dd>O limite. Tudo que está dentro dele pode esperar; tudo que está fora não espera.</dd>
+<dt>fallback</dt>
+<dd>A prop que diz o que renderizar enquanto o conteúdo de dentro não está pronto. Aceita qualquer JSX,
+inclusive <code>null</code>.</dd>
+<dt>children</dt>
+<dd>O conteúdo que pode esperar. É aqui que o componente <code>lazy</code> entra — não no
+<code>fallback</code>.</dd>
+<dt>Pendente (suspender)</dt>
+<dd>O estado de um componente que ainda não pode renderizar. Quem trata esse estado é o limite mais
+próximo.</dd>
+</dl>
+
+<h2>3. <code>&lt;Suspense&gt;</code>: o limite que segura a espera</h2>
+<p>O <code>Suspense</code> é uma etiqueta invisível no HTML final: ele não vira <code>&lt;div&gt;</code>,
+não ocupa espaço, não estiliza nada. Ele só marca uma região. Se o conteúdo de dentro estiver pronto, o
+leitor vê o conteúdo; se não estiver, vê o <code>fallback</code>. Isso significa que o
+<code>fallback</code> <em>não aparece nunca</em> quando tudo está pronto — e é por isso que quem erra a
+mão não vê o erro: a página parece certa, só falta o conteúdo.</p>
+<p>É exatamente o que acontece na caixa abaixo. O limite foi escrito fechado em si mesmo
+(<code>&lt;Suspense … /&gt;</code>), então não tem conteúdo dentro. O componente do estoque existe, foi
+declarado, tem o seu dado — e não é renderizado porque ninguém o colocou dentro do limite. Rode, veja o
+HTML sem o estoque e conserte.</p>
+
+<div class="trynext" data-goal="texto:Estoque: 12 pães">
+  <p class="try-task">O <code>&lt;Suspense&gt;</code> está fechado em si mesmo e o conteúdo ficou de
+  fora. Coloque <code>&lt;Estoque /&gt;</code> dentro do limite e rode até o estoque aparecer no HTML.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+import { Suspense } from "react";
+
+function Estoque() {
+  return &lt;p&gt;Estoque: 12 pães&lt;/p&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;Suspense fallback={&lt;p&gt;Carregando o estoque…&lt;/p&gt;} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+import { Suspense } from "react";
+
+function Estoque() {
+  return &lt;p&gt;Estoque: 12 pães&lt;/p&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;Suspense fallback={&lt;p&gt;Carregando o estoque…&lt;/p&gt;}&gt;
+        &lt;Estoque /&gt;
+      &lt;/Suspense&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Agora o HTML mostra o parágrafo do estoque no lugar exato onde o limite está. Note que o
+<code>fallback</code> não aparece no HTML — ele só aparece quando há espera de verdade, e no servidor o
+componente já estava pronto. Essa é a razão pela qual você não encontra a palavra “Carregando” testando
+com tudo quente: o fallback é um plano B, não um enfeite.</p>
+
+<h2>4. O fallback honesto</h2>
+<p>Escolher o <code>fallback</code> é uma decisão de produto, não de sintaxe. Um bom fallback diz o que
+está chegando, tem a altura aproximada do conteúdo final e não muda de cor nem de fonte quando é
+substituído. Um mau fallback é uma tela em branco (o cliente acha que quebrou), um “Carregando…”
+genérico (o cliente não sabe o que espera) ou um bloco de 20 px que vira 400 px quando o gráfico chega (a
+página empurra tudo para baixo e a métrica de CLS dispara).</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Você quer…</th><th>Escreva</th><th>Cuidado</th></tr></thead>
+<tbody>
+<tr><td>um aviso curto</td><td><code>fallback={&lt;p&gt;Carregando o estoque…&lt;/p&gt;}</code></td><td>reserve a altura do conteúdo</td></tr>
+<tr><td>nada enquanto espera</td><td><code>fallback={null}</code></td><td>só para blocos decorativos</td></tr>
+<tr><td>um esqueleto fiel</td><td><code>fallback={&lt;Esqueleto /&gt;}</code></td><td>o esqueleto tem de ter o mesmo tamanho</td></tr>
+<tr><td>um erro amigável</td><td><code>&lt;ErrorBoundary&gt;</code> em volta</td><td>não é o <code>Suspense</code> que trata erro</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A página pisca duas vezes e o texto “salta”</p>
+<p>É o fallback com altura diferente do conteúdo. O navegador desenha o aviso de duas linhas, o conteúdo
+chega com oito e tudo que está abaixo desce. Se o bloco está acima da dobra, o salto vale pontos ruins na
+métrica de estabilidade visual. Conserto: dê ao <code>fallback</code> a mesma caixa do conteúdo final —
+<code>min-height</code> no CSS resolve na maioria dos casos.</p>
+</div>
+
+<h2>5. A ordem do HTML decide quem chega primeiro</h2>
+<p>Quando o servidor manda a página em pedaços, ele manda <em>na ordem em que aparecem no arquivo</em>. O
+que está fora do limite pode ser enviado imediatamente; o que está dentro só sai quando fica pronto. Isso
+tem uma consequência prática que ninguém adivinha: se você colocar o bloco pesado antes do título, o
+título fica atrás dele na fila do HTML — e o cliente vê uma tela quase vazia até o pesado resolver.</p>
+<p>A caixa abaixo tem exatamente esse problema. O relatório vem primeiro e o título, que não depende de
+nada, vem depois. Inverta a ordem: o título para fora e para cima, o limite com o relatório em seguida. A
+meta confere a vizinhança entre o <code>&lt;h1&gt;</code> e a <code>&lt;section&gt;</code> do
+relatório.</p>
+
+<div class="trynext" data-goal="texto:&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;section&gt;">
+  <p class="try-task">O bloco que espera está antes do título. Ponha o <code>&lt;h1&gt;</code> primeiro e
+  o <code>&lt;Suspense&gt;</code> com o relatório logo depois, e rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+import { Suspense } from "react";
+
+function Relatorio() {
+  return (
+    &lt;section&gt;
+      &lt;h2&gt;Relatório de vendas&lt;/h2&gt;
+      &lt;p&gt;42 pães vendidos hoje&lt;/p&gt;
+    &lt;/section&gt;
+  );
+}
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;Suspense fallback={&lt;p&gt;Somando as vendas…&lt;/p&gt;}&gt;
+        &lt;Relatorio /&gt;
+      &lt;/Suspense&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;section&gt;&lt;h2&gt;Relatório de vendas&lt;/h2&gt;&lt;p&gt;42 pães vendidos hoje&lt;/p&gt;&lt;/section&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+import { Suspense } from "react";
+
+function Relatorio() {
+  return (
+    &lt;section&gt;
+      &lt;h2&gt;Relatório de vendas&lt;/h2&gt;
+      &lt;p&gt;42 pães vendidos hoje&lt;/p&gt;
+    &lt;/section&gt;
+  );
+}
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;Suspense fallback={&lt;p&gt;Somando as vendas…&lt;/p&gt;}&gt;
+        &lt;Relatorio /&gt;
+      &lt;/Suspense&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Título antes do limite, conteúdo que espera dentro dele. Essa é a regra que você vai repetir em toda
+página: <strong>o que é essencial fica fora e em cima; o que é opcional fica dentro e embaixo</strong>. O
+navegador pinta o essencial na primeira leva e o opcional chega quando puder — e o cliente começa a ler
+antes de o gráfico existir.</p>
+
+<h2>6. <code>loading.jsx</code>: o Suspense que o App Router monta sozinho</h2>
+<p>No App Router você quase nunca precisa escrever <code>Suspense</code> na mão. Existe um arquivo
+reservado que faz o mesmo papel por rota: <code>loading.jsx</code>. Ao lado de um
+<code>page.jsx</code> que demora, o Next embrulha a página inteira em um limite e usa o seu
+<code>loading.jsx</code> como fallback. É o mesmo conceito da seção anterior, com o trabalho de colar o
+limite no lugar certo feito pela convenção.</p>
+<p>A caixa abaixo separa uma seção pesada em uma rota própria. A home fica com um link, e o relatório
+ganha endereço, código e tempo de carregamento independentes. É a divisão mais barata que existe: nenhuma
+linha de <code>lazy</code>, nenhuma configuração — só um arquivo no lugar certo.</p>
+
+<div class="trynext" data-goal="rota:/relatorio">
+  <p class="try-task">Crie <code>app/relatorio/page.jsx</code> com o relatório e o
+  <code>app/relatorio/loading.jsx</code> que o Next usa como espera. Rode e confira a rota na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Pão quentinho&lt;/h1&gt;
+      &lt;p&gt;Vendas de hoje&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;main&gt;&lt;h1&gt;Pão quentinho&lt;/h1&gt;&lt;p&gt;Vendas de hoje&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Pão quentinho&lt;/h1&gt;
+      &lt;a href="/relatorio"&gt;Vendas de hoje&lt;/a&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/relatorio/page.jsx
+export default function Relatorio() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Relatório de vendas&lt;/h1&gt;
+      &lt;p&gt;42 pães vendidos hoje&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/relatorio/loading.jsx
+export default function Loading() {
+  return &lt;p&gt;Somando as vendas…&lt;/p&gt;;
+}</pre>
+</div>
+
+<p>Existe um detalhe de camadas que economiza muita confusão. O <code>loading.jsx</code> vale para a
+pasta em que ele está e para as subpastas abaixo dela, do mesmo jeito que o <code>layout.jsx</code>. Se a
+padaria tiver um <code>app/relatorio/loading.jsx</code> e um <code>app/loading.jsx</code>, a rota
+<code>/relatorio</code> usa o mais próximo — o de dentro. E se você colocar o <code>loading.jsx</code> na
+raiz, todas as rotas passam a ter aquela espera genérica, inclusive as que carregam instantaneamente, o
+que é pior do que não ter nada: o cliente vê “Carregando…” por um piscar em páginas que já estavam
+prontas.</p>
+<p>Repare no que o <code>loading.jsx</code> <em>não</em> faz: ele não deixa a página mais rápida. Ele deixa
+a espera mais curta <strong>na percepção</strong> de quem está olhando. A página do relatório continua
+demorando o mesmo tanto; o que muda é que o cliente vê “Somando as vendas…” em vez de uma tela branca, e
+pode clicar em voltar sem achar que o site travou.</p>
+
+<h2>7. Os erros clássicos da primeira semana</h2>
+<p>Três mensagens aparecem sempre, e cada uma aponta para um conserto diferente. A primeira é do React
+reclamando de um componente que suspendeu sem limite por perto. A segunda é do Next reclamando de um
+<code>loading.jsx</code> sem <code>export default</code>. A terceira não é erro: é o silêncio de um
+<code>Suspense</code> vazio, aquele que não quebra nada e some com o conteúdo.</p>
+<pre class="term">⨯ A component suspended while responding to synchronous input. This will cause the UI to be
+  replaced with a loading indicator.
+  at Relatorio
+
+// o conserto: envolver o componente em um limite
+&lt;Suspense fallback={&lt;p&gt;Somando as vendas…&lt;/p&gt;}&gt;
+  &lt;Relatorio /&gt;
+&lt;/Suspense&gt;
+</pre>
+<div class="cenario">
+<p class="cen-titulo">“A component suspended” e a tela em branco</p>
+<p>O <code>lazy</code> estava sendo renderizado fora de qualquer <code>Suspense</code>. Quando o React
+percebe que o componente não pode renderizar ainda, ele procura um limite acima; se não acha, joga o erro
+no console e desiste de desenhar. O conserto é subir um <code>Suspense</code> na árvore — não trocar o
+<code>lazy</code> por importação normal, o que anularia a divisão de código.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“The loading file must export a default React component”</p>
+<p>Você criou <code>app/relatorio/loading.jsx</code> e esqueceu o <code>export default</code>, ou exportou
+como nomeado (<code>export function Loading</code>). Arquivos reservados do App Router precisam de
+exportação padrão, do mesmo jeito que o <code>page.jsx</code>. O build para antes de gerar qualquer
+página.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O limite existe, o fallback existe, o conteúdo não</p>
+<p>É o caso da caixa da seção 3: <code>&lt;Suspense fallback={…} /&gt;</code> sem filhos. Nada quebra, nada
+avisa, e o HTML sai sem o bloco. Quando um bloco “desaparece” depois de você mexer em <code>Suspense</code>,
+olhe primeiro se ele está <em>dentro</em> do limite.</p>
+</div>
+
+<h2>8. O <code>next/dynamic</code> é isto embrulhado</h2>
+<p>Agora que você conhece as peças, veja o atalho. O <code>dynamic</code> do Next faz três coisas de uma
+vez: cria o <code>lazy</code>, monta um <code>Suspense</code> em volta e usa a sua opção
+<code>loading</code> como <code>fallback</code>. Escrever um ou outro é a mesma decisão de arquitetura
+com dois níveis de digitação.</p>
+<pre class="term">// com React puro: lazy + Suspense
+import { lazy, Suspense } from "react";
+const Relatorio = lazy(() =&gt; import("../componentes/relatorio"));
+
+export function Vendas() {
+  return (
+    &lt;Suspense fallback={&lt;p&gt;Somando as vendas…&lt;/p&gt;}&gt;
+      &lt;Relatorio /&gt;
+    &lt;/Suspense&gt;
+  );
+}
+
+// com Next: dynamic com loading
+import dynamic from "next/dynamic";
+const Relatorio = dynamic(() =&gt; import("../componentes/relatorio"), {
+  loading: () =&gt; &lt;p&gt;Somando as vendas…&lt;/p&gt;
+});
+</pre>
+<p>As duas versões produzem o mesmo HTML e o mesmo pedaço separado. A diferença está no controle: o
+<code>dynamic</code> aceita <code>ssr: false</code> e <code>suspense</code>, o que o
+<code>lazy</code> puro não tem; em troca, o <code>lazy</code> permite escolher exatamente onde o limite
+fica, inclusive reaproveitando um <code>Suspense</code> que já existe mais acima. Em projeto Next, o
+normal é usar <code>dynamic</code> quando o componente é do Next e <code>lazy</code> quando você quer um
+limite único em volta de vários componentes.</p>
+<p>Um terceiro jeito apareceu no React 19: a função <code>use()</code>, que lê uma promessa dentro de um
+componente e deixa o <code>Suspense</code> tratar a espera. Ela é a base do streaming de servidor e do
+<code>useActionState</code> das aulas de Server Actions. Para quem está começando, fique com
+<code>lazy</code> e <code>dynamic</code>: são previsíveis, e o erro aparece com mensagem clara.</p>
+
+<h2>9. Medindo a espera</h2>
+<p>Medir é mais fácil do que parece. Abra a aba de rede do navegador, recarregue com o cache desligado e
+olhe a coluna de tempo: o documento e a página chegam primeiro, o pedaço do relatório chega alguns
+milissegundos depois. Se os dois chegam praticamente juntos, a divisão não está valendo a pena — e a
+resposta é juntar de novo.</p>
+<pre class="term">Name                          Status   Type      Time
+loja.test/                     200      document  118 ms
+/_next/static/chunks/app.js    200      script     64 ms
+/_next/static/chunks/relatorio 200      script     212 ms
+/_next/static/media/pao.webp   200      image       96 ms
+</pre>
+<p>Se o pedaço do relatório aparece com um tempo alto e o resto da página já está pintado, ganho. Se ele
+aparece antes do resto e tudo espera por ele, a divisão está no lugar errado. E se você vê <em>muitos</em>
+pedaços pequenos em sequência, cada um esperando o outro, o problema deixou de ser tamanho e virou
+cascata: agrupe em um pedaço só.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que você vê na aba de rede</th><th>O que significa</th><th>O que fazer</th></tr></thead>
+<tbody>
+<tr><td>um pedaço grande antes da página</td><td>ele ainda está no caminho crítico</td><td>tirar do primeiro HTML</td></tr>
+<tr><td>vários pedaços em fila</td><td>cascata de importações</td><td>agrupar em um pedaço</td></tr>
+<tr><td>um pedaço que nunca é baixado</td><td>ninguém usou aquele bloco</td><td>é exatamente o ganho esperado</td></tr>
+<tr><td>o mesmo pedaço duas vezes</td><td>dois caminhos de importação</td><td>unificar o caminho</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. Quando não separar</h2>
+<p>Dividir código tem custo: um pedido a mais, um tempo de ida e volta, um instante de fallback. Quando o
+componente é pequeno, ou quando ele é a primeira coisa que o cliente precisa ler, o custo é maior que o
+ganho. O título da padaria, o preço do pão e o horário de funcionamento nunca devem esperar. Um gráfico
+interno de vendas, um mapa, um editor de texto rico: esses podem esperar, e é para eles que o
+<code>lazy</code> foi feito.</p>
+<p>Há também o caso do componente que já vem no pacote principal porque outra página o usa. Antes de
+separar, verifique onde ele entra: se ele está no <code>layout.jsx</code>, ele vai em todas as rotas de
+qualquer jeito, e o <code>lazy</code> só vai adiar a chegada do que já seria baixado. Performance é
+sempre uma conta de conjunto, nunca de uma linha isolada.</p>
+<p>Uma última armadilha, que só aparece em produção: separar um componente que só é usado no cliente
+aumenta o número de arquivos que o navegador precisa buscar, e cada arquivo tem um custo fixo de conexão.
+Em rede ruim, três pedaços de 20 KB podem demorar mais que um de 60 KB. Quem decide isso não é o bom senso
+e sim a medição: rode com a rede limitada no navegador (a aba de rede tem preset de 3G) e compare a hora
+em que o texto principal aparece.</p>
+<p>A regra final da Ana cabe em uma frase: <strong>separe o que é grande e opcional; junte o que é
+pequeno ou essencial</strong>. Com <code>lazy</code>, <code>Suspense</code>, <code>loading.jsx</code> e
+<code>dynamic</code> você tem as quatro ferramentas para aplicar essa frase — e a próxima aula cuida de
+outro pedaço do mesmo problema: a fonte que faz o texto piscar antes de aparecer.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o limite</p>
+<div class="ex-code">import { lazy, <input data-answer="Suspense"> } from "react";
+
+const Relatorio = <input data-answer="lazy">(() =&gt; import("./relatorio"));
+
+export default function Home() {
+  return (
+    &lt;<input data-answer="Suspense"> fallback={&lt;p&gt;Carregando…&lt;/p&gt;}&gt;
+      &lt;Relatorio /&gt;
+    &lt;/<input data-answer="Suspense">&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: é a peça que vem do React junto com o <code>lazy</code> e que recebe a prop
+<code>fallback</code>. O nome aparece três vezes.</p>
+</div>
+
+<div class="mc" data-answer="1"><p class="mc-q">1. Sem nenhum <code>Suspense</code> em volta, o que
+acontece com um componente <code>lazy</code>?</p>
+<label><input type="radio" name="l1"> o React reclama que o componente suspendeu sem limite</label>
+<label><input type="radio" name="l1"> ele aparece normalmente, só um pouco depois</label>
+<label><input type="radio" name="l1"> o arquivo é baixado duas vezes</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Onde vai o conteúdo que pode esperar?</p>
+<label><input type="radio" name="l2"> na prop <code>fallback</code></label>
+<label><input type="radio" name="l2"> fora do <code>Suspense</code>, logo depois dele</label>
+<label><input type="radio" name="l2"> como filho do <code>Suspense</code></label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Para que serve o <code>loading.jsx</code> ao lado de
+uma <code>page.jsx</code>?</p>
+<label><input type="radio" name="l3"> para deixar a página mais rápida no servidor</label>
+<label><input type="radio" name="l3"> para aparecer no lugar da página enquanto ela carrega</label>
+<label><input type="radio" name="l3"> para substituir o <code>layout.jsx</code> em rotas internas</label>
+</div>
+
+<h2>Resumo</h2>
+<p><code>lazy</code> declara um componente que ainda não chegou; <code>Suspense</code> marca a região que
+pode esperar e diz o que mostrar nesse meio-tempo. O conteúdo vai <em>dentro</em> do limite, o aviso vai
+no <code>fallback</code>, e nada disso aparece no HTML quando tudo está pronto. A ordem importa: o que é
+essencial fica fora e em cima, o que é opcional fica dentro e embaixo, porque o servidor manda o HTML na
+ordem em que ele aparece no arquivo. O <code>loading.jsx</code> é o mesmo limite, montado pelo App Router
+por convenção. E o <code>next/dynamic</code>, da aula anterior, é este par embrulhado em uma função só.
+Meça na aba de rede antes de comemorar: dividir código só vale quando o pedaço que sai do caminho crítico
+é grande e opcional.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

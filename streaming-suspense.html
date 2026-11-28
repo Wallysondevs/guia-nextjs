@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suspense e streaming | Guia Next.js</title>
+<meta name="description" content="Suspense e streaming no App Router: mostrar a página em pedaços, o fallback que reserva espaço, o loading.jsx automático e onde colocar o await para a tela não esperar tudo.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Suspense e <span class="hl">streaming</span></h1>
+<p class="intro">A vitrine da Ana tem duas partes: a lista de pães, que sai do arquivo local e é
+instantânea, e o preço do café, que vem de um serviço lento e demora dois segundos. Do jeito que está, o
+cliente olha para uma tela branca durante os dois segundos e só então vê tudo — inclusive os pães, que
+estavam prontos desde o primeiro milissegundo. Nesta aula a Ana aprende a entregar a página em pedaços: o
+que está pronto sai na frente, o que depende do serviço lento chega depois, e no lugar dele aparece um
+aviso honesto. Esse é o <strong>streaming</strong>, e a peça que o torna possível chama-se
+<code>Suspense</code>.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que esperar todos os dados antes de desenhar é pior do que desenhar em partes.</li>
+  <li>Como funciona o <code>&lt;Suspense fallback={…}&gt;</code> e o que entra no <code>fallback</code>.</li>
+  <li>O que é um componente de servidor <code>async</code> e por que só ele pode ser assíncrono.</li>
+  <li>Como o <code>loading.jsx</code> cria a mesma fronteira sem você escrever <code>Suspense</code>.</li>
+  <li>Onde colocar o <code>await</code> para a tela não esperar tudo.</li>
+  <li>Por que o esqueleto precisa reservar o espaço do conteúdo que vai chegar.</li>
+</ul>
+</div>
+
+<h2>1. A tela que espera tudo antes de aparecer</h2>
+<p>Componente de servidor pode ser <code>async</code>: você escreve <code>await</code> no corpo e o Next
+espera a resposta antes de continuar. Isso é cómodo e é a razão de tanta gente migrar para o App Router. Só
+que existe um preço escondido: enquanto o <code>await</code> não volta, o componente não devolve JSX, e sem
+JSX não há HTML. Se a espera está no topo da página, a página inteira fica parada.</p>
+<p>É o caso da Ana. O componente <code>Page</code> busca os pães e o café antes de desenhar qualquer coisa.
+Os pães vêm de um array, na hora; o café vem de um serviço que demora dois segundos. O cliente espera os
+dois segundos olhando para o nada e recebe a página completa de uma vez. Do ponto de vista técnico está
+correto; do ponto de vista de quem está com fome, é uma eternidade.</p>
+<p>A alternativa tem nome: <strong>streaming</strong>, ou transmissão. Em vez de montar o HTML inteiro e
+mandar de uma vez, o servidor manda o que já está pronto e deixa a conexão aberta. O navegador desenha o
+cabeçalho e a lista de pães na hora; quando o café chega, o mesmo pedaço é substituído no lugar. A página
+não ficou mais rápida no total — ela ficou mais rápida <em>para começar</em>, que é o que o cliente sente.</p>
+<p>A peça que marca “aqui pode chegar depois” é o <code>Suspense</code>, um componente que já vem no React.
+Você embrulha o pedaço lento com ele e diz o que mostrar no meio do caminho. Quando o pedaço termina, o
+React troca o aviso pelo conteúdo, sem recarregar a página.</p>
+
+<h2>2. O que o cliente recebe, em pedaços</h2>
+<p>Vale entender o mecanismo, porque ele explica os sintomas. O servidor começa a responder com o documento
+e o que já pode ser desenhado: o <code>&lt;html&gt;</code>, o cabeçalho, o título, a lista de pães. No lugar
+do café, ele coloca o <code>fallback</code> — o aviso de carregando — e um marcador invisível. A conexão
+continua aberta.</p>
+<p>Quando o dado lento chega, o React escreve um pedaço de HTML escondido, com o conteúdo de verdade, e um
+script de poucas linhas que troca o aviso por ele. Isso acontece no navegador, sem nova requisição. O
+resultado final na tela é o mesmo de sempre; a diferença é a ordem em que as coisas apareceram e o tempo até
+o primeiro desenho.</p>
+<p>O bloco abaixo é uma versão resumida do que viaja pelo fio — os nomes exatos dos marcadores mudam de
+versão para versão e não são para decorar. Repare na ordem: primeiro o documento com o esqueleto no lugar do
+café, depois o pedaço com o conteúdo.</p>
+<pre class="term">$ curl -N http://loja.test/produtos
+
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+transfer-encoding: chunked
+
+&lt;!doctype html&gt;&lt;html lang="pt-BR"&gt;&lt;body&gt;
+  &lt;header&gt;Padaria da Ana&lt;/header&gt;
+  &lt;h1&gt;Pães de hoje&lt;/h1&gt;
+  &lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;/ul&gt;
+  &lt;div id="S:0"&gt;&lt;p class="esqueleto"&gt;Carregando o café…&lt;/p&gt;&lt;/div&gt;
+&lt;/body&gt;&lt;/html&gt;
+
+... (a conexão fica aberta; dois segundos depois chega o pedaço)
+
+&lt;div hidden id="S:0"&gt;&lt;p&gt;Café — R$ 4,00&lt;/p&gt;&lt;/div&gt;
+&lt;script&gt;$RC("S:0")&lt;/script&gt;
+</pre>
+<p>Duas linhas desse bloco valem ouro. <code>transfer-encoding: chunked</code> é o servidor dizendo que vai
+mandar em pedaços. E o <code>script</code> final é a troca: ele pega o conteúdo escondido e coloca no lugar
+do esqueleto. Se você abrir o código-fonte de uma página assim no navegador, vai ver os dois — o aviso e o
+conteúdo — porque o HTML é uma fotografia do que passou por ali.</p>
+
+<h2>3. A fronteira: <code>&lt;Suspense fallback={…}&gt;</code></h2>
+<p>O uso é simples: importe <code>Suspense</code> de <code>react</code>, embrulhe o componente lento e diga
+o que mostrar enquanto ele não termina. O que vai dentro do <code>fallback</code> é JSX comum: um parágrafo,
+um esqueleto cinza, três linhas de tarja. O que vai como filho é o componente que demora — normalmente um
+componente de servidor <code>async</code>.</p>
+<p>A fronteira vale para tudo o que está abaixo dela na árvore. Se o filho tem outros filhos que buscam
+dados, todos eles fazem parte do mesmo pedaço: o aviso só sai quando o último terminar. Por isso vale a pena
+dividir em fronteiras menores — um <code>Suspense</code> para a lista, outro para o preço, outro para o
+comentário — em vez de um só em volta da página.</p>
+<p>E existe uma regra de ouro que quase todo mundo quebra na primeira tentativa: <strong>o
+<code>await</code> não pode ficar acima do <code>Suspense</code></strong>. Se a página espera antes de
+devolver o JSX, não existe o que transmitir: o servidor não tem nem o começo do documento para mandar. O
+<code>Suspense</code> não acelera nada que já tenha acontecido; ele só separa o que ainda vai acontecer.</p>
+<pre class="term">import { Suspense } from "react";
+
+async function Cafe() {
+  const preco = await buscarPrecoDoCafe();   // dois segundos
+  return &lt;p&gt;Café — R$ {preco}&lt;/p&gt;;
+}
+
+export default function Produtos() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Pães de hoje&lt;/h1&gt;
+      &lt;ListaDePaes /&gt;
+      &lt;Suspense fallback={&lt;p&gt;Carregando o café…&lt;/p&gt;}&gt;
+        &lt;Cafe /&gt;
+      &lt;/Suspense&gt;
+    &lt;/section&gt;
+  );
+}
+</pre>
+<p>Na caixa abaixo a vitrine só tem os pães: o café nem chegou a ser escrito. A missão é acrescentar o
+componente <code>async</code> do café dentro de um <code>Suspense</code>, com o preço de R$ 4,00. O painel
+mostra o HTML final — o mesmo que o cliente vê depois que o pedaço chega.</p>
+
+<div class="trynext" data-goal="texto:Café — R$ 4,00">
+  <p class="try-task">A vitrine mostra só os pães. Acrescente o componente <code>Cafe</code>, que espera o
+  preço e devolve <em>Café — R$ 4,00</em>, dentro de um <code>Suspense</code> com
+  <code>fallback={&lt;p&gt;Carregando o café…&lt;/p&gt;}</code>. O painel mostra o HTML final, com o pedaço
+  já chegado: o fallback existe para o instante da espera, não para depois.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+const paes = ["Pão francês", "Pão de queijo"];
+
+export default function Produtos() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Pães de hoje&lt;/h1&gt;
+      &lt;ul&gt;{paes.map((p) =&gt; &lt;li key={p}&gt;{p}&lt;/li&gt;)}&lt;/ul&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;section&gt;&lt;h1&gt;Pães de hoje&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+import { Suspense } from "react";
+
+const paes = ["Pão francês", "Pão de queijo"];
+
+async function Cafe() {
+  const preco = await Promise.resolve("4,00");
+  return &lt;p&gt;Café — R$ {preco}&lt;/p&gt;;
+}
+
+export default function Produtos() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Pães de hoje&lt;/h1&gt;
+      &lt;ul&gt;{paes.map((p) =&gt; &lt;li key={p}&gt;{p}&lt;/li&gt;)}&lt;/ul&gt;
+      &lt;Suspense fallback={&lt;p&gt;Carregando o café…&lt;/p&gt;}&gt;
+        &lt;Cafe /&gt;
+      &lt;/Suspense&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare no que a solução <em>não</em> faz: ela não espera o café para desenhar os pães. O
+<code>await</code> está dentro do <code>Cafe</code>, que está dentro do <code>Suspense</code>. O
+<code>Produtos</code> continua sendo uma função comum, que devolve JSX na hora. Essa separação é a
+diferença entre uma página que transmite e uma que só demora.</p>
+
+<h2>4. <code>loading.jsx</code>: o mesmo suspense, sem escrever <code>Suspense</code></h2>
+<p>O Next já coloca uma fronteira de suspense em volta de cada página — é o que permite existir um
+arquivo reservado que substitui o <code>fallback</code>: o <code>loading.jsx</code>. Coloque
+<code>app/produtos/loading.jsx</code> e ele passa a ser o que aparece enquanto a página daquela pasta não
+termina. Sem escrever <code>Suspense</code> nenhum, e valendo também para as subpastas que não tiverem um
+<code>loading.jsx</code> próprio.</p>
+<p>A vantagem é a repetição zero: um aviso de carregamento por pasta, usado por todas as páginas dela. A
+desvantagem é o tamanho: o <code>loading.jsx</code> cobre a página inteira, então o cliente que entra em
+<code>/produtos</code> vê o esqueleto geral até o último pedaço chegar — inclusive os que já estavam prontos.
+Para granulação fina, o <code>&lt;Suspense&gt;</code> escrito à mão continua ganhando.</p>
+<p>Os dois convivem. O <code>loading.jsx</code> é o plano de fundo da pasta; os <code>Suspense</code> de
+dentro cuidam dos pedaços. Se a pasta tem os dois, o de fora aparece primeiro e vai sendo substituído
+conforme cada fronteira interna resolve.</p>
+<pre class="term">// app/produtos/loading.jsx
+export default function Carregando() {
+  return (
+    &lt;div className="esqueleto" aria-busy="true"&gt;
+      &lt;span className="tarja" /&gt;
+      &lt;span className="tarja" /&gt;
+      &lt;p&gt;Carregando os pães de hoje…&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}
+</pre>
+<p>O arquivo tem as mesmas obrigações dos outros nomes reservados: <code>export default</code> e um
+componente que devolve JSX. Não precisa de <code>"use client"</code>, porque não tem interatividade — é só
+um desenho. A caixa abaixo mostra o que acontece quando o <code>export default</code> fica de fora.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>&nbsp;</th><th><code>&lt;Suspense fallback&gt;</code></th><th><code>loading.jsx</code></th></tr></thead>
+<tbody>
+<tr><td>Onde se escreve</td><td>dentro do componente, em volta do pedaço lento</td><td>um arquivo na pasta da página</td></tr>
+<tr><td>Alcance</td><td>só o que está dentro da fronteira</td><td>a pasta inteira e as subpastas sem arquivo próprio</td></tr>
+<tr><td>Granularidade</td><td>fina: um aviso por região da tela</td><td>grossa: um aviso por página</td></tr>
+<tr><td>Precisa de <code>export default</code></td><td>não é arquivo: é componente do React</td><td>sim, como todo nome reservado</td></tr>
+<tr><td>Precisa de <code>"use client"</code></td><td>não</td><td>não</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="trynext" data-goal="texto:Pães de hoje">
+  <p class="try-task">O <code>app/produtos/loading.jsx</code> existe, mas exporta a função sem
+  <code>default</code> e o Next não reconhece o componente. Conserte o <code>export</code> e a página dos
+  pães volta a aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pães de hoje&lt;/h1&gt;;
+}
+
+// app/produtos/loading.jsx
+export function Carregando() {
+  return &lt;p&gt;Carregando os pães de hoje…&lt;/p&gt;;
+}</pre>
+<pre class="out">
+⨯ The loading file must export a default React component: app/produtos/loading.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pães de hoje&lt;/h1&gt;;
+}
+
+// app/produtos/loading.jsx
+export default function Carregando() {
+  return &lt;p&gt;Carregando os pães de hoje…&lt;/p&gt;;
+}</pre>
+</div>
+
+<h2>5. Só o componente de servidor pode ser <code>async</code></h2>
+<p>Um componente marcado com <code>"use client"</code> não pode ser <code>async</code>. O motivo é
+estrutural: componente de cliente roda no navegador e precisa devolver o desenho de imediato; o React não
+sabe o que fazer com uma função que devolve uma promessa enquanto o usuário está olhando a tela. Já o
+componente de servidor pode esperar, porque ninguém está olhando o servidor — ele pode segurar a resposta
+enquanto busca o dado.</p>
+<p>É por isso que o padrão do streaming é este: a página (servidor) desenha a casca, e cada pedaço lento é
+outro componente de servidor <code>async</code>, embrulhado num <code>Suspense</code>. Se você precisa
+buscar dados dentro de um componente de cliente, o caminho é outro: <code>useEffect</code>, um
+<code>fetch</code> no navegador, ou a função <code>use</code> do React 19 com uma promessa que veio pronta
+do servidor.</p>
+<p>Há ainda o caso do componente de servidor que só pode esperar <em>depois</em> de devolver a casca: se o
+<code>await</code> está no componente de cima, o de baixo nem é chamado. A ordem importa mais do que a
+quantidade de <code>Suspense</code>: primeiro devolva a moldura, depois espere.</p>
+
+<h2>6. O esqueleto que reserva espaço</h2>
+<p>O conteúdo do <code>fallback</code> tem um trabalho além de avisar: reservar o espaço que o conteúdo vai
+ocupar. Se o aviso é uma linha de texto e o conteúdo final é uma lista de seis itens, a página “pula” no
+momento da troca — o texto de baixo sobe e desce, e o cliente perde a linha que estava lendo. Esse pulo tem
+nome (<em>layout shift</em>) e tem conserto: o esqueleto com as mesmas medidas.</p>
+<p>Na prática, o esqueleto é feito de tarjas cinzas com a altura aproximada das linhas e a largura das
+colunas. Três tarjas para uma lista de três itens, um retângulo para a foto. A cor importa pouco; a
+geometria, muito. E um detalhe de acessibilidade: <code>aria-busy="true"</code> avisa o leitor de tela que
+aquela área está carregando, e o texto do esqueleto deve dizer o que está por vir.</p>
+<p>A caixa abaixo é o desenho do esqueleto. O motor desta página desenha o resultado final, então o
+esqueleto não aparece no painel: ele aparece no código que você escreve e, no site de verdade, no instante
+entre o pedido e a resposta. A missão é trocar a linha pobre de “Carregando…” pelo bloco completo — o mesmo
+que vai para o <code>fallback</code> e para o <code>loading.jsx</code>.</p>
+
+<dl class="anatomy">
+<dt>Tarjas</dt>
+<dd>Blocos cinzas com a altura aproximada das linhas que vão chegar. É o que evita o pulo na troca.</dd>
+<dt>Largura</dt>
+<dd>A mesma da coluna real. Uma tarja fina onde vem um parágrafo largo engana o olho.</dd>
+<dt><code>aria-busy="true"</code></dt>
+<dd>Avisa o leitor de tela que aquela área está carregando, em vez de deixar o vazio sem explicação.</dd>
+<dt>Texto do que vem</dt>
+<dd>“Carregando os pães” diz o que está por vir. “Carregando…” não diz nada e não ajuda ninguém.</dd>
+<dt>Tempo de vida</dt>
+<dd>Some no instante em que o conteúdo chega. Se ele fica para sempre, o problema é o dado, não o esqueleto.</dd>
+</dl>
+
+<div class="trynext" data-goal="texto:&lt;div class=&quot;esqueleto&quot; aria-busy=&quot;true&quot;&gt;;;texto:Carregando os pães">
+  <p class="try-task">O estado de carregamento é uma linha dizendo “Carregando…”, que não reserva espaço
+  nenhum. Troque por um <code>&lt;div class="esqueleto" aria-busy="true"&gt;</code> com duas tarjas e o
+  texto <em>Carregando os pães</em>. Depois copie o bloco para o <code>fallback</code> do seu
+  <code>Suspense</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Pães de hoje&lt;/h1&gt;
+      &lt;p&gt;Carregando…&lt;/p&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;section&gt;&lt;h1&gt;Pães de hoje&lt;/h1&gt;&lt;p&gt;Carregando…&lt;/p&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Pães de hoje&lt;/h1&gt;
+      &lt;div className="esqueleto" aria-busy="true"&gt;
+        &lt;span className="tarja" /&gt;
+        &lt;span className="tarja" /&gt;
+        &lt;p&gt;Carregando os pães&lt;/p&gt;
+      &lt;/div&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+</div>
+
+<p>Um cuidado com o exagero: esqueleto demais vira ruído. Se a espera é de 100 milissegundos, o aviso pisca e
+some, e o cliente vê um tremor em vez de velocidade. Para esperas curtas, prefira não mostrar nada; para
+esperas de mais de meio segundo, o esqueleto compensa. O bom senso é o mesmo de quem atende no balcão: se o
+pão está no forno e sai em dez minutos, avise; se sai em dez segundos, não precisa.</p>
+
+<h2>7. Cada pedaço com a sua fronteira de erro</h2>
+<p>Streaming e erro combinam mais do que parece. Quando um pedaço transmitido falha, o <code>error.jsx</code>
+mais próximo segura o tombo — e, se a fronteira de erro estiver <em>dentro</em> do <code>Suspense</code>, só
+aquele pedaço é substituído pelo aviso. O resto da página, que já tinha chegado e estava na tela, continua
+lá. É a diferença entre perder o café e perder a padaria.</p>
+<p>A ordem dos arquivos importa. Um <code>error.jsx</code> na mesma pasta da página cobre a página inteira,
+inclusive o <code>Suspense</code>. Se você quiser que apenas o preço do café tenha aviso próprio, o caminho é
+outro: um componente de cliente com a sua própria fronteira, ou dividir a página em rotas menores. Para o
+tamanho deste guia, o importante é saber que a fronteira de erro e a de suspense são camadas independentes,
+e que uma não substitui a outra.</p>
+<p>Há um caso em que o streaming atrapalha o erro: depois que o HTML já começou a ir para o navegador, não
+dá para trocar o status HTTP. Se o erro aparece no meio do fluxo, o cliente recebe o aviso certo com status
+<code>200</code>. Por isso, valide o essencial antes de começar a transmitir — e deixe o resto para as
+fronteiras.</p>
+
+<h2>8. Quando o streaming não faz diferença</h2>
+<p>Nem toda página ganha com streaming. Página estática, gerada no build, não tem espera nenhuma em tempo de
+requisição: o HTML está pronto e sai inteiro. Colocar <code>Suspense</code> ali é inofensivo, mas não
+adianta nada. O ganho aparece quando a página é dinâmica e alguma parte depende de algo lento — banco,
+serviço externo, arquivo grande.</p>
+<p>Também não adianta transmitir uma página que o cliente nunca vê em pedaços: se o robô de busca pede o HTML
+e fecha a conexão, ele vai receber o que chegou até ali. Para SEO, o conteúdo importante deve estar nos
+primeiros pedaços, ou a página deve poder ser gerada inteira. Streaming é uma ferramenta de experiência de
+quem está olhando a tela, não uma varinha mágica de performance.</p>
+<p>Por último, meça. O <code>next build</code> mostra quais rotas são estáticas (<code>○</code>) e quais são
+dinâmicas (<code>ƒ</code>). Se a sua rota de produtos aparece estática, não há espera para transmitir — e o
+esqueleto que você escreveu só será visto em desenvolvimento, quando a compilação demora.</p>
+
+<h2>9. Os tropeços mais comuns</h2>
+<p>O primeiro é o <code>await</code> no lugar errado: a página espera tudo e o <code>Suspense</code> fica
+decorativo. O sintoma é uma tela branca do mesmo tamanho de antes, mesmo com o <code>fallback</code> escrito
+com todo o carinho. Confira a posição: o <code>await</code> tem de estar dentro de um componente que está
+<em>abaixo</em> da fronteira.</p>
+<p>O segundo é usar <code>"use client"</code> no componente que espera. Aí o <code>async</code> deixa de ser
+permitido e o erro fala de promessa em componente de cliente. Se o pedaço precisa de interatividade, separe:
+o componente de servidor busca o dado e passa pronto para o de cliente desenhar.</p>
+<p>O terceiro é um <code>Suspense</code> em volta de tudo. Funciona, mas o cliente vê um esqueleto único até
+o último pedaço chegar — o que é quase o mesmo que não ter streaming. Divida por região da tela: lista,
+preço, recomendação.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que o cliente vê</th><th>Causa provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>tela branca até o fim, depois tudo</td><td><code>await</code> acima do <code>Suspense</code></td><td>mover a espera para o componente filho</td></tr>
+<tr><td>erro falando de promessa em componente de cliente</td><td><code>"use client"</code> no componente <code>async</code></td><td>buscar no servidor e passar o dado pronto</td></tr>
+<tr><td>um esqueleto único para a página toda</td><td>um <code>Suspense</code> só, em volta de tudo</td><td>dividir por região: lista, preço, recomendação</td></tr>
+<tr><td>o aviso pisca e some</td><td>espera curta, de menos de meio segundo</td><td>não mostrar nada para esperas curtas</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O fallback nunca aparece</p>
+<p>A Ana escreveu o <code>Suspense</code> e o aviso, mas o cliente só vê a página completa. Quase sempre é
+porque a rota é estática: o HTML foi gerado no build, com o dado já resolvido, e não há espera em tempo de
+execução. Para ver o <code>fallback</code>, a página precisa ser dinâmica — e a busca, lenta de verdade.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O pedaço chega e a página pula</p>
+<p>O aviso é uma linha de texto e o conteúdo é uma tabela de seis linhas. Na troca, tudo o que está abaixo
+sobe e desce. Não é bug do React: é falta de esqueleto com as medidas certas. Tarjas com a altura das linhas
+resolvem, e <code>aria-busy</code> avisa quem usa leitor de tela.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">Dois avisos de carregamento ao mesmo tempo</p>
+<p>Existe <code>app/produtos/loading.jsx</code> e também um <code>Suspense</code> dentro da página. O cliente
+vê o esqueleto da pasta, depois o da página, depois o conteúdo. Não é erro, é camada demais. Escolha um dos
+dois por região: o arquivo para a pasta inteira, o <code>Suspense</code> para o pedaço.</p>
+</div>
+
+<h2>10. Vendo o streaming acontecer</h2>
+<p>Em desenvolvimento, o jeito de conferir é olhar a aba Network do navegador, na requisição do documento.
+Procure a resposta chegando em pedaços, com o evento de streaming aberto por alguns instantes. Se tudo chega
+de uma vez, no fim, o <code>await</code> está acima da fronteira. É a inspeção mais direta que existe.</p>
+<p>No terminal, o servidor de desenvolvimento mostra a requisição e o tempo total. Um número alto não
+significa que o cliente esperou tudo: significa que a resposta terminou depois. O que importa é quando o
+primeiro pedaço saiu, e isso só se vê na aba Network.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.2s
+ GET /produtos 200 in 2141ms
+ GET /produtos/7 200 in 38ms
+</pre>
+<p>Repare na diferença entre as duas linhas: a vitrine levou 2141 ms por causa do café, o pão do dia levou
+38 ms. Com o <code>Suspense</code> no lugar certo, o cliente da vitrine vê os pães em poucas dezenas de
+milissegundos, mesmo que o terminal continue dizendo 2141 ms no fim. O número do terminal é o tempo da
+resposta inteira; a sensação do cliente é o tempo do primeiro pedaço.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a fronteira de suspense</p>
+<div class="ex-code">import { <input data-answer="Suspense"> } from "react";
+
+export default function Produtos() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Pães de hoje&lt;/h1&gt;
+      &lt;<input data-answer="Suspense"> fallback={&lt;div className="esqueleto"&gt;Carregando…&lt;/div&gt;}&gt;
+        &lt;Cafe /&gt;
+      &lt;/<input data-answer="Suspense">&gt;
+    &lt;/section&gt;
+  );
+}
+
+// o arquivo que faz o mesmo para a pasta inteira, sem escrever Suspense:
+// app/produtos/<input data-answer="loading.jsx"></div>
+<p class="ex-dica">Dica: as duas primeiras respostas são o nome do componente que vem do React — o mesmo no
+import e nas tags. A terceira é o nome reservado do arquivo de carregamento, com ponto e extensão.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o <code>fallback</code> do
+<code>&lt;Suspense&gt;</code> faz?</p>
+<label><input type="radio" name="q1"> substitui o conteúdo para sempre, se o dado falhar</label>
+<label><input type="radio" name="q1"> aparece enquanto o pedaço abaixo dele não terminou</label>
+<label><input type="radio" name="q1"> adia a busca para o navegador</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O streaming não acontece: o cliente espera tudo e recebe
+a página de uma vez. Onde provavelmente está o problema?</p>
+<label><input type="radio" name="q2"> no <code>export default</code> do <code>page.jsx</code></label>
+<label><input type="radio" name="q2"> na falta de um <code>error.jsx</code> na pasta</label>
+<label><input type="radio" name="q2"> no <code>await</code> colocado acima do <code>Suspense</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual arquivo cria uma fronteira de suspense automática
+para todas as páginas de uma pasta?</p>
+<label><input type="radio" name="q3"> <code>loading.jsx</code></label>
+<label><input type="radio" name="q3"> <code>suspense.jsx</code></label>
+<label><input type="radio" name="q3"> <code>esqueleto.jsx</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Componente de servidor pode ser <code>async</code> e esperar dados com <code>await</code>; o problema é
+esperar no lugar errado. Se o <code>await</code> está no topo da página, nada é desenhado até o fim e o
+cliente encara uma tela branca. O <code>&lt;Suspense fallback={…}&gt;</code> marca o pedaço que pode chegar
+depois: o servidor manda o documento e o que já está pronto, e o conteúdo lento é trocado no lugar do
+esqueleto quando chega — isso é o streaming. O <code>await</code> tem de ficar <em>dentro</em> do
+componente que está abaixo da fronteira. O <code>loading.jsx</code> faz o mesmo para uma pasta inteira, sem
+escrever <code>Suspense</code>, e também precisa de <code>export default</code>. Só componente de servidor
+pode ser <code>async</code>; com <code>"use client"</code>, separe quem busca de quem desenha. E o
+<code>fallback</code> deve reservar o espaço do conteúdo, com tarjas e <code>aria-busy</code>, para a página
+não pular. Na próxima aula o assunto é o que o cliente e o Google leem antes de ver a tela:
+<code>metadata</code> e <code>title</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

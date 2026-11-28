@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quando usar cada modo | Guia Next.js</title>
+<meta name="description" content="Quando usar cada modo de renderização no Next.js 16: estático, dinâmico, cacheado, PPR e busca no navegador, decididos página por página na padaria da Ana.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Quando usar cada <span class="hl">modo</span></h1>
+<p class="intro">A Ana já conhece as peças: página estática, página dinâmica, cache com validade e tag, shell
+com buraco e busca no navegador. A pergunta que sobrou não é técnica, é de decisão: <em>qual delas eu uso em
+cada página da padaria?</em> Nesta aula ela aprende as quatro perguntas que respondem isso sem consultar
+ninguém, olha a mesma loja resolvida de cinco jeitos diferentes, vê as combinações que dão errado e monta um
+mapa de decisão para as próximas páginas — inclusive as que ainda nem existem.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>As quatro perguntas que decidem o modo de qualquer página.</li>
+  <li>O que é estático, dinâmico, cacheado, PPR e busca no navegador — na prática.</li>
+  <li>Como escolher por página, e não por projeto.</li>
+  <li>As combinações que dão errado e o preço de cada escolha.</li>
+  <li>Como migrar uma página de um modo para outro sem quebrar o resto.</li>
+  <li>Um mapa de decisão pronto para consultar.</li>
+</ul>
+</div>
+
+<h2>1. As quatro perguntas que decidem tudo</h2>
+<p>Antes de escrever qualquer coisa, faça quatro perguntas sobre a página. A primeira: <strong>o conteúdo é
+igual para todo mundo?</strong> A vitrine de pães é; o carrinho não é. A segunda: <strong>ele muda enquanto o
+dia passa?</strong> O horário de funcionamento muda duas vezes por dia; o nome da padaria nunca. A terceira:
+<strong>quem é o dono da informação?</strong> O catálogo é da loja; o pedido é do cliente. A quarta:
+<strong>o que acontece se aparecer um valor de dez minutos atrás?</strong> Para a vitrine, nada; para o
+estoque, um cliente pode comprar o que já acabou.</p>
+<p>As respostas se combinam em uma direção. Conteúdo igual para todos, que muda devagar: cache. Conteúdo igual
+para todos, montado com dado fresco, mas com moldura fixa: shell com buraco. Conteúdo diferente por pessoa:
+dinâmico. Conteúdo que só existe no navegador (a localização de quem está na fila, o tema escolhido): busca no
+cliente.</p>
+<p>O erro mais comum é responder essas perguntas “para o projeto”. O Next não decide por projeto: cada página
+é uma página, e cada parte de uma página pode ter modo diferente. A home da Ana pode ser estática no
+cabeçalho, cacheada na vitrine e dinâmica no aviso de fornada — tudo na mesma tela.</p>
+
+<dl class="anatomy">
+<dt>dado</dt>
+<dd>De onde vem o que aparece: do código (fixo), do banco (muda), do pedido (cookie, params) ou do navegador
+(estado, API do browser).</dd>
+<dt>frequência</dt>
+<dd>De quanto em quanto tempo o valor muda de verdade. Diário, horário e por fornada pedem prazos
+diferentes.</dd>
+<dt>público</dt>
+<dd>Quem vê o valor: todo mundo (cacheável) ou uma pessoa só (dinâmico, nunca cacheado em conjunto).</dd>
+<dt>custo do desvio</dt>
+<dd>O que um valor velho causa: nenhum problema, um transtorno ou um prejuízo. É este item que define o
+quanto você aperta a validade.</dd>
+</dl>
+
+<h2>2. Modo 1: estático (a página que ninguém precisa montar)</h2>
+<p>Estático é o modo mais barato que existe: o HTML é montado no build e servido igual para todo mundo, em
+milissegundos, sem banco, sem servidor pensando. Na padaria, é o modo de tudo o que é vitrine de texto: a
+página “sobre”, o horário de funcionamento, as formas de pagamento, a política de entrega, a lista de
+endereços.</p>
+<p>A pergunta que autoriza o estático é simples: se o conteúdo mudar, tudo bem esperar um novo
+<code>npm run build</code>? Se a resposta for sim, estático. Se mudar toda semana e não der para esperar o
+deploy, o caminho não é estático puro: é cache com validade, que dá o mesmo desempenho e permite atualizar.
+</p>
+<p>Estático também é o que sobra quando você exagera no cache: uma página que só mostra dado guardado, com
+validade longa, é estática na prática, mesmo que o build não a marque com <code>○</code>. A diferença está no
+que acontece quando o dado muda — quem tem tag atualiza na hora, quem é estático espera o deploy.</p>
+
+<h2>3. Modo 2: dinâmico (a página que é sempre de alguém)</h2>
+<p>Dinâmico é o modo de quem precisa saber <em>agora</em> e <em>para quem</em>. O carrinho, o endereço de
+entrega, o histórico de pedidos, o painel do padeiro: nada disso pode ser guardado em um cache compartilhado,
+porque cada resposta é de uma pessoa. O símbolo é <code>ƒ</code>, e ele não é um castigo — é a informação de
+que a página faz o que precisa.</p>
+<p>A armadilha do dinâmico é achar que ele é grátis. Cada visita faz uma consulta ao banco e espera a
+resposta. Se a página demora 900 ms para mostrar o título, o cliente sente. É por isso que o modo dinâmico
+combina com o PPR: a moldura fica estática e só o pedaço de pessoa espera. Você não precisa escolher entre
+“tudo dinâmico” e “tudo velho”.</p>
+<p>Outra armadilha é o dinâmico por acidente. Uma página de conteúdo que passou a ler <code>cookies()</code>
+para descobrir o tema claro/escuro virou dinâmica para todo mundo. O tema é do navegador: ele pertence ao
+cliente, não ao servidor. Mover aquela leitura para um Client Component devolve a página ao modo estático.</p>
+
+<h2>4. Modo 3: cacheado (a página que todos veem igual, mas fresca)</h2>
+<p>Cacheado é o modo que resolve o dia a dia da padaria. O valor é guardado, a chave identifica o que foi
+guardado e a validade diz por quanto tempo. É o modo da vitrine, dos preços, das categorias. O desempenho é o
+de uma página estática; a atualização é controlada por validade ou por tag, sem depender de deploy.</p>
+<p>A decisão fina aqui é a validade, e ela é por dado, não por página. Na padaria: catálogo vale horas,
+preços valem minutos, contador de fornadas vale segundos. Uma página que mostra os três precisa de três
+prazos — e é por isso que a função cacheada, e não a página, é o lugar de decidir.</p>
+<p>Quando o dado muda por evento (alguém editou o preço), a tag complementa a validade. A validade existe
+para o que muda sozinho; a tag existe para o que muda porque alguém mexeu. As duas juntas cobrem
+praticamente todo o conteúdo de uma loja.</p>
+
+<h2>5. Modo 4: shell com buraco (o melhor dos dois)</h2>
+<p>O PPR com Cache Components é o modo de páginas ricas com moldura fixa: a vitrine, a página de produto, a
+listagem de categorias. O que não depende de nada sai na hora; o que depende de dado de pedido chega logo
+depois, no lugar marcado pelo <code>&lt;Suspense&gt;</code>. O símbolo é <code>◐</code>.</p>
+<p>Use quando você respondeu “sim” para “o conteúdo é igual para todos?” e “sim” para “tem uma parte que
+depende de quem pediu?”. A vitrine é igual, o estoque é do momento. A página de produto é igual na descrição,
+o preço pode variar por região. Se a página inteira é igual, não precisa de buraco: cache ou estático. Se a
+página inteira é de pessoa, o buraco é a página toda — e aí o ganho é pequeno.</p>
+<p>O custo do modo é a disciplina: cada componente novo exige a decisão “isto é shell ou buraco?”. Em troca,
+a página abre no instante em que o cliente toca no link.</p>
+
+<h2>6. Modo 5: buscar no navegador (o dado que só o cliente tem)</h2>
+<p>Existe um tipo de dado que o servidor nunca terá: a posição de quem está na fila, o tema escolhido, o
+tamanho da tela, o token que só existe depois do login no navegador. Esse dado pertence ao cliente, e o
+componente que o lê precisa de <code>"use client"</code>.</p>
+<p>Buscar no navegador tem um preço que iniciante descobre tarde: o HTML chega sem aquele conteúdo. O robô de
+busca vê “Carregando…”, o primeiro desenho mostra “Carregando…” e o cliente vê a informação aparecer depois.
+Para preço, nome de produto e conteúdo de página, isso é ruim; para a posição na fila, é o único jeito.</p>
+<p>A regra de bolso: se a informação é a mesma para todo mundo e cabe no HTML, traga no servidor. Se ela
+depende do aparelho ou de um clique, traga no cliente. E se ela depende de quem está logado mas precisa
+aparecer no HTML, traga no servidor de forma dinâmica — não no cliente.</p>
+
+<div class="trynext" data-goal="texto:&lt;li&gt;Pão francês: R$ 1.20&lt;/li&gt;">
+  <p class="try-task">O cardápio é montado no navegador, então o HTML que o robô de busca e o primeiro desenho
+  recebem diz apenas “Carregando o cardápio…”. Traga a lista para o componente de servidor e faça os itens
+  aparecerem no HTML.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const itens = [
+  { id: 1, nome: "Pão francês", preco: 1.2 },
+  { id: 2, nome: "Café", preco: 3 }
+];
+
+function CardapioNoNavegador() {
+  return &lt;p&gt;Carregando o cardápio…&lt;/p&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Cardápio&lt;/h1&gt;
+      &lt;CardapioNoNavegador /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Cardápio&lt;/h1&gt;&lt;p&gt;Carregando o cardápio…&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const itens = [
+  { id: 1, nome: "Pão francês", preco: 1.2 },
+  { id: 2, nome: "Café", preco: 3 }
+];
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Cardápio&lt;/h1&gt;
+      &lt;ul&gt;
+        {itens.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}: R$ {p.preco.toFixed(2)}&lt;/li&gt;)}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. A mesma padaria em cinco páginas</h2>
+<p>Nada disso fica claro no abstrato. Veja a padaria inteira resolvida, com a decisão de cada página escrita
+do lado de cá. Repare que a resposta muda três vezes dentro do mesmo site — e está tudo bem.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Página</th><th>O dado</th><th>Modo</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>“Sobre a padaria”</td><td>texto fixo</td><td>estático (<code>○</code>)</td><td>muda quando alguém edita o arquivo e faz deploy</td></tr>
+<tr><td>Vitrine de pães</td><td>catálogo</td><td>cache com tag (<code>○</code>/<code>◐</code>)</td><td>igual para todos, muda quando o padeiro edita</td></tr>
+<tr><td>Página do produto</td><td>descrição + preço + estoque</td><td>shell com buraco (<code>◐</code>)</td><td>descrição fixa, estoque do momento</td></tr>
+<tr><td>Carrinho</td><td>itens da pessoa</td><td>dinâmico (<code>ƒ</code>)</td><td>conteúdo de uma pessoa só</td></tr>
+<tr><td>Fila de entrega</td><td>posição do aparelho</td><td>cliente (<code>"use client"</code>)</td><td>só o navegador sabe onde está</td></tr>
+</tbody>
+</table>
+</div>
+<p>O mapa também responde “e se eu errar?”. Se a vitrine virar dinâmica, você paga consulta em toda visita e
+não ganha nada. Se o carrinho virar cacheado, dado de uma pessoa aparece para outra. Se a página do produto
+virar estática, o estoque congela no build. Cada erro tem um preço diferente — e o do meio é o mais caro.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Modo</th><th>Símbolo</th><th>Primeiro byte</th><th>Atualização</th><th>Erro típico de quem escolhe errado</th></tr></thead>
+<tbody>
+<tr><td>estático</td><td><code>○</code></td><td>imediato</td><td>só com deploy</td><td>preço congelado desde o build</td></tr>
+<tr><td>cacheado</td><td><code>○</code></td><td>imediato</td><td>validade ou tag</td><td>cache sem invalidação</td></tr>
+<tr><td>shell com buraco</td><td><code>◐</code></td><td>imediato (shell)</td><td>a cada pedido, no buraco</td><td>página toda dentro do buraco</td></tr>
+<tr><td>dinâmico</td><td><code>ƒ</code></td><td>espera o dado</td><td>a cada pedido</td><td>página de conteúdo sem cache</td></tr>
+<tr><td>cliente</td><td>—</td><td>HTML sem o conteúdo</td><td>depois da hidratação</td><td>conteúdo que o robô não vê</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. Combinações que dão errado</h2>
+<p>Três combinações concentram quase todos os incidentes. A primeira é <strong>cache compartilhado com dado de
+pessoa</strong>: a página guarda “Olá, Ana” e serve para a Bia. Acontece quando alguém marca com
+<code>'use cache'</code> uma função que leu sessão, ou quando a chave não inclui o cliente. É o erro mais
+grave da lista, porque não é lentidão — é dado pessoal no lugar errado.</p>
+<p>A segunda é <strong>shell com dado que muda</strong>: a página inteira é pré-renderizada com o estoque do
+momento do build. O cliente vê “4 pães” quando já não há nenhum. Acontece quando o componente que lê o
+estoque não está dentro do <code>&lt;Suspense&gt;</code> e o Next não tem onde cortar.</p>
+<p>A terceira é <strong>cliente com conteúdo que precisa de busca</strong>: o preço só aparece depois do
+JavaScript. O robô indexa “Carregando…”, o cliente no 3G vê a página vazia por dois segundos. A regra é
+simples: conteúdo que descreve o produto fica no servidor; interação fica no cliente.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A vitrine que virou estática sem ninguém decidir</p>
+<p>Numa sexta, a Ana colocou a vitrine inteira com <code>'use cache'</code> e validade de um dia para
+“resolver a lentidão”. Na segunda, o padeiro trocou três produtos e a página continuou igual. Ninguém tinha
+decidido que a vitrine podia ficar um dia velha: a decisão foi tomada pela pressa. O conserto não foi baixar a
+validade para um minuto — foi colocar a tag <code>catalogo</code> para a edição derrubar o cache na hora.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O painel que ninguém consegue cachear</p>
+<p>O painel do padeiro mostra o pedido que está sendo montado, o tempo de espera e o nome do cliente. A Ana
+tentou cachear por uma tarde e desistiu. Fez bem: é uma tela de pessoa, com dado de agora. Ali o certo é
+<code>ƒ</code>, com a consulta otimizada e um <code>loading.jsx</code> decente. Cache não é prêmio de
+qualidade — é ferramenta para conteúdo compartilhado.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O cardápio que o buscador não viu</p>
+<p>A Ana montou o cardápio no navegador, com uma chamada à API depois do carregamento, e a página ficou
+bonita. Duas semanas depois, procurando “padaria perto de mim”, o site aparecia sem nenhum pão na descrição.
+O robô de busca recebeu o HTML com “Carregando o cardápio…” e foi embora. Trazer a lista para o servidor levou
+uma tarde e resolveu os dois problemas de uma vez: o robô passou a ver os itens e o primeiro desenho parou de
+piscar.</p>
+</div>
+
+<h2>9. Como migrar uma página de um modo para outro</h2>
+<p>Migrar é mais fácil do que parece, desde que seja uma página por vez. O roteiro tem cinco passos. Primeiro,
+anote o modo atual: rode <code>npm run build</code> e veja o símbolo da rota. Segundo, decida o modo desejado
+respondendo as quatro perguntas. Terceiro, faça a menor mudança que leva de um ao outro — tirar o
+<code>await</code> do topo, marcar uma função com <code>'use cache'</code>, envolver um componente em
+<code>&lt;Suspense&gt;</code>. Quarto, rode o build e confirme o símbolo novo. Quinto, teste as duas visitas e
+a invalidação, como na aula de depuração.</p>
+<p>Um cuidado com pressa: não mude o modo de dez páginas no mesmo commit. Quando algo quebrar, você não vai
+saber qual mudança causou. Uma página, um commit, um teste.</p>
+<p>E lembre que migrar para mais cache nem sempre é melhorar. Uma página de conteúdo que virou estática e
+exige deploy para corrigir um preço pode ser pior, na operação, do que uma página dinâmica de 200 ms. O modo
+certo é o que casa com a frequência do dado e com o custo do desvio — não o que tem o símbolo mais bonito no
+build.</p>
+
+<div class="trynext" data-goal="texto:Carrinho de Bia: 2 itens">
+  <p class="try-task">Esta página mostra o carrinho de dois clientes, mas o primeiro carrinho fica guardado e
+  o segundo cliente recebe o carrinho da Ana. Ponha o cliente na chave do cache, para cada um ver o próprio
+  carrinho.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const clientes = [
+  { pedido: 1, nome: "Ana", itens: ["Pão francês"] },
+  { pedido: 2, nome: "Bia", itens: ["Pão francês", "Café"] }
+];
+
+let guardado = null;
+
+async function lerCarrinho() {
+  if (guardado) return guardado;
+  guardado = clientes[0];
+  return guardado;
+}
+
+async function Carrinho({ nome }) {
+  const c = await lerCarrinho();
+  return &lt;p&gt;Carrinho de {nome}: {c.itens.length} itens&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Meus pedidos&lt;/h1&gt;
+      &lt;Carrinho nome="Ana" /&gt;
+      &lt;Carrinho nome="Bia" /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Meus pedidos&lt;/h1&gt;&lt;p&gt;Carrinho de Ana: 1 itens&lt;/p&gt;&lt;p&gt;Carrinho de Bia: 1 itens&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const clientes = [
+  { pedido: 1, nome: "Ana", itens: ["Pão francês"] },
+  { pedido: 2, nome: "Bia", itens: ["Pão francês", "Café"] }
+];
+
+const guardado = new Map();
+
+async function lerCarrinho(nome) {
+  if (guardado.has(nome)) return guardado.get(nome);
+  const achado = clientes.find((c) =&gt; c.nome === nome);
+  guardado.set(nome, achado);
+  return achado;
+}
+
+async function Carrinho({ nome }) {
+  const c = await lerCarrinho(nome);
+  return &lt;p&gt;Carrinho de {nome}: {c.itens.length} itens&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Meus pedidos&lt;/h1&gt;
+      &lt;Carrinho nome="Ana" /&gt;
+      &lt;Carrinho nome="Bia" /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>10. O preço de cada escolha</h2>
+<p>Nenhum modo é de graça, e a conta não é só de milissegundos. O estático cobra em deploy: cada mudança
+precisa de um novo build. O cacheado cobra em frescor: entre a gravação e a invalidação existe uma janela em
+que alguém pode ver o valor antigo. O shell com buraco cobra em disciplina: cada componente exige uma decisão.
+O dinâmico cobra em latência e em banco: cada visita é uma consulta. O cliente cobra em primeira impressão e
+em busca: o HTML chega sem o conteúdo.</p>
+<p>A tabela final junta o que a Ana aprendeu numa frase por modo. Vale imprimir e deixar ao lado do
+teclado.</p>
+<pre class="term">$ npm start
+ ✓ Ready in 1.4s
+ GET /sobre 200 in 8ms        ← estática: o HTML já estava pronto
+ GET /vitrine 200 in 14ms     ← shell pronto; o buraco chega logo depois
+ GET /carrinho 200 in 96ms    ← dinâmica: esperou o banco responder
+</pre>
+<pre class="term">$ npm run build
+
+Route (app)
+┌ ○ /sobre
+├ ◐ /vitrine
+├ ◐ /produtos/[id]
+├ ƒ /carrinho
+└ ○ /_not-found
+
+○  (Static)             prerendered as static content
+◐  (Partial Prerender)  prerendered as static HTML with dynamic server-streamed content
+ƒ  (Dynamic)            server-rendered on demand
+</pre>
+<p>Esse quadro é o retrato das suas decisões. Se ele bate com o que você respondeu às quatro perguntas, o
+projeto está coerente. Se a vitrine aparece como <code>ƒ</code> e o carrinho como <code>○</code>, alguma coisa
+foi decidida pela pressa — e é bom descobrir isso antes do cliente.</p>
+
+<div class="trynext" data-goal="texto:Pedido 3: 2 itens · fornada nº 6 · leituras: vitrine 1 / fornada 3">
+  <p class="try-task">O painel guarda vitrine e fornada no mesmo cache, então o número da fornada congela. A
+  vitrine pode ser cacheada; a fornada, não. Separe as duas leituras e faça o terceiro pedido mostrar a
+  fornada 6 com a vitrine lida uma vez só.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+let guardado = null;
+let leiturasVitrine = 0;
+let leiturasFornada = 0;
+
+async function lerLoja(fornada) {
+  if (guardado) return guardado;
+  leiturasVitrine = leiturasVitrine + 1;
+  leiturasFornada = leiturasFornada + 1;
+  guardado = { vitrine: ["Pão francês", "Café"], fornada: fornada };
+  return guardado;
+}
+
+async function Painel({ n, fornada }) {
+  const loja = await lerLoja(fornada);
+  return (
+    &lt;p&gt;Pedido {n}: {loja.vitrine.length} itens · fornada nº {loja.fornada} · leituras: vitrine {leiturasVitrine} / fornada {leiturasFornada}&lt;/p&gt;
+  );
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Painel da padaria&lt;/h1&gt;
+      &lt;Painel n={1} fornada={4} /&gt;
+      &lt;Painel n={2} fornada={5} /&gt;
+      &lt;Painel n={3} fornada={6} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Painel da padaria&lt;/h1&gt;&lt;p&gt;Pedido 1: 2 itens · fornada nº 4 · leituras: vitrine 1 / fornada 1&lt;/p&gt;&lt;p&gt;Pedido 2: 2 itens · fornada nº 4 · leituras: vitrine 1 / fornada 1&lt;/p&gt;&lt;p&gt;Pedido 3: 2 itens · fornada nº 4 · leituras: vitrine 1 / fornada 1&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+let guardadoVitrine = null;
+let leiturasVitrine = 0;
+let leiturasFornada = 0;
+
+async function lerVitrine() {
+  if (guardadoVitrine) return guardadoVitrine;
+  leiturasVitrine = leiturasVitrine + 1;
+  guardadoVitrine = ["Pão francês", "Café"];
+  return guardadoVitrine;
+}
+
+async function lerFornada(n) {
+  leiturasFornada = leiturasFornada + 1;
+  return n;
+}
+
+async function Painel({ n, fornada }) {
+  const vitrine = await lerVitrine();
+  const numero = await lerFornada(fornada);
+  return (
+    &lt;p&gt;Pedido {n}: {vitrine.length} itens · fornada nº {numero} · leituras: vitrine {leiturasVitrine} / fornada {leiturasFornada}&lt;/p&gt;
+  );
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Painel da padaria&lt;/h1&gt;
+      &lt;Painel n={1} fornada={4} /&gt;
+      &lt;Painel n={2} fornada={5} /&gt;
+      &lt;Painel n={3} fornada={6} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Se você só puder levar uma coisa desta aula, leve a pergunta inicial: “o conteúdo é igual para todo
+mundo?”. Dali em diante, o mapa abaixo resolve o resto. Ele não substitui o build; serve para você chegar ao
+build com uma expectativa e estranhar quando ela não se cumpre.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Se…</th><th>Então</th><th>Primeiro passo</th></tr></thead>
+<tbody>
+<tr><td>o conteúdo é igual para todos e muda com deploy</td><td>estático</td><td>deixe o componente síncrono e sem dado de pedido</td></tr>
+<tr><td>é igual para todos e muda sozinho ou por edição</td><td>cache com validade e tag</td><td>marque a função com <code>'use cache'</code>, <code>cacheLife</code> e <code>cacheTag</code></td></tr>
+<tr><td>tem moldura fixa e um pedaço que depende do pedido</td><td>shell com buraco</td><td>envolva o pedaço em <code>&lt;Suspense&gt;</code></td></tr>
+<tr><td>é de uma pessoa do começo ao fim</td><td>dinâmico</td><td>leia a sessão no servidor e não cacheie</td></tr>
+<tr><td>só o navegador sabe (posição, tema, clique)</td><td>cliente</td><td><code>"use client"</code> só no componente que precisa</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Decida o modo da vitrine</p>
+<div class="ex-code">// a vitrine é igual para todo mundo e muda quando o padeiro edita
+async function lerVitrine() {
+  "<input data-answer="use cache|use-cache">";
+  <input data-answer="cacheTag|cacheLife">("catalogo");
+  return await db.produtos.findMany();
+}</div>
+<p class="ex-dica">Dica: a primeira lacuna é a diretiva que guarda o resultado; a segunda é a função que dá
+nome ao valor guardado para a edição derrubar o cache na hora.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual é a primeira pergunta a fazer sobre uma página?</p>
+<label><input type="radio" name="q1"> quantos servidores eu tenho?</label>
+<label><input type="radio" name="q1"> o conteúdo é igual para todo mundo?</label>
+<label><input type="radio" name="q1"> qual é o símbolo mais bonito no build?</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O carrinho de um cliente apareceu para outro. O que
+aconteceu?</p>
+<label><input type="radio" name="q2"> o build foi feito duas vezes</label>
+<label><input type="radio" name="q2"> a validade do cache estava curta</label>
+<label><input type="radio" name="q2"> dado de pessoa entrou em cache compartilhado</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Quando a busca no navegador é a escolha certa?</p>
+<label><input type="radio" name="q3"> quando o dado só existe no aparelho ou depois de um clique</label>
+<label><input type="radio" name="q3"> quando o conteúdo precisa aparecer no HTML para a busca</label>
+<label><input type="radio" name="q3"> sempre que a página estiver lenta</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Modo se decide por página e por pedaço de página, com quatro perguntas: o conteúdo é igual para todos, muda
+sozinho, é de uma pessoa só e o que acontece se estiver velho. Estático (<code>○</code>) é para o que muda com
+deploy; cache com validade e tag é para o que todos veem igual e o padeiro edita; shell com buraco
+(<code>◐</code>) é para moldura fixa com miolo do pedido; dinâmico (<code>ƒ</code>) é para quem é sempre de
+alguém; e a busca no navegador é para o dado que só o aparelho tem. As três combinações que dão errado são
+cache compartilhado com dado de pessoa, shell com dado que muda e cliente com conteúdo que precisa de busca.
+Migre uma página por commit, confirme o símbolo no build e teste as duas visitas mais a invalidação. Na
+próxima aula, o assunto muda de assunto: é hora de publicar a padaria na Vercel.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

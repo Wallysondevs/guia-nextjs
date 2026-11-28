@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Listas e a prop key | Guia Next.js</title>
+<meta name="description" content="Listas no Next.js: transformar dados em itens com map, entender a prop key, por que o índice é má chave, ordenar sem estragar o original e os erros comuns na padaria da Ana.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Listas e a prop <span class="hl">key</span></h1>
+<p class="intro">A Ana começou com três produtos e escreveu os três itens à mão. Quando o catálogo chegou
+a trinta, copiar etiqueta virou o trabalho da tarde — e um preço sempre ficava para trás. Nesta aula ela
+aprende a transformar a lista de dados em lista de itens com <strong>map</strong>, a dar identidade a cada
+item com a prop <strong>key</strong> e a reconhecer o aviso que o React repete no console até você
+consertar.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que escrever item por item não escala.</li>
+  <li>Como o <code>map</code> transforma dados em JSX.</li>
+  <li>O que é a prop <code>key</code> e por que o React pede uma.</li>
+  <li>Por que o índice do array é uma chave ruim.</li>
+  <li>Como ordenar e filtrar sem estragar a lista original.</li>
+  <li>O que o console avisa quando falta chave — e como resolver.</li>
+</ul>
+</div>
+
+<h2>1. Escrever à mão não escala</h2>
+<p>No primeiro dia a lista da padaria tinha dois itens: pão francês e café. Escrever dois
+<code>&lt;li&gt;</code> à mão é rápido e até agradável. No mês seguinte eram trinta, e cada produto novo
+exigia abrir o arquivo, copiar um bloco, trocar o nome e o preço — três oportunidades de errar por
+produto.</p>
+<p>O problema não é o trabalho manual em si; é que o dado já existe. O catálogo está numa lista de
+objetos, cada um com <code>id</code>, <code>nome</code> e <code>preco</code>. Repetir esses dados no HTML é
+manter duas cópias da verdade. Quando a Ana muda o preço no array e esquece de mudar na etiqueta, a tela
+mente.</p>
+<p>A solução é deixar o JSX ser gerado a partir do dado. Você escreve <em>um</em> modelo de item e diz
+“faça isso para cada produto da lista”. Em JavaScript, o método que faz exatamente isso é o
+<code>map</code>: ele percorre a lista, aplica uma função a cada item e devolve uma lista nova do mesmo
+tamanho.</p>
+<p>Repare na diferença de mentalidade. Antes, você desenhava os itens. Agora, você desenha o item e
+descreve a coleção. Quando o catálogo virar trezentos produtos, o código não muda — talvez a página fique
+mais lenta, mas o arquivo continua com as mesmas linhas.</p>
+
+<h2>2. <code>map</code>: de dados a etiquetas</h2>
+<p>A forma mais comum de escrever uma lista é esta: dentro do JSX, um par de chaves, a lista, um ponto e o
+<code>map</code>, com uma arrow function que devolve o item. O resultado do <code>map</code> é uma lista
+de elementos React, e o React sabe desenhar listas.</p>
+<p>Leia em voz alta: “para cada produto, devolva um item de lista com o nome do produto”. É literalmente
+isso que a função faz. O parâmetro <code>(p)</code> é o produto da vez; o que vem depois da flecha é o
+que deve aparecer para aquele produto.</p>
+<p>Quando o componente é curto, o <code>map</code> fica numa linha. Quando o modelo de item cresce, vale
+quebrar em várias linhas e usar parênteses em volta do JSX devolvido — parênteses, não chaves. As chaves
+depois da flecha significam “bloco de código”, e aí você precisaria de um <code>return</code> explícito.
+Essa troca é a causa de uma porção de listas vazias que você vai encontrar por aí.</p>
+<p>Na caixa abaixo, a lista está escrita à mão com dois produtos e o catálogo tem três. Rode para ver o
+que aparece, depois troque os dois <code>&lt;li&gt;</code> por um <code>map</code> sobre o array.</p>
+
+<div class="trynext" data-goal="texto:Bolo de fubá">
+  <p class="try-task">O catálogo tem três produtos e a página mostra dois. Troque os itens escritos à
+  mão por <code>produtos.map</code>, com <code>key={p.id}</code> em cada item, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: "R$ 1,20" },
+  { id: 2, nome: "Café", preco: "R$ 4,00" },
+  { id: 3, nome: "Bolo de fubá", preco: "R$ 12,00" }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;Pão francês — R$ 1,20&lt;/li&gt;
+      &lt;li&gt;Café — R$ 4,00&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês — R$ 1,20&lt;/li&gt;&lt;li&gt;Café — R$ 4,00&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: "R$ 1,20" },
+  { id: 2, nome: "Café", preco: "R$ 4,00" },
+  { id: 3, nome: "Bolo de fubá", preco: "R$ 12,00" }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;{p.nome} — {p.preco}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Vale comparar as duas saídas. No inicial, dois <code>&lt;li&gt;</code> escritos à mão; na solução, três
+— um por produto do array, cada um com o seu texto. Se amanhã entrarem dez produtos, a solução continua
+funcionando sem uma linha nova. É a diferença entre desenhar cada etiqueta e ter um carimbo de
+etiqueta.</p>
+
+<dl class="anatomy">
+<dt><code>{produtos.map(…)}</code></dt>
+<dd>O buraco do JavaScript com o <code>map</code> dentro. O resultado é uma lista de elementos que o React
+desenha em ordem.</dd>
+<dt><code>(p) =&gt; …</code></dt>
+<dd>A função que transforma um produto em um item. O nome <code>p</code> é escolha sua; <code>produto</code>
+costuma ser mais legível.</dd>
+<dt><code>&lt;li key={p.id}&gt;</code></dt>
+<dd>O item, com a chave. A <code>key</code> identifica o elemento dentro da lista e não aparece no
+HTML.</dd>
+<dt><code>{p.nome}</code> e <code>{p.preco}</code></dt>
+<dd>Os campos do objeto que você escolhe mostrar. Esquecer um deles é o jeito mais rápido de deixar a
+etiqueta pela metade.</dd>
+<dt><code>))}</code></dt>
+<dd>O fechamento: dois parênteses do JSX e uma chave do buraco. Quando a lista “não aparece”, quase sempre
+é aqui.</dd>
+</dl>
+
+<h2>3. A prop <code>key</code>: o crachá de cada item</h2>
+<p>O React precisa saber <em>qual</em> item é qual. Quando a lista muda — um produto entra, outro sai, a
+ordem é invertida — ele quer reaproveitar o que já existe em vez de redesenhar tudo. Para isso, cada
+elemento da lista recebe uma identidade estável: a prop <code>key</code>.</p>
+<p>Pense num crachá na entrada de um evento. Sem crachá, a recepção só sabe que há cinco pessoas na fila;
+com crachá, sabe que a Ana chegou, que o João saiu e que a Maria trocou de lugar. A <code>key</code> é o
+crachá do item: um valor único dentro daquela lista e estável entre um desenho e outro.</p>
+<p>“Única” quer dizer que dois irmãos não podem ter a mesma chave. “Estável” quer dizer que a chave de um
+item não deve mudar só porque a ordem mudou. Essas duas palavras explicam todas as regras seguintes — e
+explicam por que o índice do array, que muda quando a lista é reordenada, é uma escolha ruim.</p>
+<p>A chave não é conteúdo. Ela não é lida pela pessoa, não vira atributo no HTML e não serve para
+estilizar. É uma informação para o React, como a etiqueta de preço que fica atrás do produto na
+prateleira.</p>
+
+<h2>4. A chave não vai para o HTML</h2>
+<p>Abra a saída de qualquer caixa desta aula e procure por <code>key</code>. Não vai achar. O React
+consome a chave durante o desenho e não a repassa ao navegador. Se você precisa de um atributo de verdade
+para o navegador ou para o CSS, use outro nome — <code>data-id={p.id}</code>, por exemplo.</p>
+<p>Essa característica confunde quem tenta “ver” a chave no DevTools. Não está lá porque não precisa
+estar: a chave é informação de controle do React, do mesmo tipo que o número da poltrona no sistema da
+companhia aérea — o passageiro não leva o número escrito na testa, mas o sistema sabe qual é.</p>
+<p>Também vale saber que a chave pode ser qualquer texto ou número, desde que seja única e estável. O
+<code>id</code> do banco é o candidato natural. Quando o dado não tem id, use um campo que não mude —
+<code>key={p.nome}</code> serve se o nome for único. O que não serve é <code>Math.random()</code>: uma
+chave nova a cada desenho é pior do que nenhuma.</p>
+
+<h2>5. O índice é uma chave ruim</h2>
+<p>Como o <code>map</code> entrega o índice como segundo parâmetro, é tentador escrever
+<code>produtos.map((p, i) =&gt; &lt;li key={i}&gt;…&lt;/li&gt;)</code>. Com uma lista que nunca muda de
+ordem, funciona. Quando a ordem muda — uma ordenação por preço, um filtro aplicado, um item removido — o
+índice deixa de identificar o item e passa a identificar a posição.</p>
+<p>O efeito é sutil na renderização estática e desagradável na interface viva: o React reaproveita o
+elemento da posição 1 para o item que agora está na posição 1, e o estado interno daquele elemento — um
+campo de texto, uma animação, uma caixa marcada — vai junto. O item “muda de lugar” carregando a memória
+do anterior.</p>
+<p>Por isso a regra de bolso do guia: se a lista tem id, use o id. Se não tem, use um campo único e
+estável. Só use o índice quando a lista é fixa, curta e nunca reordena — e mesmo assim, prefira o id
+quando ele existir, porque um dia a lista vai crescer.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Chave</th><th>Estável?</th><th>Quando serve</th></tr></thead>
+<tbody>
+<tr><td><code>key={p.id}</code></td><td>sim</td><td>sempre que o dado tem id — a escolha padrão</td></tr>
+<tr><td><code>key={p.nome}</code></td><td>sim, se o nome não muda</td><td>dado sem id, com nome único</td></tr>
+<tr><td><code>key={i}</code> (índice)</td><td>não, se a lista reordena</td><td>lista fixa que nunca filtra nem ordena</td></tr>
+<tr><td><code>key={Math.random()}</code></td><td>nunca</td><td>não use: redesenha tudo a cada render</td></tr>
+<tr><td><code>key={p.id + p.nome}</code></td><td>sim</td><td>quando precisa de unicidade composta</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. Listas de objetos: cada item tem o seu id</h2>
+<p>No começo, a lista era de textos: <code>["Pão francês", "Café"]</code>. Aí o item não tem id e a chave
+precisa de outro campo — o próprio texto serve se não se repetir. No mundo real, porém, a lista é de
+objetos, com id, nome, preço e categoria, e o id resolve o problema de graça.</p>
+<p>Isso não é detalhe de estilo: o id é a única coisa que sobrevive a uma edição. Se a Ana corrigir o
+preço do pão de 1,20 para 1,30, o nome pode continuar igual e a chave também; se ela corrigir o nome de
+“Café” para “Café coado”, a chave pelo nome muda e o React trata como item novo. O id não muda nunca.</p>
+<p>Ao desenhar o item, você escolhe quais campos aparecem. É comum a lista mostrar só o nome e uma tela de
+detalhe mostrar o resto. Mas não tente desenhar o objeto inteiro: o React recusa, com aquela mensagem
+“Objects are not valid as a React child”. O item precisa de campos explícitos.</p>
+
+<h2>7. O <code>map</code> precisa devolver</h2>
+<p>Aqui está o erro que produz a lista invisível. A arrow function tem duas formas: com parênteses em
+volta do JSX, que devolve o elemento; e com chaves, que abre um bloco de código e passa a exigir
+<code>return</code> explícito. Se você usa chaves e esquece o <code>return</code>, a função devolve
+<code>undefined</code> para cada item — e o React desenha o vazio, sem erro no terminal.</p>
+<p>Compare: <code>map((p) =&gt; (&lt;li key={p.id}&gt;…&lt;/li&gt;))</code> devolve o elemento;
+<code>map((p) =&gt; { return &lt;li key={p.id}&gt;…&lt;/li&gt;; })</code> devolve o elemento também;
+<code>map((p) =&gt; { &lt;li key={p.id}&gt;…&lt;/li&gt; })</code> não devolve nada. As três compilam, duas
+funcionam.</p>
+<p>Na caixa abaixo, o <code>map</code> devolve o texto do produto em vez de um item de lista. O resultado
+sai todo grudado dentro do <code>&lt;ul&gt;</code>, porque texto não é item. Devolva um
+<code>&lt;li&gt;</code> com <code>key</code> para cada produto.</p>
+
+<div class="trynext" data-goal="texto:<li>Café</li>">
+  <p class="try-task">O <code>map</code> está funcionando, mas devolve texto solto: os produtos aparecem
+  grudados dentro da lista. Faça cada produto virar um <code>&lt;li&gt;</code> com a sua
+  <code>key</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: "R$ 1,20" },
+  { id: 2, nome: "Café", preco: "R$ 4,00" }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; p.nome)}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;Pão francêsCafé&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: "R$ 1,20" },
+  { id: 2, nome: "Café", preco: "R$ 4,00" }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Compare as saídas: no inicial, o <code>&lt;ul&gt;</code> tem um texto corrido
+(“Pão francêsCafé”); na solução, dois <code>&lt;li&gt;</code> distintos. O React não transforma texto em
+item: quem faz isso é você, devolvendo o elemento certo. E o console do navegador para de avisar sobre a
+chave, porque agora cada item tem uma.</p>
+
+<h2>8. Ordenar e filtrar sem estragar o original</h2>
+<p>Uma das primeiras necessidades da padaria foi a lista em ordem alfabética. O caminho rápido é
+<code>produtos.sort(…)</code> antes do <code>map</code>. Funciona — e altera o array original. Isso
+importa porque, no React, a ordem dos dados costuma ser a ordem que o servidor mandou, e mudá-la no meio
+do desenho é receita para listas que aparecem diferentes em cada lugar.</p>
+<p>O método <code>sort</code> ordena no próprio array. Para ordenar sem estragar, copie antes:
+<code>const listaOrdenada = [...produtos].sort((a, b) =&gt; a.nome.localeCompare(b.nome));</code>. Os três
+pontos são o espalhamento que cria uma cópia rasa; <code>localeCompare</code> compara textos respeitando
+acentos. O array original fica intacto e a tela recebe a ordem que você quer.</p>
+
+<pre class="term">$ node
+> const nomes = ["Pão francês", "Bolo de fubá", "Café"]
+undefined
+> const copia = [...nomes].sort((a, b) => a.localeCompare(b))
+undefined
+> copia
+[ 'Bolo de fubá', 'Café', 'Pão francês' ]
+> nomes
+[ 'Pão francês', 'Bolo de fubá', 'Café' ]
+</pre>
+
+<p>Duas listas diferentes e o original intacto. Depois de ordenar, a chave pelo índice fica ainda pior: o
+item que estava na posição 0 agora está na 2, e o React acha que eles trocaram de identidade — não de
+lugar. Com <code>key={p.id}</code>, o item é reconhecido onde estiver.</p>
+<p>Na caixa abaixo, a lista sai na ordem do array e o pedido é ordem alfabética. Ordene uma cópia e troque
+a chave do índice pelo id.</p>
+
+<div class="trynext" data-goal="texto:<ul><li>Bolo de fubá — R$ 12,00</li>">
+  <p class="try-task">O catálogo precisa sair em ordem alfabética e hoje sai na ordem do array. Ordene
+  uma cópia com <code>[...produtos].sort</code> e use <code>key={p.id}</code> em cada item.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 1.2 },
+  { id: 2, nome: "Café", preco: 4 },
+  { id: 3, nome: "Bolo de fubá", preco: 12 }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p, i) =&gt; (
+        &lt;li key={i}&gt;{p.nome} — R$ {p.preco.toFixed(2).replace(".", ",")}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês — R$ 1,20&lt;/li&gt;&lt;li&gt;Café — R$ 4,00&lt;/li&gt;&lt;li&gt;Bolo de fubá — R$ 12,00&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 1.2 },
+  { id: 2, nome: "Café", preco: 4 },
+  { id: 3, nome: "Bolo de fubá", preco: 12 }
+];
+
+export default function Home() {
+  const ordenados = [...produtos].sort((a, b) =&gt; a.nome.localeCompare(b.nome));
+  return (
+    &lt;ul&gt;
+      {ordenados.map((p) =&gt; (
+        &lt;li key={p.id}&gt;{p.nome} — R$ {p.preco.toFixed(2).replace(".", ",")}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>toFixed(2)</code> com <code>replace(".", ",")</code> é o truque brasileiro para mostrar preço
+com duas casas e vírgula decimal. Ele aparece aqui só para a etiqueta ficar bonita; o assunto da aula
+continua sendo a lista. Repare que a chave agora é <code>p.id</code>: se a ordem mudar de novo, cada
+elemento continua sendo reconhecido pelo que é, não pela posição em que está.</p>
+
+<h2>9. Os erros comuns com listas</h2>
+<p>O primeiro é a chave faltando. O React avisa no console, mas desenha a lista; é o tipo de aviso que a
+gente aprende a ignorar até ele virar bug de verdade. O segundo é a chave duplicada — dois itens com o
+mesmo <code>id</code>, normalmente porque o dado veio repetido. O terceiro é o <code>map</code> que não
+devolve nada.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Starting...
+ ✓ Ready in 1.1s
+ GET / 200 in 84ms
+
+ ⚠ Each child in a list should have a unique "key" prop.
+
+Check the top-level render call using &lt;li&gt;.
+See https://react.dev/link/warning-keys for more information.
+</pre>
+
+<p>A frase aparece no terminal porque a renderização acontece no servidor; no navegador, ela aparece no
+console do DevTools. Note o triângulo de aviso, e não o <code>⨯</code> de erro: é um pedido, não uma
+falha. O <code>GET / 200</code> logo acima confirma que a página foi servida — o React só está avisando
+que, numa próxima atualização, vai reaproveitar elementos sem saber quem é quem.</p>
+
+<p>Existe ainda o caso de esquecer o <code>&lt;li&gt;</code>: o <code>map</code> devolve texto e a lista
+perde os itens. A tela mostra tudo, então parece certo; só o HTML e o leitor de tela reclamam. Use o bom
+senso do HTML: dentro de <code>&lt;ul&gt;</code> só entra <code>&lt;li&gt;</code>.</p>
+<p>Para conferir uma lista, faça sempre nesta ordem: abra o painel da caixa e olhe o HTML; conte os itens;
+verifique se cada um tem o conteúdo certo; e só então olhe o console atrás de avisos. O HTML mostra o que
+o servidor entregou, e é mais confiável do que a impressão visual.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O console avisa sobre a chave e a lista funciona</p>
+<p>É um aviso, não um erro: o React desenha a lista sem chave e avisa que, numa atualização futura, vai
+reaproveitar elementos de forma imprevisível. O conserto é acrescentar <code>key={p.id}</code> no elemento
+que você devolve no <code>map</code>. Colocar a chave no componente pai não adianta — ela precisa estar no
+primeiro elemento de cada iteração.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">Dois itens com a mesma chave</p>
+<p>A lista mostra os dois, mas um deles se comporta como clone do outro. A causa é <code>id</code>
+repetido no array — às vezes por um cadastro duplicado, às vezes porque o campo escolhido não era único
+(categoria, por exemplo). Use o id real do item, ou combine campos: <code>key={p.id + p.tamanho}</code>.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A lista ficou vazia e o <code>map</code> está certo</p>
+<p>Você trocou os parênteses por chaves e esqueceu o <code>return</code>. A função devolve
+<code>undefined</code> para cada item e o React desenha nada — sem erro. Devolva o elemento com
+<code>return</code> ou volte para os parênteses.</p>
+</div>
+
+<h2>10. Listas no Next: dados que vêm de fora</h2>
+<p>Num projeto de verdade, a lista não nasce no arquivo: ela vem de um banco, de uma API ou de um arquivo
+JSON. No App Router, o componente de servidor pode buscar os dados com <code>await</code> e passar a lista
+para o <code>map</code> — o HTML já sai com os itens prontos, e o navegador não precisa rodar JavaScript
+para desenhar a lista.</p>
+<p>Isso muda o tipo de cuidado que você precisa ter. Como a lista não muda de ordem sozinha no servidor, o
+risco do índice é menor — mas os dados vêm com id do banco e usá-lo custa nada. O hábito certo é o mesmo
+do resto do guia: use <code>key={item.id}</code> sempre que o id existir, e deixe o índice para listas
+realmente fixas, como as do menu.</p>
+<p>Cuidado com um detalhe de dados reais: nem todo id vem como você espera. Se o banco devolve
+<code>id</code> como número e outro trecho devolve como texto, duas listas diferentes ainda funcionam,
+porque a chave é única dentro da sua própria lista. O problema aparece quando você mistura as duas fontes
+no mesmo array.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>No JSX</th><th>O <code>map</code> devolve</th><th>Resultado na tela</th></tr></thead>
+<tbody>
+<tr><td><code>{itens.map((i) =&gt; &lt;li key={i.id}&gt;{i.nome}&lt;/li&gt;)}</code></td><td>lista de elementos</td><td>uma lista de itens</td></tr>
+<tr><td><code>{itens.map((i) =&gt; i.nome)}</code></td><td>lista de textos</td><td>um texto corrido, sem itens</td></tr>
+<tr><td><code>{itens.map((i) =&gt; { return &lt;li key={i.id}&gt;{i.nome}&lt;/li&gt;; })}</code></td><td>lista de elementos</td><td>uma lista de itens</td></tr>
+<tr><td><code>{itens.map((i) =&gt; { &lt;li key={i.id}&gt;{i.nome}&lt;/li&gt; })}</code></td><td>lista de <code>undefined</code></td><td>nada</td></tr>
+<tr><td><code>{itens}</code></td><td>lista de objetos</td><td>erro: objetos não são filhos válidos</td></tr>
+<tr><td><code>{itens.length}</code></td><td>um número</td><td>a quantidade de itens</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a lista do catálogo</p>
+<div class="ex-code">export default function Home() {
+  return (
+    &lt;ul&gt;
+      {produtos.<input data-answer="map">((p) =&gt; (
+        &lt;li <input data-answer="key">={p.id}&gt;{p.nome}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: o método que transforma cada item da lista em outro valor é o mesmo que desenha
+mapas mentais — percorre e devolve uma lista nova. E o atributo que dá identidade ao item é o que o React
+pede no console.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Para que serve a prop <code>key</code> em uma
+lista?</p>
+<label><input type="radio" name="q1"> para ordenar os itens automaticamente</label>
+<label><input type="radio" name="q1"> para o React identificar cada item e reaproveitar o que já existe</label>
+<label><input type="radio" name="q1"> para virar atributo no HTML e permitir estilizar</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual chave é a melhor escolha para a lista de
+produtos da padaria?</p>
+<label><input type="radio" name="q2"> o índice do <code>map</code></label>
+<label><input type="radio" name="q2"> <code>Math.random()</code>, que nunca repete</label>
+<label><input type="radio" name="q2"> <code>p.id</code>, que é único e não muda</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. A lista ficou vazia depois que você trocou os
+parênteses por chaves na arrow function. O que faltou?</p>
+<label><input type="radio" name="q3"> o <code>return</code> dentro do bloco</label>
+<label><input type="radio" name="q3"> a prop <code>key</code> em cada item</label>
+<label><input type="radio" name="q3"> um <code>&lt;div&gt;</code> em volta do <code>&lt;ul&gt;</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Lista em React se escreve com <code>map</code>: dentro de chaves, a coleção, o ponto, o método e uma
+função que devolve o elemento de cada item. Cada elemento devolvido precisa de uma
+<code>key</code> — única dentro da lista e estável entre desenhos. O <code>id</code> do dado é a escolha
+padrão; o índice só serve para listas fixas, porque ele identifica posição, não item. A chave não aparece
+no HTML: é informação de controle do React. A arrow function com parênteses devolve o JSX; com chaves,
+exige <code>return</code> — e o esquecimento não dá erro, só esconde a lista. Para ordenar ou filtrar,
+copie antes com <code>[...lista]</code>, porque <code>sort</code> mexe no original. No Next, a lista pode
+vir do servidor já pronta, e as regras de chave continuam as mesmas. Na próxima aula você aprende a
+mostrar coisas só quando uma condição é verdadeira: os <strong>condicionais no JSX</strong>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

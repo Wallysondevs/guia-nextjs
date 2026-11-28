@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migrations | Guia Next.js</title>
+<meta name="description" content="Migrations na prática: o arquivo com ordem, a tabela de controle, o comando no notebook da Ana, a ordem certa no deploy, o rollback e as armadilhas que apagam dado.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Migrations: o banco também tem <span class="hl">histórico</span></h1>
+<p class="intro">A padaria da Ana já tem banco de dados e pedidos de verdade. Agora ela precisa de uma coisa
+pequena e assustadora: mudar a tabela de receitas. O preço sai do tipo <code>numeric</code> e vira
+<em>centavos</em>, em número inteiro, porque soma de dinheiro com vírgula já deu diferença de um centavo no
+caixa. Mudar uma tabela no notebook dela é fácil. Mudar a mesma tabela no servidor, sem perder pedido, sem
+derrubar a página e sem ninguém precisar lembrar o que rodou, é o que esta aula ensina: a
+<strong>migration</strong>.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é uma migration e por que ela substitui o <code>ALTER TABLE</code> digitado na mão.</li>
+  <li>A anatomia do arquivo: nome, ordem, <code>up</code>, <code>down</code> e a tabela de controle.</li>
+  <li>Como o banco sabe o que já rodou — e por que o histórico é a fonte da verdade.</li>
+  <li>Como escrever a migration que troca o preço para centavos sem perder os valores.</li>
+  <li>A ordem certa no deploy: banco primeiro ou código primeiro, dependendo do caso.</li>
+  <li>As cinco armadilhas que apagam dado e como cada uma aparece no terminal.</li>
+</ul>
+</div>
+
+<h2>1. O banco muda e o código tem de acompanhar</h2>
+<p>Todo banco tem uma forma: nomes de tabela, nomes de coluna, tipos, índices, restrições. Essa forma tem
+nome — <strong>schema</strong> — e o seu código acredita nela o tempo todo. Quando o
+<code>page.jsx</code> escreve <code>receita.preco_centavos</code>, ele está apostando que essa coluna
+existe e que guarda número inteiro. Como o schema vive fora do projeto, em outro processo, o compilador do
+Next não vê nada disso: o erro só aparece quando alguém abre a página e o banco responde
+<em>column "preco_centavos" does not exist</em>.</p>
+<p>Existem dois jeitos de mudar o schema. O primeiro é abrir o <code>psql</code> e digitar
+<code>ALTER TABLE receitas ADD COLUMN preco_centavos integer;</code>. Funciona, e é o que todo mundo faz no
+começo. O problema não é o comando: é o que ele deixa de contar. Na semana seguinte, ninguém sabe se aquela
+coluna existe no servidor, no banco de testes ou só no notebook da Ana. O segundo jeito é escrever esse
+mesmo comando num arquivo, numerado, guardado no projeto, junto com a forma de desfazer — e deixar um
+programa aplicar os arquivos que faltam. Esse arquivo é uma <strong>migration</strong>.</p>
+<p>A diferença parece burocracia, mas é a mesma diferença entre uma receita escrita e uma receita na
+cabeça. Com o arquivo, dá para subir um banco do zero com um comando, conferir o que falta em produção e
+voltar atrás quando o deploy dá errado. Sem ele, cada ambiente é um bicho diferente, e o erro chega na
+forma de “a página funciona aqui, mas não lá”.</p>
+<p>Na padaria, a mudança é pequena e realista: hoje a coluna <code>preco</code> é <code>numeric(10,2)</code>
+e guarda <code>12.50</code>. O caixa da Ana soma em centavos, para não carregar arredondamento. A nova coluna
+se chama <code>preco_centavos</code>, é <code>integer</code> e guarda <code>1250</code>. Toda tela que
+mostra preço precisa ser atualizada — e é aí que a migration encontra o Next.</p>
+
+<h2>2. A anatomia de uma migration</h2>
+<p>Uma migration não é um arquivo solto: é uma pasta com arquivos em ordem, mais uma tabela dentro do banco
+que registra o que já foi aplicado. Cinco peças, sempre as mesmas, em qualquer projeto sério.</p>
+
+<dl class="anatomy">
+<dt>migrations/</dt>
+<dd>A pasta onde os arquivos moram, na raiz do projeto (<code>/home/ana/padaria/migrations</code>). Ela
+entra no git: é código, não configuração de máquina.</dd>
+<dt>001_criar_receitas.sql</dt>
+<dd>Um arquivo por mudança, começando por um número. A ordem é a do nome: 001 antes de 002. Depois de
+aplicado, o arquivo não se edita mais.</dd>
+<dt>up</dt>
+<dd>O trecho que faz a mudança. Roda uma vez por banco, dentro de uma transação: ou tudo acontece, ou nada
+acontece.</dd>
+<dt>down</dt>
+<dd>O trecho que desfaz. Existe para o dia em que o deploy precisa voltar — e para provar que você pensou
+no assunto.</dd>
+<dt>schema_migrations</dt>
+<dd>A tabela de controle, criada pelo próprio programa: uma linha por arquivo já aplicado, com a data. É
+ela que responde “o que já rodou aqui?”.</dd>
+</dl>
+
+<p>O número no começo do nome não é enfeite. Ele resolve dois problemas de uma vez: a ordem em que os
+arquivos rodam e a garantia de que duas pessoas não criem a “migration 3” ao mesmo tempo em máquinas
+diferentes. A convenção comum é <code>003_preco_em_centavos.sql</code> ou
+<code>202611281030_preco_em_centavos.sql</code>, com data na frente. Qualquer uma serve, desde que a equipe
+escolha uma e não mude no meio do caminho.</p>
+<p>Repare que o arquivo tem duas metades. A metade de ida e a de volta não são simétricas na prática: o
+<code>up</code> que apaga uma coluna tem um <code>down</code> que só consegue recriar a coluna vazia, porque
+o dado já foi embora. Escrever o <code>down</code> obriga você a encarar isso antes do acidente, e não
+depois.</p>
+
+<h2>3. O histórico que o banco guarda</h2>
+<p>O programa de migração não adivinha nada. Ele abre a pasta, ordena os nomes, e para cada arquivo
+pergunta ao banco: <em>esta migration já está na tabela de controle?</em> Se está, pula. Se não está, roda
+o <code>up</code> e grava uma linha. É por isso que rodar o comando duas vezes seguidas não estraga nada: a
+segunda execução não encontra nada pendente.</p>
+<p>A tabela costuma ser simples: um <code>id</code> de texto com o nome do arquivo e um
+<code>aplicada_em</code> com data e hora. Duas colunas, e é tudo o que o sistema precisa para saber onde
+está. O detalhe importante é que <strong>a tabela é a fonte da verdade, não a pasta</strong>. Se alguém
+apagar um arquivo aplicado, o banco continua marcado; se alguém criar um arquivo novo com número repetido,
+o banco recusa. Quem manda é o registro.</p>
+<p>Isso explica o erro mais comum de quem chega agora: olhar a pasta, ver três arquivos e concluir que o
+banco tem três mudanças. Pode ter cinco, se dois arquivos foram aplicados e depois renomeados. Por isso
+todo projeto decente oferece um comando de leitura, o <code>status</code>, que mostra o histórico em vez de
+você tentar deduzi-lo. É esse comando que a caixa abaixo desenha em forma de página.</p>
+
+<div class="trynext" data-goal="texto:003 preco_em_centavos: aplicada" data-rota="/migracoes">
+  <p class="try-task">Esta página lê a tabela de controle, mas alguém escreveu “pendente” no HTML e nunca
+  mais mexeu. Mostre o estado real de cada migration, usando o campo <code>aplicadaEm</code>: quando ele
+  tem data, a migration está aplicada.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/migracoes/page.jsx
+const migracoes = [
+  { id: "001", nome: "criar_receitas", aplicadaEm: "2026-11-18" },
+  { id: "002", nome: "criar_pedidos", aplicadaEm: "2026-11-20" },
+  { id: "003", nome: "preco_em_centavos", aplicadaEm: "2026-11-28" }
+];
+
+export default function Migracoes() {
+  return (
+    &lt;ul&gt;
+      {migracoes.map((m) =&gt; (
+        &lt;li key={m.id}&gt;{m.id} {m.nome}: pendente&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /migracoes
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /migracoes ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;001 criar_receitas: pendente&lt;/li&gt;&lt;li&gt;002 criar_pedidos: pendente&lt;/li&gt;&lt;li&gt;003 preco_em_centavos: pendente&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/migracoes/page.jsx
+const migracoes = [
+  { id: "001", nome: "criar_receitas", aplicadaEm: "2026-11-18" },
+  { id: "002", nome: "criar_pedidos", aplicadaEm: "2026-11-20" },
+  { id: "003", nome: "preco_em_centavos", aplicadaEm: "2026-11-28" }
+];
+
+export default function Migracoes() {
+  return (
+    &lt;ul&gt;
+      {migracoes.map((m) =&gt; (
+        &lt;li key={m.id}&gt;{m.id} {m.nome}: {m.aplicadaEm ? "aplicada em " + m.aplicadaEm : "pendente"}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>4. Escrevendo a migration do preço em centavos</h2>
+<p>A regra que salva o dia tem nome comprido e ideia simples: <em>expanda e depois contraia</em>. Nenhuma
+migration deve ser a única responsável por uma mudança que quebra código. Em vez de renomear
+<code>preco</code> para <code>preco_centavos</code> de uma vez, você faz em duas etapas, com um deploy entre
+elas. Na primeira, cria a coluna nova, copia os valores convertidos e deixa a antiga viva. Na segunda, quando
+o código novo já estiver no ar, apaga a antiga.</p>
+<p>O <code>up</code> da etapa 1 tem três comandos, nesta ordem: criar a coluna permitindo nulo, preencher a
+partir da coluna antiga e só então exigir o valor. Se você criar a coluna já com <code>NOT NULL</code> e sem
+padrão, o banco recusa a alteração em qualquer tabela que tenha pelo menos uma linha — e a padaria tem
+quatro receitas cadastradas desde o primeiro dia.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Mudança</th><th>SQL típico</th><th>O <code>down</code> devolve o dado?</th></tr></thead>
+<tbody>
+<tr><td>Coluna nova</td><td><code>ALTER TABLE receitas ADD COLUMN preco_centavos integer</code></td><td>sim, mas os valores preenchidos se perdem</td></tr>
+<tr><td>Renomear</td><td><code>ALTER TABLE receitas RENAME COLUMN preco TO preco_reais</code></td><td>sim, o dado continua lá</td></tr>
+<tr><td>Trocar o tipo</td><td><code>ALTER TABLE receitas ALTER COLUMN preco TYPE integer USING …</code></td><td>sim, se o valor couber no tipo antigo</td></tr>
+<tr><td>Índice</td><td><code>CREATE INDEX receitas_nome_idx ON receitas (nome)</code></td><td>sim, com <code>DROP INDEX</code></td></tr>
+<tr><td>Apagar coluna</td><td><code>ALTER TABLE receitas DROP COLUMN preco</code></td><td>não: o dado não volta</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Duas notas sobre a tabela acima. A primeira: trocar o tipo com <code>USING</code> é o único jeito de
+converter valor na hora, e é onde os erros de arredondamento aparecem — converta para centavos com
+<code>round(preco * 100)</code>, nunca truncando. A segunda: apagar coluna é a operação mais cara do mundo
+depois de apagar tabela, e por isso ela mora sempre numa migration separada, no fim do processo, quando
+ninguém mais lê a coluna velha.</p>
+<p>A caixa abaixo mostra o dia seguinte ao deploy que apagou a coluna antiga. A tabela já devolve
+<code>preco_centavos</code>, mas a página ainda pede <code>preco</code>: o preço some da tela, sem erro
+vermelho, porque no JavaScript acessar campo que não existe devolve <code>undefined</code> e o React
+simplesmente não escreve nada.</p>
+
+<div class="trynext" data-goal="texto:R$ 12,50">
+  <p class="try-task">O preço sumiu da lista: a coluna <code>preco</code> não existe mais e o valor agora
+  vem em centavos. Leia <code>preco_centavos</code> e mostre em reais, com vírgula e dois decimais, no
+  formato <code>R$ 12,50</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const receitas = [
+  { id: 1, nome: "Pão francês", preco_centavos: 1250 },
+  { id: 2, nome: "Sonho de creme", preco_centavos: 800 }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {receitas.map((r) =&gt; (
+        &lt;li key={r.id}&gt;{r.nome}: {r.preco}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês: &lt;/li&gt;&lt;li&gt;Sonho de creme: &lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const receitas = [
+  { id: 1, nome: "Pão francês", preco_centavos: 1250 },
+  { id: 2, nome: "Sonho de creme", preco_centavos: 800 }
+];
+
+function reais(centavos) {
+  return "R$ " + (centavos / 100).toFixed(2).replace(".", ",");
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {receitas.map((r) =&gt; (
+        &lt;li key={r.id}&gt;{r.nome}: {reais(r.preco_centavos)}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. Rodando no notebook da Ana</h2>
+<p>O programa de migração é um script do próprio projeto, chamado por um atalho do
+<code>package.json</code>. Nada de decorar comando comprido: a Ana escreve <code>npm run db:migrate</code> e
+o script lê a pasta, conversa com o banco pelo <code>DATABASE_URL</code> e aplica o que falta. O terminal
+conta a história linha por linha, e vale aprender a ler.</p>
+
+<pre class="term">ana@notebook:~/padaria$ npm run db:migrate
+
+&gt; padaria@1.0.0 db:migrate
+&gt; node scripts/migrar.js
+
+Lendo migrations/ …
+  001_criar_receitas.sql ............ já aplicada
+  002_criar_pedidos.sql ............. já aplicada
+  003_preco_em_centavos.sql ......... aplicando
+     ALTER TABLE receitas ADD COLUMN preco_centavos integer
+     UPDATE receitas SET preco_centavos = round(preco * 100)
+     ALTER TABLE receitas ALTER COLUMN preco_centavos SET NOT NULL
+  003_preco_em_centavos.sql ......... aplicada em 41 ms
+
+3 migrations, 0 pendentes.</pre>
+
+<p>O que interessa nessa saída são três coisas. Primeiro, o <code>já aplicada</code> nas duas primeiras:
+o script viu a tabela de controle e pulou, sem reexecutar SQL. Segundo, cada comando do arquivo apareceu
+antes do resultado, o que serve de auditoria quando algo dá errado. Terceiro, o tempo no fim: 41
+milissegundos numa tabela de quatro linhas. Numa tabela de quatro milhões de linhas, o mesmo comando pode
+levar minutos e segurar a tabela — e é esse número que decide se a migration roda no horário de movimento ou
+de madrugada.</p>
+<p>Se algo falhar no meio, o programa desfaz o que fez naquela transação e para. Você vê a linha do erro, o
+arquivo e o comando, e a tabela de controle continua sem a linha da migration quebrada. Consertar é editar o
+arquivo <em>enquanto ele nunca foi aplicado</em> e rodar de novo. É por isso que a primeira execução em
+produção deve ser sempre num banco de ensaio, com cópia dos dados reais.</p>
+
+<h2>6. O deploy e a migration: quem vai primeiro</h2>
+<p>Aqui está a decisão que separa quem já levou um susto de quem vai levar. Você tem duas coisas para
+publicar: o código novo e a mudança de banco. Elas não chegam ao servidor no mesmo instante, e o intervalo
+entre uma e outra é onde as coisas quebram. A regra prática: <strong>mudança aditiva vem antes do
+código; mudança destrutiva vem depois</strong>.</p>
+<p>Mudança aditiva é criar coluna, criar tabela, criar índice. O código antigo ignora a coluna nova e
+continua funcionando; o código novo precisa dela. Então rode a migration primeiro. Mudança destrutiva é
+apagar coluna, renomear, apertar <code>NOT NULL</code>. O código antigo ainda precisava daquilo; então
+publique o código novo primeiro e só depois aperte o banco. Fazer o contrário é receita de página em branco
+com o log cheio de <em>column does not exist</em>.</p>
+<p>Em um deploy com duas versões no ar ao mesmo tempo — o que acontece sempre que há mais de uma instância
+— a compatibilidade tem de ser com as duas. Por isso a fase 1 da migration do preço não apaga nada: durante
+o deploy, um servidor pode estar renderizando com o código velho enquanto o outro já usa o novo. A fase 2,
+que apaga a coluna, só pode existir no dia seguinte, quando ninguém mais roda o código velho.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A página abriu com “column preco_centavos does not exist”</p>
+<p>O código novo foi publicado e a migration não. O Next até compila, porque o erro é do banco, não do
+JavaScript: ele só aparece quando alguém abre a página. O conserto é rodar a migration, e a prevenção é
+colocar o passo no mesmo pipeline do deploy, antes do restart da aplicação.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A migration rodou e metade das instâncias quebrou</p>
+<p>Foi a fase destrutiva publicada cedo demais: a coluna velha sumiu enquanto uma instância ainda rodava o
+código antigo. O log mostra erro só em uma parte das requisições — o sintoma clássico de “erro intermitente”
+que não é intermitente: é o servidor que ainda não foi atualizado. O conserto é voltar o código e refazer o
+processo com a ordem invertida.</p>
+</div>
+
+<div class="trynext" data-goal="rota:/produtos/[id];;texto:Bolo de fubá: R$ 18,00" data-rota="/produtos/7">
+  <p class="try-task">A página do produto ficou para trás: ainda lê <code>preco</code>, não formata e compara
+  o <code>id</code> da URL (texto) com o número do banco. Ela abre em <code>/produtos/7</code> e mostra
+  “Produto não encontrado”. Conserte as duas coisas.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco_centavos: 1250 },
+  { id: 7, nome: "Bolo de fubá", preco_centavos: 1800 }
+];
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const p = produtos.find((x) =&gt; x.id === id);
+  return &lt;h1&gt;{p ? p.nome : "Produto não encontrado"}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Produto não encontrado&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco_centavos: 1250 },
+  { id: 7, nome: "Bolo de fubá", preco_centavos: 1800 }
+];
+
+function reais(centavos) {
+  return "R$ " + (centavos / 100).toFixed(2).replace(".", ",");
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const p = produtos.find((x) =&gt; String(x.id) === id);
+  return &lt;h1&gt;{p ? p.nome + ": " + reais(p.preco_centavos) : "Produto não encontrado"}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>7. Voltar atrás: o <code>down</code> que ninguém testou</h2>
+<p>Todo mundo escreve o <code>up</code> com cuidado e o <code>down</code> de qualquer jeito, porque o
+<code>down</code> é a parte que “nunca vai ser usada”. Aí o deploy dá errado às 19h de sexta e o
+<code>down</code> é a primeira coisa que alguém tenta. Ele precisa estar tão testado quanto a ida, e a
+maneira de testar é simples: aplique a migration num banco de ensaio e desfaça em seguida, conferindo a
+contagem de linhas antes e depois.</p>
+
+<pre class="term">ana@notebook:~/padaria$ npm run db:rollback
+
+&gt; padaria@1.0.0 db:rollback
+&gt; node scripts/migrar.js --desfazer-ultima
+
+  003_preco_em_centavos.sql ......... desfazendo
+     ALTER TABLE receitas DROP COLUMN preco_centavos
+  003_preco_em_centavos.sql ......... desfeita em 12 ms
+
+1 migration desfeita, 2 aplicadas.</pre>
+
+<p>Leia a linha do meio com atenção: o <code>down</code> dessa migration apaga a coluna. Os valores em
+centavos somem, e a coluna <code>preco</code> antiga continua no lugar com os valores de antes. Isso é o
+melhor caso possível, porque os dados nunca foram apagados; se a fase 2 já tivesse rodado, o
+<code>down</code> recriaria a coluna vazia e o preço de quatro receitas viraria nulo. Rollback de schema
+devolve a <em>forma</em>, não devolve o <em>conteúdo</em>.</p>
+<p>Duas regras práticas. Primeira: antes de qualquer migration destrutiva, faça um backup e diga em voz alta
+onde ele está — a próxima aula é exatamente sobre isso. Segunda: rollback de banco não é ferramenta de
+conserto diário; é ferramenta de emergência com hora marcada. Se você desfaz migrations toda semana, o
+problema está no processo de deploy, não no banco.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O rollback rodou, a página voltou e o preço virou nulo</p>
+<p>A fase 2 tinha apagado a coluna antiga e o <code>down</code> recriou a coluna sem valor. A página do
+cardápio abriu com <code>R$ null</code> em todas as linhas. A lição: quando o dado é a parte importante,
+o rollback precisa de um plano de recarga — restaurar o backup numa tabela auxiliar e copiar de volta —,
+e não de um comando só.</p>
+</div>
+
+<h2>8. Migração dentro do componente não existe</h2>
+<p>Quem vem de projeto pequeno costuma ter a ideia de rodar o SQL no primeiro acesso, dentro do
+<code>page.jsx</code>: “assim não esqueço”. Não faça. O componente roda a cada visita, em todas as
+instâncias ao mesmo tempo, e o banco não gosta de duas conexões tentando criar a mesma coluna. O resultado é
+uma corrida em que uma ganha e a outra recebe erro, e a página quebra de forma aleatória — o pior tipo de
+erro, porque some quando você olha.</p>
+<p>Migração é passo de <em>processo</em>, não de requisição. Ela roda quando a aplicação é publicada, uma
+vez, com uma trava que impede duas cópias simultâneas. O jeito mais comum é um comando no pipeline:
+<code>npm run db:migrate &amp;&amp; npm run build &amp;&amp; npm start</code>. O <code>&amp;&amp;</code> é
+importante: se a migration falhar, o build nem começa e o código novo não entra no ar.</p>
+<p>Em ambiente com várias instâncias, ligue a trava do banco. O PostgreSQL oferece
+<code>pg_advisory_lock</code> justamente para isso: a primeira instância que chega pega a trava e aplica; as
+outras esperam, encontram tudo aplicado e seguem. Sem a trava, dois containers subindo juntos é o cenário
+clássico de “duplicate column name” no log de deploy.</p>
+<p>E vale dizer o que a migration não é: ela não é lugar de regra de negócio, não é lugar de chamar API
+externa e não é lugar de gerar arquivo. Ela mexe no schema e em dados de apoio. Se você precisa recalcular
+preço todo dia, isso é um script agendado ou uma tarefa em segundo plano, com nome próprio.</p>
+
+<h2>9. As armadilhas que apagam dado</h2>
+<p>Cinco erros explicam quase todo incidente de migration em projeto pequeno. Nenhum deles é exótico, e
+todos aparecem no terminal de um jeito reconhecível.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Armadilha</th><th>O que se vê</th><th>O conserto</th></tr></thead>
+<tbody>
+<tr><td>Editar arquivo já aplicado</td><td>a mudança não acontece e ninguém entende por quê</td><td>criar uma migration nova, sempre</td></tr>
+<tr><td>Aplicar sem transação</td><td>metade dos comandos rodou; a tabela fica num estado misto</td><td>envolver o arquivo em <code>BEGIN</code> e <code>COMMIT</code></td></tr>
+<tr><td><code>NOT NULL</code> sem valor padrão</td><td><code>column contains null values</code></td><td>criar nulo, preencher, apertar depois</td></tr>
+<tr><td>Duas migrations com o mesmo número</td><td>ordem imprevisível entre máquinas</td><td>prefixo com data e hora, e revisão no pull request</td></tr>
+<tr><td>Rodar sem backup</td><td>o erro aparece depois, quando já não há de onde voltar</td><td>backup antes de qualquer passo destrutivo</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>A primeira é a mais traiçoeira, porque o sintoma é o silêncio. Você aplicou a migration, viu que faltava
+uma vírgula, editou o arquivo e rodou de novo — e nada mudou, porque a tabela de controle diz que aquele nome
+já rodou. O banco está te protegendo: aquele arquivo é história. Crie
+<code>004_corrige_preco_em_centavos.sql</code> e siga em frente.</p>
+<p>A segunda aparece quando o arquivo tem vários comandos e um deles falha no meio. Sem transação, o
+<code>ALTER</code> que deu certo fica aplicado e o que deu errado fica pendente, e o banco termina num estado
+que ninguém desenhou. Com transação, o PostgreSQL desfaz tudo e o banco volta ao estado anterior — no
+PostgreSQL, <code>ALTER TABLE</code> é transacional, o que é uma sorte que outros bancos não têm.</p>
+<p>Já a quarta é social, não técnica: duas pessoas criando arquivos com o mesmo número em branches
+diferentes. A ordem passa a depender de qual pull request entrou primeiro, e dois ambientes aplicam em
+ordens trocadas. Prefixo com data e uma olhada rápida no pull request resolvem; um teste de CI que compara
+os nomes resolve definitivamente.</p>
+
+<h2>10. O checklist da padaria</h2>
+<p>O que a Ana faz hoje, antes de encostar no banco de produção, cabe numa folha de caderno. Copie a lista e
+cole no pull request; ela vale mais do que qualquer ferramenta nova.</p>
+<ul>
+  <li>O arquivo tem número e nome que dizem o que ele faz: <code>004_preco_em_centavos.sql</code>.</li>
+  <li>O <code>up</code> está dentro de <code>BEGIN</code> e <code>COMMIT</code>, e não mexe em duas coisas
+  diferentes ao mesmo tempo.</li>
+  <li>Existe um <code>down</code> e ele foi rodado num banco de ensaio com dados parecidos com os reais.</li>
+  <li>A migration é aditiva (roda antes do deploy) ou destrutiva (roda depois, em outra publicação).</li>
+  <li>Existe backup recente e você sabe onde ele está — sem isso, nenhuma etapa destrutiva acontece.</li>
+  <li>O passo <code>db:migrate</code> está no pipeline, antes do build, com <code>&amp;&amp;</code> entre os
+  comandos.</li>
+  <li>O tempo de execução foi medido numa cópia: se passa de um segundo, roda fora do horário de pico.</li>
+  <li>Depois do deploy, a tabela de controle mostra a migration aplicada e o log não tem
+  <em>does not exist</em>.</li>
+</ul>
+<p>Nada nessa lista é sobre escrever SQL bonito. Tudo é sobre saber, a qualquer momento, em que estado o
+banco está — e conseguir voltar. É a mesma disciplina que separa a padaria que abre todos os dias da padaria
+que fecha quando o padeiro viaja.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a migration do preço</p>
+<div class="ex-code">ALTER TABLE receitas
+  <input data-answer="ADD COLUMN"> preco_centavos integer;
+
+UPDATE receitas
+SET preco_centavos = round(preco * <input data-answer="100">);
+
+ALTER TABLE receitas
+  ALTER COLUMN preco_centavos SET <input data-answer="NOT NULL">;</div>
+<p class="ex-dica">Dica: a primeira lacuna é o pedaço do <code>ALTER TABLE</code> que cria coluna; a segunda é
+o fator que transforma real em centavo; a terceira é a restrição que impede preço em branco daqui em
+diante.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual é a fonte da verdade sobre o que já rodou no banco?</p>
+<label><input type="radio" name="m1"> a pasta <code>migrations/</code>, porque os arquivos estão lá</label>
+<label><input type="radio" name="m1"> a tabela <code>schema_migrations</code>, dentro do banco</label>
+<label><input type="radio" name="m1"> o histórico do git</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O deploy vai publicar código novo que <em>apaga</em> uma
+coluna. Em que ordem?</p>
+<label><input type="radio" name="m2"> migration primeiro, sempre</label>
+<label><input type="radio" name="m2"> tudo junto, no mesmo comando</label>
+<label><input type="radio" name="m2"> código novo primeiro; a migration destrutiva depois</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. A migration já aplicada precisa de uma correção. O que
+você faz?</p>
+<label><input type="radio" name="m3"> crio um arquivo novo, com o próximo número</label>
+<label><input type="radio" name="m3"> edito o arquivo antigo e rodo de novo</label>
+<label><input type="radio" name="m3"> apago a linha da tabela de controle e rodo de novo</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O schema do banco é uma promessa que o código faz e não consegue verificar sozinho. A migration existe
+para essa promessa ser escrita, numerada, versionada no git e aplicada uma única vez por banco, com o
+registro guardado em <code>schema_migrations</code>. Cada arquivo tem uma ida (<code>up</code>) e uma volta
+(<code>down</code>), roda numa transação e nunca é editado depois de aplicado. O comando
+<code>npm run db:migrate</code> lê a pasta, compara com a tabela e aplica só o que falta; o
+<code>db:rollback</code> desfaz a última, lembrando que ele devolve a forma e não o conteúdo. No deploy, a
+regra é expandir e contrair: mudança aditiva antes do código, destrutiva depois, com compatibilidade para as
+duas versões que convivem durante a publicação. E nada de rodar SQL no componente: migração é passo de
+processo, com trava e com backup. Na próxima aula você aprende a fazer esse backup — e, mais importante, a
+testar o restore antes de precisar dele.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

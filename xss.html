@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XSS | Guia Next.js</title>
+<meta name="description" content="XSS na padaria da Ana: por que o React escapa o texto, o que dangerouslySetInnerHTML faz, como um link javascript: vira código e como filtrar HTML com lista de permitidos.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>XSS: o texto do cliente vira <span class="hl">código</span></h1>
+<p class="intro">A Ana abriu os comentários no site da padaria e ficou feliz: os clientes escrevem “o pão estava
+ótimo”, ela responde, todo mundo vê. Na manhã seguinte, um comentário chegou com um pedaço de código dentro.
+Quando a página abriu, o navegador não mostrou o código: obedeceu. Nesta aula a Ana entende o que é XSS
+(<em>cross-site scripting</em>), por que o React já resolve a maior parte do problema sem ela fazer nada, em
+que momento uma única prop chamada <code>dangerouslySetInnerHTML</code> abre a porta de novo e como reconhecer
+os três jeitos de o ataque acontecer — sempre com a mesma pergunta no centro: <strong>este texto é dado ou é
+instrução?</strong></p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é XSS e por que ele roda com a sessão de quem visita a página.</li>
+  <li>Por que o React escapa o texto por padrão e o que isso significa na prática.</li>
+  <li>O que <code>dangerouslySetInnerHTML</code> faz e por que o nome é um aviso, não um detalhe.</li>
+  <li>Como um <code>href</code> com <code>javascript:</code> executa código sem nenhuma tag suspeita.</li>
+  <li>Como limpar HTML com uma lista de tags permitidas quando você realmente precisa renderizar HTML.</li>
+  <li>O que fazer nas primeiras horas depois de um XSS em produção.</li>
+</ul>
+</div>
+
+<h2>1. O que é XSS: a página executa o que o visitante escreveu</h2>
+<p>Toda página é feita de duas coisas misturadas: a estrutura, que você escreveu, e os dados, que vêm do banco
+ou do visitante. HTML não separa uma coisa da outra sozinho. Se um dado contém o caractere
+<code>&lt;</code>, o navegador entende que ali começa uma tag; se contém <code>&lt;script&gt;</code>, ele
+entende que ali começa um programa. XSS é o nome do que acontece quando um dado ocupa o lugar da estrutura e
+o navegador obedece.</p>
+<p>O detalhe que assusta é <em>onde</em> esse programa roda: dentro da sua página, na origem do seu site. Para
+o navegador, não existe diferença entre o seu JavaScript e o JavaScript que veio dentro do comentário — mesmo
+documento, mesma origem, mesmos cookies. Por isso um XSS é grave: o código do atacante pode ler o que está na
+tela, chamar as suas rotas em nome do visitante, usar a sessão aberta e mandar tudo para um servidor
+qualquer.</p>
+<p>Repare que o atacante não precisa de senha. Ele precisa de uma vítima com sessão aberta e de um lugar onde
+o texto dela seja exibido sem tratamento. O comentário no site da padaria é exatamente esse lugar: a Ana
+escreveu a página, o cliente escreveu o dado, e o dado foi parar dentro da página.</p>
+<p>Nada disso é específico do Next.js, e é por isso que a defesa principal também não é: ela está no jeito de
+montar o HTML. A boa notícia é que o caminho padrão do React já faz a coisa certa, e o trabalho de quem
+programa é não sair dele sem entender o que está abrindo mão.</p>
+
+<h2>2. Onde o texto de fora entra na padaria</h2>
+<p>Antes de falar de defesa, vale mapear as portas. Na padaria existem quatro lugares em que um texto escrito
+por outra pessoa entra na página, e todo ataque que você vai ver nesta aula começa em um deles.</p>
+<dl class="anatomy">
+<dt>searchParams</dt>
+<dd>O que vem depois do <code>?</code> na URL. A busca do cardápio mostra o termo digitado na própria página —
+um clássico para o ataque <em>refletido</em>, em que o texto malicioso viaja dentro do link.</dd>
+<dt>params</dt>
+<dd>O pedaço do endereço em <code>/pedido/[id]</code>. Se o app mostra o valor na tela, ele vem da URL, ou
+seja, de fora. A diferença para o caso acima é só o formato do endereço.</dd>
+<dt>Comentários e nomes</dt>
+<dd>O que o cliente escreve no formulário e fica guardado no banco. É o caso mais perigoso, porque a página
+envenenada continua envenenada para todo mundo que a abrir: é o XSS <em>armazenado</em>.</dd>
+<dt>Dados de API e de arquivos</dt>
+<dd>Um nome de produto que veio de um sistema terceirizado, um campo de um CSV importado, o título de um
+arquivo enviado. Não é “entrada do usuário”, mas também não é estrutura — e merece o mesmo tratamento.</dd>
+</dl>
+<p>Em todos os casos a regra é a mesma: o valor é <strong>texto</strong> até prova em contrário. Se ele precisa
+aparecer na tela, aparece como texto. Se ele precisa virar link, vira link depois de conferido. Se ele precisa
+virar HTML, passa por um filtro que decide o que pode passar. Nunca “coloca direto e vê no que dá”.</p>
+<p>O terminal abaixo mostra como esse texto aparece no documento quando ninguém trata nada. É o resultado de
+uma busca que devolveu o termo digitado pelo visitante: repare que o atributo <code>onerror</code> saiu do
+campo de busca e entrou no HTML como se fosse parte da página.</p>
+<pre class="term">ana@notebook:~/padaria$ curl -s "http://192.0.2.10:3000/cardapio?busca=pao" | grep -o 'onerror=[^ ]*'
+onerror=alert(1)
+ana@notebook:~/padaria$ curl -s "http://192.0.2.10:3000/cardapio?busca=pao" | grep -c 'texto-busca'
+1
+ana@notebook:~/padaria$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+ ✓ Ready in 1.3s
+ GET /cardapio?busca=pao 200 in 91ms
+</pre>
+<p>Leia a primeira linha de resposta: existe um <code>onerror</code> no documento, e ele não foi escrito pela
+Ana. A segunda linha mostra que o mesmo documento tem o campo onde o texto deveria estar — os dois juntos
+querem dizer que o valor escapou do campo e virou atributo. Essa é a assinatura de um XSS refletido: o link
+que o atacante manda para a vítima já carrega o código dentro dele.</p>
+
+<h2>3. O React já escapa — e é por isso que quase nada quebra</h2>
+<p>Aqui está a parte que tranquiliza. Quando você escreve <code>{comentario}</code> no JSX, o React não
+concatena texto para formar HTML: ele cria um nó de texto no documento. Nó de texto não tem tag, não tem
+atributo, não tem evento — o navegador mostra o conteúdo e para por aí. Um <code>&lt;b&gt;</code> vindo do
+banco aparece literalmente como <code>&lt;b&gt;</code> na tela, e um <code>&lt;script&gt;</code> vindo do
+banco aparece como a palavra script entre sinais de menor e maior.</p>
+<p>Isso vale para texto dentro de tags, para valores de atributo que você passa como prop
+(<code>href={url}</code>, <code>title={nome}</code>, <code>alt={descricao}</code>) e para os dados que o
+servidor serializa para o navegador. É uma proteção de arquitetura, não uma opção: para desligá-la é preciso
+pedir, e o pedido tem nome. Por isso a esmagadora maioria das páginas Next que você escrever nunca vai ter
+XSS — desde que você não peça.</p>
+<p>O trabalho de quem programa, então, é reconhecer as três situações em que a proteção não vale: quando você
+injeta HTML de propósito, quando monta um endereço com dado de fora e quando o texto é renderizado por outra
+ferramenta que não o React. A caixa abaixo é a primeira: um comentário legítimo, com uma tag
+<code>&lt;b&gt;</code> porque o cliente quis destacar o pão quente.</p>
+
+<div class="trynext" data-goal="texto:&amp;lt;b&amp;gt;Pão quente&amp;lt;/b&amp;gt;">
+  <p class="try-task">A lista de comentários está usando <code>dangerouslySetInnerHTML</code> e por isso o
+  <code>&lt;b&gt;</code> virou negrito de verdade. Mostre o mesmo comentário como texto: cada item precisa
+  imprimir <code>autor: texto</code> dentro do próprio elemento.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const comentarios = [
+  { id: 1, autor: "Ana", texto: "&lt;b&gt;Pão quente&lt;/b&gt; saindo do forno" },
+  { id: 2, autor: "João", texto: "Passei às 7h, estava ótimo" }
+];
+
+export default function Comentarios() {
+  return (
+    &lt;ul&gt;
+      {comentarios.map((c) =&gt; (
+        &lt;li key={c.id} dangerouslySetInnerHTML={{ __html: c.autor + ": " + c.texto }} /&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Ana: &lt;b&gt;Pão quente&lt;/b&gt; saindo do forno&lt;/li&gt;&lt;li&gt;João: Passei às 7h, estava ótimo&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const comentarios = [
+  { id: 1, autor: "Ana", texto: "&lt;b&gt;Pão quente&lt;/b&gt; saindo do forno" },
+  { id: 2, autor: "João", texto: "Passei às 7h, estava ótimo" }
+];
+
+export default function Comentarios() {
+  return (
+    &lt;ul&gt;
+      {comentarios.map((c) =&gt; (
+        &lt;li key={c.id}&gt;{c.autor}: {c.texto}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Leia a saída com atenção, porque ela ensina a olhar HTML: no painel aparecem as entidades
+<code>&amp;lt;</code> e <code>&amp;gt;</code> no lugar dos sinais. O navegador transforma essas entidades em
+texto na tela; o documento continua inofensivo porque não existe tag nenhuma ali. É essa diferença — tag de
+verdade contra texto que parece tag — que separa uma página segura de uma página que executa o que não
+deveria.</p>
+
+<h2>4. <code>dangerouslySetInnerHTML</code> e o nome honesto</h2>
+<p>O nome dessa prop não é drama: é documentação. Ela existe para um caso específico — quando o conteúdo já
+é HTML e você quer que o navegador o interprete. Ao usá-la, você está dizendo ao React “não toque neste
+conteúdo, coloque como está”. Tudo o que a proteção automática fazia deixa de valer para aquele pedaço.</p>
+<p>O formato também tem uma exigência que confunde no começo: o valor precisa ser um objeto com a chave
+<code>__html</code>, e não uma string solta. A razão histórica é evitar a troca acidental de uma prop de texto
+por uma prop de HTML. Do ponto de vista da segurança, o efeito é o mesmo: o que está ali dentro vira
+documento.</p>
+<p>Existem dois usos legítimos. O primeiro é renderizar HTML que você mesmo gerou no servidor e confia por
+construção — o resultado de um gerador de markdown, por exemplo, que produziu as tags. O segundo é renderizar
+conteúdo com marcação vindo de um sistema com lista de permitidos. Fora desses dois, o caminho é não usar. Se
+o conteúdo é de cliente, é texto; se você não sabe de onde veio, é texto.</p>
+<div class="cenario">
+<p class="cen-titulo">O “conserto” que criou o problema</p>
+<p>A Ana tinha um comentário com <code>&lt;b&gt;</code> que aparecia como o texto <code>&lt;b&gt;</code> na
+tela, e achou feio. Pesquisou, encontrou a prop de HTML e trocou uma linha. O negrito voltou a funcionar — e
+dez dias depois o mesmo caminho serviu para um comentário que carregava um manipulador de evento. Ela não
+tinha um bug: tinha inventado uma porta e, com ela, um lugar por onde passar.</p>
+</div>
+<p>Se você herdar um projeto com essa prop espalhada, o primeiro passo não é apagar tudo: é perguntar, para
+cada uso, de onde vem o valor. Conteúdo gerado pelo próprio servidor pode ficar; conteúdo de banco, de
+formulário ou de API precisa passar por filtro ou virar texto. Essa triagem leva uma tarde e muda o nível de
+risco do projeto.</p>
+
+<h2>5. Links: <code>javascript:</code> é código com roupa de endereço</h2>
+<p>Aqui está um ataque que passa por quem só pensa em tags. Um endereço não precisa começar com
+<code>https://</code>. Existe um esquema chamado <code>javascript:</code> em que o conteúdo do link é código, e
+o navegador o executa quando alguém clica — ou, em alguns casos, quando o link é carregado por outro
+mecanismo. O ataque não tem tag nenhuma: é um <code>href</code> comum, com um valor incomum.</p>
+<p>A defesa não é procurar a palavra escondida no meio do texto; é decidir o que é permitido antes de
+construir o link. Para um catálogo que aponta para fora, a regra costuma ser: só <code>https://</code>. Para
+links internos, só caminhos que comecem com <code>/</code>. Se o valor não passar, o link não é criado — o
+texto vira texto e o usuário lê o nome do produto em vez de clicar em algo perigoso.</p>
+<p>Na caixa abaixo, duas ofertas vêm de um cadastro de fornecedor: uma com endereço normal e outra com o
+esquema perigoso. A página hoje confia nas duas.</p>
+
+<div class="trynext" data-goal="texto:Link removido">
+  <p class="try-task">Só construa o <code>&lt;a&gt;</code> quando o endereço começar com <code>https://</code>.
+  Para os outros, mostre o nome da oferta seguido de <code>— Link removido</code>, sem link nenhum.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const ofertas = [
+  { id: 1, nome: "Pão francês", url: "https://loja.test/pao" },
+  { id: 2, nome: "Bolo de fubá", url: "javascript:alert(1)" }
+];
+
+export default function Ofertas() {
+  return (
+    &lt;ul&gt;
+      {ofertas.map((o) =&gt; (
+        &lt;li key={o.id}&gt;&lt;a href={o.url}&gt;{o.nome}&lt;/a&gt;&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;&lt;a href="https://loja.test/pao"&gt;Pão francês&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="javascript:throw new Error(&amp;#x27;React has blocked a javascript: URL as a security precaution.&amp;#x27;)"&gt;Bolo de fubá&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const ofertas = [
+  { id: 1, nome: "Pão francês", url: "https://loja.test/pao" },
+  { id: 2, nome: "Bolo de fubá", url: "javascript:alert(1)" }
+];
+
+export default function Ofertas() {
+  return (
+    &lt;ul&gt;
+      {ofertas.map((o) =&gt; (
+        &lt;li key={o.id}&gt;
+          {o.url.startsWith("https://")
+            ? &lt;a href={o.url}&gt;{o.nome}&lt;/a&gt;
+            : &lt;span&gt;{o.nome} — Link removido&lt;/span&gt;}
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. Quando você realmente precisa renderizar HTML</h2>
+<p>Existe um caso em que o HTML é o conteúdo: um editor de texto rico, em que a Ana escreve a descrição do
+produto com negrito e itálico. Aí a marcação tem valor e precisa chegar ao documento como marcação. O caminho
+seguro não é confiar no editor nem no banco: é filtrar o que pode passar, com uma lista fechada.</p>
+<p>A ideia da lista é simples e invertida em relação ao instinto. Você não tenta adivinhar o que é perigoso —
+você declara o que é permitido e joga fora o resto. Uma lista de <code>b</code>, <code>i</code> e
+<code>u</code> resolve descrição de produto; nenhuma tag de script, de imagem, de formulário ou de estilo
+passa. Tudo o que não está na lista é removido, e o texto que estava dentro dele continua aparecendo.</p>
+<p>Duas armadilhas comuns nesse filtro. A primeira é olhar só a tag de abertura e deixar a de fechamento
+passar, o que gera documento inválido. A segunda é confiar em expressões regulares para HTML completo, com
+atributos, comentários e tags aninhadas — é possível para casos simples e frágil para casos gerais. Em
+produção, use uma biblioteca de sanitização testada em vez de escrever a sua; o exercício da caixa é para
+entender o mecanismo, não para copiar para o servidor.</p>
+<p>Na caixa abaixo, o comentário traz negrito (permitido) e um link com esquema perigoso (não permitido). Sua
+tarefa é fazer a página mostrar o negrito e substituir a tag proibida pela marca <code>[tag removida]</code>.
+Repare que o texto de dentro do link não desaparece: quem decide o que sai é a lista, não o medo.</p>
+
+<div class="trynext" data-goal="texto:[tag removida];;texto:clique aqui">
+  <p class="try-task">Escreva uma função que percorra as tags do comentário e mantenha apenas
+  <code>b</code>, <code>i</code> e <code>u</code>. Cada tag fora da lista vira <code>[tag removida]</code>, e
+  o HTML tratado é o que vai para a tela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const comentario = "&lt;b&gt;Pão quente&lt;/b&gt; e &lt;a href=\"javascript:alert(1)\"&gt;clique aqui&lt;/a&gt;";
+
+export default function Descricao() {
+  return (
+    &lt;p dangerouslySetInnerHTML={{ __html: comentario }} /&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;Pão quente&lt;/b&gt; e &lt;a href="javascript:alert(1)"&gt;clique aqui&lt;/a&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const permitidas = ["b", "i", "u"];
+
+const comentario = "&lt;b&gt;Pão quente&lt;/b&gt; e &lt;a href=\"javascript:alert(1)\"&gt;clique aqui&lt;/a&gt;";
+
+function limpar(html) {
+  return html.replace(/&lt;\/?([a-z][a-z0-9]*)[^&gt;]*&gt;/gi, (tag, nome) =&gt;
+    permitidas.includes(nome.toLowerCase()) ? tag : "[tag removida]"
+  );
+}
+
+export default function Descricao() {
+  return (
+    &lt;p dangerouslySetInnerHTML={{ __html: limpar(comentario) }} /&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. Os três tipos de XSS</h2>
+<p>Os três nomes assustam mais do que a coisa. O <strong>refletido</strong> acontece quando o texto malicioso
+vem na URL e a página o devolve na resposta: o ataque vive no link que o atacante manda para a vítima. O
+<strong>armazenado</strong> acontece quando o texto é guardado no banco e servido para todo mundo que abrir a
+página — é o mais grave, porque não depende de clique em link nenhum. O <strong>DOM</strong> acontece quando o
+próprio JavaScript da página pega um valor de fora e o insere com <code>innerHTML</code>, sem passar pelo
+servidor.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Tipo</th><th>Onde o código mora</th><th>Quem é atingido</th><th>Exemplo na padaria</th></tr></thead>
+<tbody>
+<tr><td>Refletido</td><td>na URL, dentro do link</td><td>quem clica no link enviado</td><td><code>/cardapio?busca=…</code></td></tr>
+<tr><td>Armazenado</td><td>no banco, dentro do comentário</td><td>todos que abrem a página</td><td>comentário do cliente</td></tr>
+<tr><td>DOM</td><td>no JavaScript do navegador</td><td>quem está com a página aberta</td><td>filtro que escreve com <code>innerHTML</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>No Next.js, a maior parte do código roda no servidor, o que reduz a superfície do tipo DOM: se o componente
+não tem <code>"use client"</code>, ele não roda no navegador e não manipula o documento. Isso não elimina o
+problema — o HTML que o servidor gera pode conter o código — mas muda onde você precisa olhar: nos arquivos de
+cliente e nas props que cruzam a fronteira.</p>
+<p>O build abaixo mostra as duas informações que você vai querer conferir em qualquer revisão de segurança:
+quais rotas existem e onde, no código, aparecem as construções perigosas. Procurar pela prop de HTML cru e por
+<code>innerHTML</code> é um hábito que custa dez segundos.</p>
+<pre class="term">ana@notebook:~/padaria$ grep -rn "dangerouslySetInnerHTML" app
+app/descricao/page.jsx:14:    &lt;p dangerouslySetInnerHTML={{ __html: limpar(comentario) }} /&gt;
+ana@notebook:~/padaria$ npm run build
+  ▲ Next.js 16.4.6
+ ✓ Compiled successfully in 1502ms
+ ✓ Generating static pages (4/4)
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /cardapio
+├ ƒ /comentarios
+└ ƒ /pedido/[id]
+</pre>
+<p>A primeira linha mostra um uso legítimo — o valor passou por <code>limpar</code>. A tabela de rotas mostra
+que <code>/comentarios</code> é dinâmica, o que faz sentido: ela depende de dados que mudam. O que o
+<code>grep</code> procura não é o culpado, é o lugar onde a decisão foi tomada; cada ocorrência precisa ter uma
+resposta clara para “de onde vem esse HTML?”.</p>
+
+<h2>8. A rede de segurança: CSP, cookies e o dano limitado</h2>
+<p>As defesas acima impedem que o código entre. Existe uma segunda camada que parte do princípio de que
+alguma coisa sempre escapa: limitar o que um script injetado consegue fazer. A principal é a
+<em>Content Security Policy</em>, um cabeçalho que diz ao navegador de onde ele aceita carregar e executar
+script. Com a política certa, um <code>&lt;script&gt;</code> injetado não roda, porque não veio de uma origem
+autorizada.</p>
+<p>A segunda peça é a marcação dos cookies. Um cookie de sessão com <code>HttpOnly</code> não é legível por
+JavaScript: o código injetado pode até rodar no contexto da página, mas não consegue ler o valor da sessão
+para mandar embora. Com <code>Secure</code>, o cookie só viaja por HTTPS; com <code>SameSite</code>, ele não
+acompanha requisições vindas de outro site — assunto da próxima aula.</p>
+<div class="cenario">
+<p class="cen-titulo">O comentário que abriu o painel</p>
+<p>Certa vez a Ana recebeu um comentário com um código minúsculo, desses que cabem numa linha. Quando o
+funcionário do caixa abriu a página de pedidos, o código rodou com a sessão dele, leu a lista de pedidos do dia
+e mandou para um endereço na internet. Nenhuma senha foi digitada, nenhum sistema foi invadido: a página fez o
+que mandaram. Depois disso, a Ana passou a tratar todo texto de cliente como texto, e colocou
+<code>HttpOnly</code> no cookie de sessão.</p>
+</div>
+<p>Essas duas camadas não substituem a primeira. CSP mal configurada (com <code>unsafe-inline</code> liberado
+para tudo) não protege; cookie sem <code>HttpOnly</code> não impede leitura. Mas, juntas, elas transformam um
+descuido em incidente pequeno em vez de incidente grande — e é assim que se pensa segurança em produção.</p>
+
+<h2>9. Erros comuns que parecem inofensivos</h2>
+<p>Alguns hábitos parecem limpeza e são porta de entrada. O primeiro é “escapar na mão”: trocar
+<code>&lt;</code> por <code>&amp;lt;</code> em uma função caseira só no texto que você lembrou de tratar. Um
+dos lados esquece. O segundo é o filtro por lista negra: bloquear a palavra <code>script</code> e deixar passar
+<code>onerror</code>, <code>onload</code> e umas trinta variantes. Lista negra é uma corrida que você perde; a
+lista branca é uma decisão que você toma uma vez.</p>
+<div class="cenario">
+<p class="cen-titulo">O editor que aceitava tudo</p>
+<p>Para deixar as descrições bonitas, a Ana instalou um editor de texto rico. Ele gerava HTML e o app salvava
+esse HTML no banco, mostrando depois com a prop perigosa. Um dia ela copiou e colou um trecho de uma página
+externa para testar, e o trecho veio com uma tag que o editor não conhecia. A página ficou estranha. O editor
+não era o culpado: faltava filtrar o resultado na hora de salvar, e não na hora de mostrar.</p>
+</div>
+<p>O terceiro erro é confiar no cliente. Validar no formulário, com JavaScript, é conveniência para o usuário;
+não é segurança. Qualquer pessoa consegue mandar uma requisição sem passar pelo formulário. A validação que
+vale é a do servidor, na Server Action ou no Route Handler, antes de gravar.</p>
+<p>O quarto é esquecer os lugares onde o texto aparece <em>depois</em>: o título da página, a descrição para
+compartilhamento, o e-mail de confirmação, o relatório em PDF, o painel administrativo. Cada um é um contexto
+diferente e cada um precisa da mesma pergunta. Uma busca por “onde este campo é exibido?” costuma revelar
+lugares que ninguém lembrou.</p>
+<p>O quinto, e o mais comum de todos, é achar que o app é pequeno demais para ser alvo. Os ataques não
+escolhem a padaria pelo tamanho: eles procuram formulários abertos em qualquer site, automaticamente. Um
+comentário aceito é um comentário executado, não importa quantos visitantes o site tenha.</p>
+
+<h2>10. Quando acontece: o roteiro do incidente</h2>
+<p>Se um XSS for confirmado, a ordem importa mais do que a pressa. Primeiro, tirar o conteúdo do ar: apagar o
+comentário ou desativar a página que o exibe. Segundo, girar o que o código podia alcançar — o segredo de
+assinatura da sessão, se ele estava acessível, e as chaves que estavam no ambiente da página. Terceiro,
+invalidar as sessões abertas, forçando todo mundo a entrar de novo. Quarto, procurar o alcance: o log de
+acesso mostra quem abriu a página envenenada e quando.</p>
+<p>Depois vem o conserto de verdade, que é sempre o mesmo: encontrar o ponto em que o texto virou HTML, trocar
+por renderização de texto ou por sanitização com lista, e adicionar um teste que cubra esse caminho. Um teste
+simples — renderizar a página com um texto contendo <code>&lt;b&gt;</code> e conferir que o resultado tem
+<code>&amp;lt;b&amp;gt;</code> — impede a volta do mesmo erro.</p>
+<p>Vale também revisar quem mais escreve naquele campo e como o dado é exibido em outros lugares. O
+comentário removido pode ter cópia no painel, no e-mail e no relatório. Segurança de conteúdo é uma
+propriedade do sistema, não de uma tela.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Passo</th><th>O que fazer</th><th>Como saber que funcionou</th></tr></thead>
+<tbody>
+<tr><td>1. Conter</td><td>apagar o conteúdo ou desativar a página</td><td>a URL não devolve mais o código</td></tr>
+<tr><td>2. Girar</td><td>trocar segredos e a chave de sessão</td><td>o app reinicia com valores novos</td></tr>
+<tr><td>3. Invalidar</td><td>encerrar as sessões abertas</td><td>todos precisam entrar de novo</td></tr>
+<tr><td>4. Medir</td><td>ler o log de acesso do período</td><td>você sabe quais páginas foram vistas</td></tr>
+<tr><td>5. Consertar</td><td>texto no lugar de HTML, ou lista de permitidos</td><td>um teste com <code>&lt;b&gt;</code> continua passando</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a trava do link perigoso</p>
+<div class="ex-code">const permitido = url.startsWith("https://") || url.startsWith("/");
+// se não for permitido, o link morre aqui
+const href = permitido ? url : "<input data-answer="#">";</div>
+<p class="ex-dica">Dica: um <code>href</code> com <code>#</code> leva ao topo da própria página e não executa
+nada. O importante é que o valor de fora nunca chegue ao atributo sem passar pela checagem.</p>
+</div>
+
+<div class="mc" data-answer="1"><p class="mc-q">1. O que o React faz com <code>{comentario}</code> quando o
+texto contém <code>&lt;b&gt;</code>?</p>
+<label><input type="radio" name="q1"> cria um nó de texto, e a tag aparece escrita na tela</label>
+<label><input type="radio" name="q1"> transforma em negrito, porque é HTML</label>
+<label><input type="radio" name="q1"> remove a tag e mantém o texto em negrito</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Quando <code>dangerouslySetInnerHTML</code> é aceitável?</p>
+<label><input type="radio" name="q2"> sempre que o texto vier de um formulário validado</label>
+<label><input type="radio" name="q2"> quando o comentário é curto e não tem tags</label>
+<label><input type="radio" name="q2"> quando o HTML foi gerado por você ou passou por uma lista de permitidos</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Por que um link <code>javascript:alert(1)</code> é
+perigoso?</p>
+<label><input type="radio" name="q3"> porque deixa a página mais lenta</label>
+<label><input type="radio" name="q3"> porque o navegador executa o conteúdo do link como código</label>
+<label><input type="radio" name="q3"> porque só funciona em navegadores antigos</label>
+</div>
+
+<h2>Resumo</h2>
+<p>XSS é o dado ocupando o lugar da estrutura: o navegador recebe texto de fora e o obedece como código,
+dentro da sua origem e com a sessão do visitante. O React fecha essa porta por padrão, porque
+<code>{valor}</code> cria nó de texto e não HTML — inclusive em atributos. A porta reabre em três situações:
+<code>dangerouslySetInnerHTML</code> com conteúdo de fora, endereços montados sem checar o esquema (o
+<code>javascript:</code> não tem tag nenhuma) e HTML renderizado por ferramentas que não passam pelo React.
+Para o primeiro caso, prefira texto; quando o HTML for inevitável, filtre com uma lista de tags permitidas, e
+não com uma lista de proibições. Como segunda camada, use CSP para limitar de onde vêm os scripts e marque o
+cookie de sessão com <code>HttpOnly</code> e <code>Secure</code>. Se acontecer, contenha, gire os segredos,
+invalide as sessões, meça o alcance e conserte com teste. Na próxima aula o ataque não vem pelo texto: vem de
+outro site, pedindo que o navegador da Ana envie um pedido que ela não pediu.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

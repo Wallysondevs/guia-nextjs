@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Core Web Vitals | Guia Next.js</title>
+<meta name="description" content="LCP, INP e CLS explicados com a padaria da Ana: o que cada métrica mede, as metas, como medir no campo e o que fazer no Next quando o número vem ruim.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>As três métricas que o cliente <span class="hl">sente</span></h1>
+<p class="intro">A Ana já sabe cortar JavaScript, servir a fonte certa e entregar a foto no tamanho certo.
+Falta uma coisa: saber se o conjunto ficou bom. É para isso que existem as <strong>Core Web Vitals</strong>
+— três números que resumem a experiência de quem abre o site: quanto tempo até o conteúdo principal
+aparecer (LCP), quanto tempo até a página responder a um clique (INP) e quanto o layout se mexe enquanto
+carrega (CLS). Nesta aula a Ana aprende o que cada uma mede, quais são as metas, onde ver o número de
+verdade e o que fazer quando ele vem ruim — sempre na padaria, com o celular do balcão e o 4G da rua como
+banco de provas.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que LCP, INP e CLS medem, em português claro.</li>
+  <li>Quais são as metas e o que significa “pior caso de 75% dos acessos”.</li>
+  <li>A diferença entre medir no laboratório e medir no campo.</li>
+  <li>Como consertar o LCP quando o maior elemento é uma imagem.</li>
+  <li>Como o layout salta sem ninguém ver e como reservar espaço.</li>
+  <li>Como transformar um número ruim em uma tarefa concreta.</li>
+</ul>
+</div>
+
+<h2>1. Três perguntas, três números</h2>
+<p>Performance não é uma coisa só. O cliente sente pelo menos três coisas diferentes, e cada uma tem uma
+causa distinta. A primeira é <em>“apareceu?”</em> — quanto tempo até o pedaço principal da tela ficar
+visível. A segunda é <em>“respondeu?”</em> — quanto tempo até o clique no botão virar alguma coisa. A
+terceira é <em>“ficou parado?”</em> — quanto o conteúdo pula enquanto carrega. As três viraram métricas
+oficiais com nomes curtos, e as três têm metas públicas.</p>
+
+<dl class="anatomy">
+<dt>LCP — Largest Contentful Paint</dt>
+<dd>O tempo até o maior elemento visível da primeira tela terminar de pintar. Costuma ser o título
+principal ou a foto do topo.</dd>
+<dt>INP — Interaction to Next Paint</dt>
+<dd>O tempo entre uma interação (clique, toque, tecla) e o próximo quadro desenhado. Substituiu a métrica
+antiga de atraso na primeira entrada.</dd>
+<dt>CLS — Cumulative Layout Shift</dt>
+<dd>O quanto os elementos visíveis mudam de lugar sem que ninguém tenha pedido. Soma dos deslocamentos,
+ponderada pelo espaço que ocupam.</dd>
+<dt>p75</dt>
+<dd>O valor que 75% dos acessos ficaram abaixo. Não é a média: é o “pior caso comum”.</dd>
+<dt>Campo (field)</dt>
+<dd>Dado de gente de verdade, coletado no navegador de quem visita. É o que conta para buscador.</dd>
+<dt>Laboratório (lab)</dt>
+<dd>Dado de um teste controlado, como o Lighthouse. Serve para reproduzir e comparar, não para julgar.</dd>
+</dl>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Métrica</th><th>Pergunta que responde</th><th>Bom</th><th>Precisa melhorar</th><th>Ruim</th></tr></thead>
+<tbody>
+<tr><td><code>LCP</code></td><td>quando o conteúdo principal aparece?</td><td>até 2,5 s</td><td>2,5 s a 4 s</td><td>acima de 4 s</td></tr>
+<tr><td><code>INP</code></td><td>quando a página responde ao clique?</td><td>até 200 ms</td><td>200 a 500 ms</td><td>acima de 500 ms</td></tr>
+<tr><td><code>CLS</code></td><td>quanto o layout salta?</td><td>até 0,1</td><td>0,1 a 0,25</td><td>acima de 0,25</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Repare que as metas são medidas no p75, não na média. Isso muda a conversa: um site pode ter média ótima
+e p75 ruim, porque uma parte dos acessos acontece em celular velho, em rede ruim, com a bateria no
+economizador. O buscador olha o p75 justamente para não ser enganado por quem tem aparelho novo. Para a
+padaria, isso quer dizer: o número que importa é o do celular do balcão, não o do notebook da Ana.</p>
+
+<h2>2. Onde o número aparece</h2>
+<p>Existem dois lugares de medir e eles não contam a mesma história. O laboratório é um teste com rede e
+aparelho simulados: rápido, repetível, ótimo para comparar duas versões do código e para achar a causa. O
+campo é o que acontece na vida real: gente com 3G, com 200 abas abertas, com bloqueador de anúncio. O
+laboratório responde “o que pode dar errado”; o campo responde “o que está dando errado”.</p>
+<p>O dado de campo mais usado vem do Chrome UX Report, que agrega a experiência de quem usa o navegador
+com a opção de compartilhar estatísticas ligada. Ele aparece em ferramentas públicas e no painel de
+buscador. Para ver o número do seu site sem depender de terceiros, você instrumenta a própria página — e
+o Next tem um gancho pronto para isso.</p>
+<pre class="term">// app/_componentes/vitais.jsx
+"use client";
+
+import { useReportWebVitals } from "next/web-vitals";
+
+export function Vitais() {
+  useReportWebVitals((metrica) =&gt; {
+    // envia para o seu coletor; aqui só imprime no console
+    console.log(metrica.name, Math.round(metrica.value), metrica.id);
+  });
+  return null;
+}
+</pre>
+<p>O gancho entrega um objeto por métrica, com <code>name</code>, <code>value</code>, <code>rating</code>
+e <code>id</code>. O <code>rating</code> já vem classificado como <code>good</code>,
+<code>needs-improvement</code> ou <code>poor</code>, usando as mesmas faixas da tabela anterior. O
+<code>id</code> serve para não contar duas vezes a mesma visita quando o cliente navega entre páginas.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Onde</th><th>O que você vê</th><th>Serve para</th><th>Não serve para</th></tr></thead>
+<tbody>
+<tr><td>Lighthouse (laboratório)</td><td>uma nota de 0 a 100 e a lista de causas</td><td>reproduzir e comparar versões</td><td>prever o campo</td></tr>
+<tr><td>aba de rede (laboratório)</td><td>tempo e peso de cada arquivo</td><td>achar o arquivo culpado</td><td>medir a sensação do cliente</td></tr>
+<tr><td>CrUX (campo)</td><td>o p75 dos últimos 28 dias</td><td>julgar se o site está bom</td><td>achar a causa</td></tr>
+<tr><td>seu RUM (campo)</td><td>as métricas por rota e por aparelho</td><td>priorizar o que consertar</td><td>substituir o CrUX</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>3. LCP: o maior elemento da primeira tela</h2>
+<p>O LCP é uma corrida entre o navegador e o maior elemento visível. Na home da padaria, esse elemento era
+uma foto da fachada com o nome escrito dentro da imagem — 3,8 MB. Enquanto a foto não chegava, o cliente
+via uma caixa vazia: o texto mais importante da página estava dentro de um arquivo que precisava ser
+baixado, decodificado e pintado. Nenhuma otimização de JavaScript compensa isso.</p>
+<p>O conserto é editorial antes de ser técnico: o nome da padaria é texto, então deve ser texto no HTML.
+Texto aparece no primeiro desenho, é lido por buscador, é lido por leitor de tela e não depende de rede. A
+foto continua na página, menor e otimizada, para dar clima — não para carregar a informação principal.</p>
+
+<div class="trynext" data-goal="texto:&lt;main&gt;&lt;h1&gt;Pão quentinho todo dia&lt;/h1&gt;">
+  <p class="try-task">O título da padaria está dentro da foto: o LCP depende de 3,8 MB. Escreva o nome
+  como <code>&lt;h1&gt;</code> no topo do <code>&lt;main&gt;</code>, antes da foto, e rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;img
+        src="/fachada.jpg"
+        alt="Fachada da padaria ao amanhecer"
+        width="1200"
+        height="630"
+      /&gt;
+      &lt;p&gt;Pão quentinho saindo do forno às 6h&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;link rel="preload" as="image" href="/fachada.jpg"/&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;img src="/fachada.jpg" alt="Fachada da padaria ao amanhecer" width="1200" height="630"/&gt;&lt;p&gt;Pão quentinho saindo do forno às 6h&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Pão quentinho todo dia&lt;/h1&gt;
+      &lt;img
+        src="/fachada.jpg"
+        alt="Fachada da padaria ao amanhecer"
+        width="1200"
+        height="630"
+      /&gt;
+      &lt;p&gt;Pão quentinho saindo do forno às 6h&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>No HTML final, o <code>&lt;h1&gt;</code> vem antes da imagem — e é isso que faz o navegador pintar o
+título na primeira leva. Se a foto continuar sendo o maior elemento da tela, ela passa a ser o LCP, e a
+meta agora depende de ela ser pequena e vir cedo. As duas coisas são compatíveis: título como texto,
+foto com <code>priority</code> e no máximo 1280 px de largura.</p>
+<p>Vale conhecer a anatomia do LCP, porque ela diz onde procurar quando o número está ruim:</p>
+<pre class="term">LCP = TTFB
+    + atraso até descobrir o recurso
+    + tempo de download do recurso
+    + atraso até pintar o elemento
+
+// na prática, para a padaria:
+TTFB .................. 180 ms   (servidor respondeu rápido)
+descoberta da foto .... 320 ms   (ela estava no CSS, não no HTML)
+download ............... 900 ms   (3,8 MB no 4G)
+pintura ................ 120 ms
+LCP ................... 1,52 s   (parece bom, mas o p75 real era 4,8 s)
+</pre>
+<p>Cada parcela tem um conserto diferente. TTFB alto é servidor ou cache; descoberta alta é recurso
+escondido no CSS ou em JavaScript; download alto é peso; pintura alta é trabalho de renderização. Sem
+separar as quatro, você otimiza no escuro.</p>
+
+<h2>4. CLS: o salto que ninguém vê</h2>
+<p>O CLS mede o quanto o conteúdo visível se move sem o cliente pedir. Ele não aparece como lentidão: o
+cliente sente como “cliquei no lugar errado” ou “a página ficou nervosa”. As causas são sempre as mesmas
+três: imagem sem dimensões, anúncio ou bloco que entra depois sem espaço reservado e fonte que troca de
+largura. As duas primeiras respondem por quase tudo.</p>
+<p>A cura é sempre reservar espaço. Um bloco que vai entrar depois precisa de uma caixa com altura mínima;
+uma imagem precisa de <code>width</code> e <code>height</code>; uma fonte precisa de métricas de reserva,
+que o <code>next/font</code> gera. O navegador não adivinha: se você não disser quanto espaço o bloco
+ocupa, ele descobre na hora em que o bloco chega — e nessa hora tudo que está abaixo desce.</p>
+
+<div class="trynext" data-goal="texto:style=&quot;min-height:120px&quot;">
+  <p class="try-task">O banner de anúncio entra depois do texto e empurra o parágrafo. Reserve a altura
+  dele com <code>minHeight: "120px"</code> no <code>&lt;aside&gt;</code> e rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;aside className="banner"&gt;&lt;/aside&gt;
+      &lt;p&gt;Pão quentinho saindo do forno às 6h&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;aside class="banner"&gt;&lt;/aside&gt;&lt;p&gt;Pão quentinho saindo do forno às 6h&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;aside className="banner" style={{ minHeight: "120px" }}&gt;&lt;/aside&gt;
+      &lt;p&gt;Pão quentinho saindo do forno às 6h&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>O HTML gerado passa a trazer <code>style="min-height:120px"</code> no <code>&lt;aside&gt;</code>, e o
+parágrafo já nasce na posição final. A altura mínima é a mesma que o anúncio ocupa quando chega: se ele
+ocupa 250 px, reserve 250. Reservar menos é quase tão ruim quanto não reservar — o salto fica menor, mas
+continua existindo.</p>
+<p>Uma observação que evita caça-fantasma: o CLS conta apenas deslocamento de elemento que o cliente
+poderia estar lendo. Um <code>&lt;div&gt;</code> que aparece do nada em uma área vazia não move nada e não
+conta. O que conta é o texto, o botão e a imagem mudarem de coordenada depois de já terem sido pintados.</p>
+
+<h2>5. INP: o clique que demora</h2>
+<p>O INP é a métrica mais nova e a mais difícil de consertar, porque ela depende do que o navegador está
+fazendo <em>quando</em> o cliente interage. Se a página está ocupada montando trezentos componentes no
+JavaScript, o clique entra na fila e espera. O cliente sente como “o botão não respondeu”, e costuma
+clicar de novo — o que piora tudo.</p>
+<p>O conserto tem duas frentes. A primeira é fazer menos trabalho no carregamento: menos JavaScript, menos
+DOM, menos componentes montados de uma vez. A segunda é dividir o trabalho que existe: o que não é
+necessário na primeira tela não deve ser renderizado na primeira tela. Na padaria, a home listava os 60
+pães do catálogo para mostrar os 6 primeiros — e o navegador pagava pelos 60 antes de o cliente conseguir
+tocar em qualquer coisa.</p>
+
+<div class="trynext" data-goal="texto:Mostrando 6 de 60 pães">
+  <p class="try-task">A home monta os 60 pães e o cliente espera. Mostre só os 6 primeiros com
+  <code>slice(0, 6)</code>, avise na tela com “Mostrando 6 de 60 pães” e rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const paes = Array.from({ length: 60 }, (_, i) =&gt; "Pão " + (i + 1));
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;ul&gt;
+        {paes.map((nome) =&gt; &lt;li key={nome}&gt;{nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Pão 1&lt;/li&gt;&lt;li&gt;Pão 2&lt;/li&gt;&lt;li&gt;Pão 3&lt;/li&gt;&lt;li&gt;Pão 4&lt;/li&gt;&lt;li&gt;Pão 5&lt;/li&gt;&lt;li&gt;Pão 6&lt;/li&gt;&lt;li&gt;Pão 7&lt;/li&gt;&lt;li&gt;Pão 8&lt;/li&gt;&lt;li&gt;Pão 9&lt;/li&gt;&lt;li&gt;Pão 10&lt;/li&gt;&lt;li&gt;Pão 11&lt;/li&gt;&lt;li&gt;Pão 12&lt;/li&gt;&lt;li&gt;Pão 13&lt;/li&gt;&lt;li&gt;Pão 14&lt;/li&gt;&lt;li&gt;Pão 15&lt;/li&gt;&lt;li&gt;Pão 16&lt;/li&gt;&lt;li&gt;Pão 17&lt;/li&gt;&lt;li&gt;Pão 18&lt;/li&gt;&lt;li&gt;Pão 19&lt;/li&gt;&lt;li&gt;Pão 20&lt;/li&gt;&lt;li&gt;Pão 21&lt;/li&gt;&lt;li&gt;Pão 22&lt;/li&gt;&lt;li&gt;Pão 23&lt;/li&gt;&lt;li&gt;Pão 24&lt;/li&gt;&lt;li&gt;Pão 25&lt;/li&gt;&lt;li&gt;Pão 26&lt;/li&gt;&lt;li&gt;Pão 27&lt;/li&gt;&lt;li&gt;Pão 28&lt;/li&gt;&lt;li&gt;Pão 29&lt;/li&gt;&lt;li&gt;Pão 30&lt;/li&gt;&lt;li&gt;Pão 31&lt;/li&gt;&lt;li&gt;Pão 32&lt;/li&gt;&lt;li&gt;Pão 33&lt;/li&gt;&lt;li&gt;Pão 34&lt;/li&gt;&lt;li&gt;Pão 35&lt;/li&gt;&lt;li&gt;Pão 36&lt;/li&gt;&lt;li&gt;Pão 37&lt;/li&gt;&lt;li&gt;Pão 38&lt;/li&gt;&lt;li&gt;Pão 39&lt;/li&gt;&lt;li&gt;Pão 40&lt;/li&gt;&lt;li&gt;Pão 41&lt;/li&gt;&lt;li&gt;Pão 42&lt;/li&gt;&lt;li&gt;Pão 43&lt;/li&gt;&lt;li&gt;Pão 44&lt;/li&gt;&lt;li&gt;Pão 45&lt;/li&gt;&lt;li&gt;Pão 46&lt;/li&gt;&lt;li&gt;Pão 47&lt;/li&gt;&lt;li&gt;Pão 48&lt;/li&gt;&lt;li&gt;Pão 49&lt;/li&gt;&lt;li&gt;Pão 50&lt;/li&gt;&lt;li&gt;Pão 51&lt;/li&gt;&lt;li&gt;Pão 52&lt;/li&gt;&lt;li&gt;Pão 53&lt;/li&gt;&lt;li&gt;Pão 54&lt;/li&gt;&lt;li&gt;Pão 55&lt;/li&gt;&lt;li&gt;Pão 56&lt;/li&gt;&lt;li&gt;Pão 57&lt;/li&gt;&lt;li&gt;Pão 58&lt;/li&gt;&lt;li&gt;Pão 59&lt;/li&gt;&lt;li&gt;Pão 60&lt;/li&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const paes = Array.from({ length: 60 }, (_, i) =&gt; "Pão " + (i + 1));
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;ul&gt;
+        {paes.slice(0, 6).map((nome) =&gt; &lt;li key={nome}&gt;{nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+      &lt;p&gt;Mostrando 6 de 60 pães&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare que a solução não é “esconder com CSS”: esconder deixa o elemento no DOM, e o navegador continua
+pagando por ele. <code>slice</code> antes do <code>map</code> corta de verdade — o HTML sai com seis itens,
+e os outros cinquenta e quatro só existem se alguém pedir a próxima página.</p>
+<p>A mesma ideia vale para o JavaScript. Se um componente não precisa estar na primeira tela, ele não
+deveria ser enviado na primeira tela. É o que você aprendeu nas duas primeiras aulas deste grupo: dividir
+por rota, carregar sob demanda e deixar o que é opcional fora do caminho crítico. O INP melhora como
+consequência, sem que você escreva uma linha específica para ele.</p>
+
+<h2>6. O orçamento de performance</h2>
+<p>“Ficar rápido” não é objetivo. Um orçamento é: uma lista de limites que o build não pode furar. A Ana
+escreveu três números para a home — 180 kB de JavaScript, 400 kB de imagem e 2,5 s de LCP no p75 do campo
+— e passou a comparar cada mudança com eles. Sem orçamento, toda decisão vira discussão de gosto; com
+orçamento, vira conta.</p>
+<pre class="term">$ npm run build
+
+Route (app)                Size     First Load JS
+┌ ○ /                      2.1 kB          186 kB
+├ ○ /cardapio              1.4 kB           71 kB
+└ ○ /relatorio             1.2 kB           70 kB
+
+// a página / passou do orçamento de 180 kB: sobraram 6 kB de folga.
+// a próxima feature não entra sem cortar algo.
+</pre>
+<p>Um orçamento bom tem três características: é pequeno o bastante para caber na cabeça, é medido no
+build (para ninguém “esquecer”) e tem uma consequência combinada — se furar, a feature não entra até
+alguém cortar peso. O número exato importa menos que a disciplina de olhá-lo sempre.</p>
+
+<h2>7. O que o Next já resolve por você</h2>
+<p>Boa parte do trabalho já está feito quando você usa as ferramentas certas. O App Router renderiza no
+servidor, então o HTML chega com conteúdo em vez de uma casca vazia — isso ajuda o LCP. O
+<code>next/font</code> gera métricas de reserva — isso ajuda o CLS. O <code>next/image</code> exige
+dimensões, converte formato e adia o que está embaixo — isso ajuda LCP e CLS ao mesmo tempo. E os Server
+Components reduzem o JavaScript enviado, o que ajuda o INP.</p>
+<p>O que o Next <em>não</em> faz: escolher por você o que entra na primeira tela, impedir que alguém
+importe uma biblioteca de 200 kB em um componente de cliente, ou reservar o espaço do banner de anúncio.
+Essas decisões continuam sendo de quem escreve a página.</p>
+<div class="cenario">
+<p class="cen-titulo">Lighthouse dá 100 e o campo continua ruim</p>
+<p>O laboratório rodou no seu notebook, com rede rápida e sem abas concorrentes. O campo tem celular
+modesto e rede oscilante. Conserto: pare de otimizar para a nota e olhe o p75 por rota. Se o LCP de campo
+é 4,8 s e o de laboratório é 1,2 s, o problema é peso de imagem e JavaScript — coisas que o laboratório
+esconde quando a rede é boa.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Ninguém sabe qual é o elemento do LCP</p>
+<p>Quase sempre é a foto do topo — mas pode ser o <code>&lt;h1&gt;</code> quando ele é grande, ou um bloco
+de texto com fonte pesada. Conserto: no painel de performance do navegador, existe uma marca específica
+para o LCP que aponta o elemento exato. Otimizar “a página toda” quando o culpado é uma imagem é o caminho
+mais longo entre dois pontos.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O INP só piora no celular antigo</p>
+<p>É o esperado: o INP mede trabalho de processador, e o aparelho velho faz o mesmo trabalho mais devagar.
+Conserto: reduzir o que é montado no primeiro carregamento — cortar listas longas, adiar o que está abaixo
+da dobra e tirar do cliente o que pode rodar no servidor. Não existe truque de CSS que faça um processador
+fraco ficar rápido.</p>
+</div>
+
+<h2>8. Como investigar um número ruim</h2>
+<p>O roteiro é sempre o mesmo, e ele cabe em cinco passos. Primeiro, escolha <em>uma</em> métrica e
+<em>uma</em> rota: “LCP da home no celular”. Segundo, olhe o p75 do campo para saber o tamanho do
+problema. Terceiro, reproduza no laboratório com rede limitada. Quarto, ache o elemento ou o arquivo
+culpado — não a página inteira. Quinto, mude uma coisa, meça de novo e guarde o número.</p>
+<p>A parte que as pessoas pulam é a quinta. Sem registrar o antes e o depois, você não sabe se a mudança
+ajudou, e a próxima decisão volta a ser opinião. A Ana mantém um arquivo de texto com data, rota, métrica
+e valor; é a coisa menos glamourosa e mais útil do projeto.</p>
+<pre class="term">2026-02-03  /        LCP campo p75  4,8 s   foto da fachada 3,8 MB
+2026-02-04  /        LCP campo p75  2,1 s   h1 em texto + foto 128 kB
+2026-02-05  /        CLS campo p75  0,24    banner sem altura reservada
+2026-02-06  /        CLS campo p75  0,02    min-height no banner
+2026-02-07  /        INP campo p75  310 ms  lista com 60 itens
+2026-02-08  /        INP campo p75  140 ms  lista com 6 itens + página 2
+</pre>
+<p>Um registro assim vale mais que qualquer relatório bonito: ele conta a história do site. E quando
+alguém perguntar “por que essa imagem tem 1280 px e não 4000?”, a resposta está na terceira coluna.</p>
+
+<h2>9. O que perseguir e o que ignorar</h2>
+<p>Nem todo número merece a sua semana. Persiga o que o cliente sente: o conteúdo principal aparecendo, o
+clique respondendo, a página parada. Ignore a nota sintética de ferramentas quando ela conflita com o
+campo — a nota é um resumo de regras, não a experiência de ninguém. E ignore otimizações que só aparecem
+no relatório: gastar dois dias para baixar 3 kB de um arquivo que ninguém baixa é tempo que faltou no
+atendimento.</p>
+<p>Três coisas quase sempre valem a pena, nesta ordem: reduzir o peso da imagem do topo, tirar do caminho
+crítico o JavaScript que não é necessário na primeira tela e reservar espaço para tudo que entra depois.
+Elas atacam LCP, INP e CLS ao mesmo tempo, e nenhuma exige reescrever a arquitetura.</p>
+<p>Três coisas quase nunca valem: micro-otimizar CSS de 2 kB, trocar a biblioteca de gráficos por outra
+igual e perseguir 100 de nota no laboratório enquanto o campo está no vermelho. Performance é uma dívida
+que se paga em ordem de impacto, não em ordem de facilidade.</p>
+
+<h2>10. Fechando o ciclo</h2>
+<p>As três métricas fecham o grupo de performance deste guia. O <code>dynamic</code> tirou do caminho
+crítico o que era opcional; o <code>lazy</code> com <code>Suspense</code> mostrou como esperar sem travar;
+o <code>next/font</code> acabou com a piscada da letra; o <code>next/image</code> entregou a foto no
+tamanho certo. As Core Web Vitals são o juiz desse conjunto — e o juiz não olha o seu código, olha o
+celular do cliente.</p>
+<p>O hábito que fica é o mais importante da aula: medir antes, medir depois e escrever o número. A Ana
+começou com um site de 4,8 s no 4G e terminou com 2,1 s, sem trocar de framework, sem contratar
+consultoria e sem reescrever a padaria. Trocou uma foto por um título, pediu a fonte certa, reservou a
+altura do banner e cortou uma lista de sessenta para seis. Coisas pequenas, na ordem certa, medidas
+sempre.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete as metas</p>
+<div class="ex-code">LCP: até <input data-answer="2,5|2.5"> s
+INP: até <input data-answer="200"> ms
+CLS: até <input data-answer="0,1|0.1"></div>
+<p class="ex-dica">Dica: são as três faixas “bom” da tabela da aula. O CLS é um número pequeno, sem unidade
+— e no Brasil se escreve com vírgula.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o LCP mede?</p>
+<label><input type="radio" name="v1"> o tempo até a página ficar interativa no navegador</label>
+<label><input type="radio" name="v1"> o tempo até o maior elemento visível terminar de pintar</label>
+<label><input type="radio" name="v1"> o quanto o layout se mexe durante o carregamento</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Por que as metas são avaliadas no p75 e não na
+média?</p>
+<label><input type="radio" name="v2"> porque a média é difícil de calcular</label>
+<label><input type="radio" name="v2"> porque o p75 é sempre menor que a média</label>
+<label><input type="radio" name="v2"> para não esconder a experiência ruim de boa parte dos acessos</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual é o conserto clássico de CLS?</p>
+<label><input type="radio" name="v3"> reservar espaço para o que vai entrar depois</label>
+<label><input type="radio" name="v3"> diminuir a quantidade de JavaScript enviado</label>
+<label><input type="radio" name="v3"> servir a imagem no formato AVIF</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Core Web Vitals são três números com metas públicas: LCP até 2,5 s (o maior elemento aparecendo), INP
+até 200 ms (a resposta ao clique) e CLS até 0,1 (o quanto o layout salta), todos medidos no p75 dos
+acessos. Laboratório serve para reproduzir e achar causa; campo serve para julgar. O LCP se decompõe em
+TTFB, descoberta, download e pintura — cada parcela tem um conserto. O CLS quase sempre vem de imagem sem
+dimensões ou bloco que entra sem altura reservada. O INP melhora quando o navegador tem menos trabalho:
+menos JavaScript, menos DOM, menos itens montados de uma vez. O Next já entrega renderização no servidor,
+métricas de fonte e dimensões obrigatórias na imagem; o que ele não faz é escolher o que entra na primeira
+tela. E o hábito que vale mais que qualquer ferramenta: medir antes, medir depois e anotar o número. Na
+próxima aula o assunto muda de performance para segurança: as variáveis de ambiente, e o que nunca pode
+aparecer no HTML.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

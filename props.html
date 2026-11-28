@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Passando props | Guia Next.js</title>
+<meta name="description" content="Props no Next.js: mandar dados para um componente, receber com props ou desestruturação, usar valores padrão, respeitar a leitura única e evitar os erros comuns na padaria da Ana.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Passando <span class="hl">props</span></h1>
+<p class="intro">O componente <code>Etiqueta</code> da Ana funcionava, mas sempre mostrava “Pão francês a
+R$ 1,20” — até na vitrine do bolo. Faltava o encanamento que leva o dado de fora para dentro. Nesta aula
+ela aprende a <strong>passar props</strong>: escrever valores na hora de usar o componente, receber esses
+valores na função, dar um padrão para quando ninguém mandar nada e entender por que prop não se
+altera.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é uma prop, na prática e no código.</li>
+  <li>Como passar texto, número, booleano e lista para um componente.</li>
+  <li>As duas formas de receber: <code>props.nome</code> e <code>{ nome }</code>.</li>
+  <li>Quando usar aspas e quando usar chaves.</li>
+  <li>Como dar valor padrão para uma prop que não veio.</li>
+  <li>Por que prop é somente leitura — e o que fazer quando precisa mudar.</li>
+</ul>
+</div>
+
+<h2>1. A forma e o recheio</h2>
+<p>Um componente é uma forma. A prop é o recheio que você coloca nela na hora de usar. A mesma
+<code>Etiqueta</code> vira “Pão francês” no balcão, “Café” na vitrine e “Bolo de fubá” no catálogo sem
+que você escreva três funções. Isso é a diferença entre um componente e uma função que sempre devolve a
+mesma coisa: o componente aceita dados e muda por fora.</p>
+<p>O nome “prop” é abreviação de <em>property</em>, propriedade. Na escrita, uma prop é um atributo no
+JSX: <code>&lt;Etiqueta nome="Pão francês" /&gt;</code>. Do lado de dentro, todas as props chegam juntas
+num objeto, como um pacote fechado com o nome de cada uma. O componente abre o pacote e usa o que
+precisa.</p>
+<p>Se você já viu HTML, a semelhança é proposital: <code>&lt;img src="pão.png" alt="Pão" /&gt;</code>
+também recebe dados por atributo. A diferença é que a tag do navegador já sabe o que fazer com
+<code>src</code>, e o seu componente decide o que fazer com <code>nome</code>. Você inventa as props que
+quiser: não existe lista oficial.</p>
+<p>Uma prop é <strong>de fora para dentro</strong>. O componente não vai buscar o dado no banco, não lê a
+variável global do vizinho: quem usa é que entrega. Essa direção única é o que torna o componente
+previsível — o mesmo componente, com as mesmas props, desenha a mesma coisa, sempre.</p>
+
+<h2>2. Como se passa uma prop</h2>
+<p>Escreva o nome da prop, sinal de igual e o valor. Se o valor é texto fixo, use aspas:
+<code>nome="Pão francês"</code>. Se o valor é número, variável, conta ou objeto, use chaves:
+<code>preco={1.2}</code>, <code>preco={precoDoDia}</code>, <code>itens={produtos}</code>. Essa é a mesma
+regra das chaves que você viu na aula de JSX, agora aplicada do lado de fora do componente.</p>
+<p>A diferença entre aspas e chaves não é enfeite: <code>preco="1.2"</code> passa o texto “1.2”, e
+<code>preco={1.2}</code> passa o número 1.2. Na maioria das vezes a tela fica igual, porque o React
+converte para texto na hora de mostrar. Mas quando o componente chama <code>toFixed(2)</code>, o texto não
+tem esse método e o erro aparece. Regra de bolso: número, variável e objeto sempre entre chaves.</p>
+<p>Existe um atalho para booleano. <code>aberto={true}</code> e <code>aberto</code> significam a mesma
+coisa no JSX: escrever só o nome já passa <code>true</code>. E <code>aberto={false}</code> pode ser
+omitido, porque a prop simplesmente não chega — o que, do lado de dentro, é <code>undefined</code>.</p>
+
+<pre class="term">$ node
+> function Etiqueta({ nome, preco }) { return nome + " — " + preco }
+undefined
+> Etiqueta({ nome: "Pão francês", preco: "R$ 1,20" })
+'Pão francês — R$ 1,20'
+> Etiqueta({ name: "Pão francês", preco: "R$ 1,20" })
+'undefined — R$ 1,20'
+</pre>
+
+<p>Esse experimento vale ouro: por baixo do JSX, props são só um objeto comum passado para uma função. A
+segunda chamada mostra o erro clássico — o nome da prop do lado de fora não bate com o nome do lado de
+dentro, e o resultado é <code>undefined</code> sem nenhum aviso. O React não sabe que você quis dizer
+“nome”; ele só vê um objeto com uma chave a mais e outra a menos.</p>
+
+<h2>3. Recebendo as props: o pacote</h2>
+<p>A forma mais direta de receber é declarar um parâmetro e ler as propriedades dele:
+<code>function Etiqueta(props) { return &lt;li&gt;{props.nome}&lt;/li&gt;; }</code>. Repare que o
+parâmetro é um objeto, e <code>props.nome</code> é acesso a propriedade — o mesmo ponto que você usa em
+qualquer objeto JavaScript.</p>
+<p>Funciona, mas fica repetitivo quando o componente usa cinco props. Por isso a forma preferida é a
+<strong>desestruturação</strong> no próprio parâmetro: <code>function Etiqueta({ nome, preco })</code>.
+As chaves aqui não são JSX nem buraco de expressão: são o mesmo recurso de objeto que você viu na aula de
+desestruturação, agora aplicado ao argumento. Você “abre o pacote” na porta de entrada.</p>
+<p>As duas formas são equivalentes. O guia usa a segunda porque o corpo do componente fica mais curto e
+porque você enxerga de imediato quais props o componente espera. É como uma etiqueta na caixa: quem olha
+a assinatura já sabe o que precisa entregar.</p>
+
+<dl class="anatomy">
+<dt><code>&lt;Etiqueta nome="Pão francês" preco={1.2} /&gt;</code></dt>
+<dd>O uso, do lado de fora. Cada atributo vira uma chave do pacote de props.</dd>
+<dt><code>function Etiqueta(props)</code></dt>
+<dd>O recebimento cru. <code>props</code> é um objeto com todas as props que vieram.</dd>
+<dt><code>props.nome</code></dt>
+<dd>O acesso a uma prop específica. Se ela não veio, o valor é <code>undefined</code>.</dd>
+<dt><code>function Etiqueta({ nome, preco })</code></dt>
+<dd>A desestruturação. Abre o pacote na entrada e deixa <code>nome</code> e <code>preco</code> prontos
+para usar.</dd>
+<dt><code>{ nome = "sem nome" }</code></dt>
+<dd>Valor padrão dentro da desestruturação. Vale só quando a prop não chega (<code>undefined</code>).</dd>
+<dt><code>children</code></dt>
+<dd>A prop especial com o conteúdo escrito entre a abertura e o fechamento do componente. Ela tem aula
+própria.</dd>
+</dl>
+
+<h2>4. O nome tem de bater</h2>
+<p>A prop é ligada ao componente pelo <strong>nome</strong>. Se o pai manda <code>name</code> e o filho
+espera <code>nome</code>, o valor não chega — e não há erro, porque o objeto é válido: só tem uma chave
+que ninguém leu. O resultado é um espaço em branco na tela, exatamente como você viu no terminal da
+seção 2.</p>
+<p>Esse é o erro número um com props, e ele tem uma característica cruel: o código parece certo dos dois
+lados. O pai escreveu <code>name="Pão francês"</code>, o filho escreveu <code>{ nome }</code>, cada um faz
+sentido sozinho. Só a combinação falha. Quando a tela ficar vazia num componente que recebe props, a
+primeira coisa a fazer é colocar os dois nomes lado a lado e comparar letra por letra.</p>
+<p>Na caixa abaixo, a etiqueta do pão aparece sem o nome. O componente está correto e o valor está sendo
+passado; o que não bate é o nome da prop.</p>
+
+<div class="trynext" data-goal="texto:<li>Pão francês</li>">
+  <p class="try-task">A página desenha a lista, mas o item está vazio. Ajuste o nome da prop no uso para
+  bater com o que o componente espera e clique em Verificar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function Etiqueta({ nome }) {
+  return &lt;li&gt;{nome}&lt;/li&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;Etiqueta name="Pão francês" /&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function Etiqueta({ nome }) {
+  return &lt;li&gt;{nome}&lt;/li&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;Etiqueta nome="Pão francês" /&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Uma letra e o item voltou. Note que a solução não mexeu no componente: o problema estava no uso. Essa é
+a leitura mais comum em React — a peça está certa, o encaixe é que não estava. Depois de corrigir, o
+componente continua servindo para qualquer produto, desde que você passe <code>nome</code>.</p>
+
+<h2>5. Aspas, chaves e o tipo do valor</h2>
+<p>O React não valida tipo de prop por conta própria. Se você passar texto onde o componente espera
+número, ele aceita e você descobre na hora de usar. Por isso vale saber o que cada escrita entrega, e
+principalmente quando o valor precisa vir de uma variável.</p>
+<p>Passar uma lista é comum: <code>itens={produtos}</code> entrega o array inteiro e o componente decide o
+que fazer com ele — normalmente um <code>map</code>. Passar um objeto também é comum, e é o assunto da
+seção 7. Passar função também: <code>aoClicar={fecharCaixa}</code> entrega a referência, sem parênteses;
+com parênteses, você chamaria a função na hora, o que quase nunca é o que se quer.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>No uso</th><th>Chega no componente</th><th>Tipo</th></tr></thead>
+<tbody>
+<tr><td><code>nome="Pão francês"</code></td><td><code>{ nome: "Pão francês" }</code></td><td>texto</td></tr>
+<tr><td><code>preco={1.2}</code></td><td><code>{ preco: 1.2 }</code></td><td>número</td></tr>
+<tr><td><code>preco="1.2"</code></td><td><code>{ preco: "1.2" }</code></td><td>texto (cuidado com <code>toFixed</code>)</td></tr>
+<tr><td><code>aberto</code></td><td><code>{ aberto: true }</code></td><td>booleano</td></tr>
+<tr><td><code>itens={produtos}</code></td><td><code>{ itens: [ … ] }</code></td><td>lista</td></tr>
+<tr><td><code>aoClicar={fechar}</code></td><td><code>{ aoClicar: function }</code></td><td>função</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Quando o valor é uma variável e você esquece as chaves, o React passa o texto do nome da variável.
+<code>preco="precoDoDia"</code> entrega a palavra <code>precoDoDia</code>, e a etiqueta mostra isso na
+tela. Não é erro de sintaxe, é erro de digitação semântica — e o resultado é uma piada que vai para o
+ar.</p>
+
+<h2>6. Valor padrão: quando a prop não vem</h2>
+<p>Nem toda prop chega sempre. Um produto pode não ter preço cadastrado, um cliente pode não ter apelido,
+uma configuração pode não ter sido informada. Em vez de mostrar “undefined” ou um buraco, você define um
+<strong>valor padrão</strong> na desestruturação:
+<code>function Etiqueta({ nome, preco = "preço a confirmar" })</code>.</p>
+<p>O padrão só entra em ação quando a prop está <code>undefined</code> — ou seja, quando ninguém passou
+nada. Se você passar <code>preco={0}</code>, o zero é um valor legítimo e o padrão não é usado. Se passar
+<code>preco={null}</code>, também não: o padrão de desestruturação só cobre <code>undefined</code>. Essa
+distinção parece detalhe, mas é a diferença entre “não informado” e “informado como vazio”.</p>
+<p>Uma alternativa é dar o padrão no uso: <code>&lt;Etiqueta preco="preço a confirmar" /&gt;</code>. As
+duas funcionam. O padrão dentro do componente é melhor porque vale para todos os usos de uma vez, e é
+onde a informação pertence — quem conhece o assunto é o componente, não quem o chama.</p>
+
+<div class="trynext" data-goal="texto:Bolo de fubá — preço a confirmar">
+  <p class="try-task">O bolo foi cadastrado sem preço e a etiqueta saiu com um buraco. Dê um valor padrão
+  à prop <code>preco</code> e faça a etiqueta dizer “preço a confirmar” sem mexer no uso.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function Etiqueta({ nome, preco }) {
+  return &lt;li&gt;{nome} — {preco}&lt;/li&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;Etiqueta nome="Bolo de fubá" /&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Bolo de fubá — &lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function Etiqueta({ nome, preco = "preço a confirmar" }) {
+  return &lt;li&gt;{nome} — {preco}&lt;/li&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;Etiqueta nome="Bolo de fubá" /&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>O componente passou a ter uma resposta para a falta de dado, e o uso ficou limpo. Amanhã, quando o
+preço for cadastrado, ninguém precisa mexer na função: a prop chega e o padrão fica quieto no canto. Esse
+é o tipo de decisão pequena que evita “undefined” na tela da cliente.</p>
+
+<h2>7. Objetos e listas como prop</h2>
+<p>Props aceitam qualquer valor de JavaScript, inclusive o objeto inteiro de um produto. Isso é útil
+quando o componente precisa de cinco campos e você não quer escrever cinco props:
+<code>produto={pao}</code> leva nome, preço e id de uma vez. Do lado de dentro, você acessa
+<code>produto.nome</code>, <code>produto.preco</code> e assim por diante.</p>
+<p>O erro clássico aqui é tentar mostrar o objeto direto: <code>&lt;li&gt;{produto}&lt;/li&gt;</code>. O
+React não sabe desenhar objetos e para a página com uma mensagem específica. Isso vale a pena ler uma vez
+na vida, porque o texto é literal e assusta:</p>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Ready in 1.1s
+ GET / 500 in 231ms
+
+⨯ Error: Objects are not valid as a React child
+  (found: object with keys {nome, preco}).
+  If you meant to render a collection of children, use an array instead.
+</pre>
+
+<p>Nada de “o Next quebrou”: o React está dizendo “não sei desenhar um objeto; diga qual campo você
+quer”. O conserto é <code>{produto.nome}</code> ou <code>{produto.preco}</code>. Listas, ao contrário,
+são desenháveis — o React percorre e desenha item por item, o que é exatamente o que a aula de listas
+explora.</p>
+<p>Na caixa abaixo, o pai passa <code>dados</code> com o produto inteiro, mas o filho abriu o pacote
+esperando <code>nome</code> e <code>preco</code> soltos. A etiqueta sai com dois vazios. Ajuste o
+recebimento para ler o objeto.</p>
+
+<div class="trynext" data-goal="texto:Pão francês — R$ 1,20">
+  <p class="try-task">O produto chega inteiro na prop <code>dados</code>, mas o componente procura
+  <code>nome</code> e <code>preco</code> na raiz. Receba a prop certa e leia os campos dentro dela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const pao = {
+  nome: "Pão francês",
+  preco: "R$ 1,20"
+};
+
+function Ficha({ nome, preco }) {
+  return &lt;li&gt;{nome} — {preco}&lt;/li&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;Ficha dados={pao} /&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt; — &lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const pao = {
+  nome: "Pão francês",
+  preco: "R$ 1,20"
+};
+
+function Ficha({ dados }) {
+  return &lt;li&gt;{dados.nome} — {dados.preco}&lt;/li&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;Ficha dados={pao} /&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>As duas formas de organizar as props são legítimas. Passar campos soltos
+(<code>nome</code>, <code>preco</code>) deixa o componente independente do formato do dado; passar o
+objeto inteiro (<code>dados</code>) simplifica o uso quando o dado já vem pronto de um banco. O guia
+prefere campos soltos nos componentes pequenos e objeto nos componentes que representam uma entidade
+inteira, como uma ficha de produto.</p>
+
+<h2>8. Prop é somente leitura</h2>
+<p>Uma regra silenciosa, e por isso mesmo perigosa: <strong>o componente não altera as próprias
+props</strong>. Mudar <code>props.nome = "outro"</code> até roda em JavaScript, mas é o tipo de coisa que
+o React não perdoa — o valor não volta para quem passou, o próximo desenho desfaz a mudança e você passa
+a tarde perseguindo um dado fantasma.</p>
+<p>O motivo é o fluxo de dados: prop é argumento de função. Se a função pode mexer no argumento, deixa de
+ser previsível. A regra do React é que o dado desce e o evento sobe. Quando o componente precisa mudar
+algo, quem muda é o pai — e o componente avisa com uma função recebida por prop, como
+<code>aoClicar</code>.</p>
+<p>Para valores derivados, derive na hora de mostrar, sem guardar:
+<code>const precoComDesconto = preco * 0.9;</code> dentro do corpo do componente. É uma variável local,
+que nasce e morre a cada desenho. Ela não é prop e não deve virar prop: o dado de entrada continua
+intacto.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Você quer</th><th>Escreva no uso</th><th>Leia no componente</th></tr></thead>
+<tbody>
+<tr><td>texto fixo</td><td><code>nome="Pão francês"</code></td><td><code>{ nome }</code></td></tr>
+<tr><td>número</td><td><code>preco={1.2}</code></td><td><code>{ preco.toFixed(2) }</code></td></tr>
+<tr><td>variável</td><td><code>preco={precoDoDia}</code></td><td><code>{ preco }</code></td></tr>
+<tr><td>lista</td><td><code>itens={produtos}</code></td><td><code>{ itens.length }</code></td></tr>
+<tr><td>objeto</td><td><code>produto={pao}</code></td><td><code>{ produto.nome }</code></td></tr>
+<tr><td>função</td><td><code>aoClicar={fechar}</code></td><td><code>aoClicar()</code> num evento</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>9. Os tropeços com props</h2>
+<p>Três erros cobrem quase todo o sofrimento inicial. O primeiro é o nome trocado, que você já viu: o
+valor não chega e a tela fica vazia sem erro nenhum. O segundo é o tipo errado, que só aparece quando o
+componente chama um método do número. O terceiro é o objeto desenhado direto, que derruba a página com
+“Objects are not valid as a React child”.</p>
+<p>Existe um quarto, mais sutil, e que vale conhecer: passar a prop com o mesmo nome de um atributo HTML
+conhecido. <code>&lt;Ficha title="Pão" /&gt;</code> é só uma prop chamada <code>title</code>, sem
+problema; mas <code>&lt;Ficha className="x" /&gt;</code> também é uma prop, e ela só vira classe se o
+componente repassar isso para algum elemento. Componente não é tag: o que você passa é dado, não atributo
+do navegador.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A etiqueta mostra “undefined” em vez do nome</p>
+<p>O pai mandou <code>nome</code>, o filho espera <code>titulo</code> — ou o contrário. Compare os dois
+lados, letra por letra, e alinhe. Se quiser uma rede de segurança, dê valor padrão
+(<code>nome = "sem nome"</code>): assim a falha aparece como “sem nome” na tela, e você sabe na hora que
+a prop não chegou.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O preço aparece certo, mas a conta dá NaN</p>
+<p>Você passou <code>preco="1.20"</code> com aspas. O componente faz <code>preco * 2</code> e o
+JavaScript, vendo texto, tenta converter — quando a string tem vírgula, a conversão falha e vira
+<code>NaN</code>. Troque para chaves (<code>preco={1.2}</code>) ou converta com
+<code>Number(preco.replace(",", "."))</code> antes de calcular.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O componente some quando você passa um objeto</p>
+<p>A página cai com “Objects are not valid as a React child”. Você escreveu
+<code>&lt;li&gt;{produto}&lt;/li&gt;</code> em vez de <code>&lt;li&gt;{produto.nome}&lt;/li&gt;</code>.
+Escolha o campo que deve aparecer; se quiser o produto inteiro na tela, desenhe os campos um a um ou
+mande o objeto para um componente que saiba fazer isso.</p>
+</div>
+
+<h2>10. O caminho do dado até a etiqueta</h2>
+<p>Juntando tudo: a página tem os dados, escolhe qual componente usar e passa as props. O componente
+recebe, desestrutura, aplica padrões e desenha. Se a ficha chama a etiqueta, a ficha repassa o que
+recebeu — e é aí que nasce a dúvida “repito a prop ou passo o objeto?”. Repetir é mais explícito; passar o
+objeto é mais curto. Nos dois casos, o dado só desce.</p>
+<p>No servidor do Next isso fica ainda mais direto, porque a página pode <code>await</code> os dados
+antes de desenhar e passar o resultado pronto para os componentes. Nada de estado, nada de carregando: o
+componente recebe a prop já preenchida e devolve o HTML. É por isso que prop combina tão bem com
+renderização no servidor.</p>
+<p>Um exercício para fixar: pegue a página da padaria e desenhe uma seta para cada prop que você passa.
+Se alguma seta sair do componente para o pai, você está tentando subir dado por prop — e o caminho certo
+é outro: função de callback. Guarde essa ideia para a aula de eventos e de estado.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o recebimento da etiqueta</p>
+<div class="ex-code">function Etiqueta({ nome, <input data-answer="preco"> = "preço a confirmar" }) {
+  return &lt;li&gt;{nome} — {preco}&lt;/li&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;Etiqueta <input data-answer="nome">="Pão francês" preco={1.2} /&gt;
+    &lt;/ul&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: a primeira lacuna é o nome da prop que aparece na frase da etiqueta; a segunda é
+a prop que carrega o texto do produto no uso. As duas palavras são as mesmas que aparecem entre chaves na
+desestruturação.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que é uma prop?</p>
+<label><input type="radio" name="q1"> uma variável global que o Next cria sozinho</label>
+<label><input type="radio" name="q1"> um dado que o componente recebe de quem o usa</label>
+<label><input type="radio" name="q1"> um atributo de CSS aplicado ao componente</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O componente mostra um espaço vazio onde deveria
+aparecer o nome. Qual é a causa mais provável?</p>
+<label><input type="radio" name="q2"> falta de <code>return</code> no componente</label>
+<label><input type="radio" name="q2"> o Next não recarregou a página</label>
+<label><input type="radio" name="q2"> o nome da prop no uso não bate com o nome no componente</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Por que <code>preco={1.2}</code> é melhor que
+<code>preco="1.2"</code>?</p>
+<label><input type="radio" name="q3"> porque entrega um número, e número tem métodos como <code>toFixed</code></label>
+<label><input type="radio" name="q3"> porque aspas não funcionam em JSX</label>
+<label><input type="radio" name="q3"> porque o React exige chaves em toda prop</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Prop é o dado que entra no componente, escrito como atributo no uso e recebido como objeto na função.
+Texto fixo vai entre aspas; número, variável, lista, objeto e função vão entre chaves. Para receber, você
+pode ler <code>props.nome</code> ou desestruturar <code>{ nome, preco }</code> — a segunda forma é a do
+guia, porque mostra de cara o que o componente espera. O nome da prop tem de bater dos dois lados; quando
+não bate, nada quebra e a tela fica vazia. Valor padrão (<code>preco = "a confirmar"</code>) cobre a prop
+que não veio, e só ela. Objeto como prop funciona, mas não se desenha objeto direto: escolha o campo.
+Prop é somente leitura — quem muda o dado é o pai. Na próxima aula você conhece a prop mais especial de
+todas: <code>children</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

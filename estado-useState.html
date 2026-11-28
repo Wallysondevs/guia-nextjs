@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estado com useState | Guia Next.js</title>
+<meta name="description" content="Estado com useState no Next.js: valor inicial, a dupla valor e setter, o que não deve virar estado, atualizar copiando, cada componente com o seu e o use client na padaria.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Estado com <span class="hl">useState</span></h1>
+<p class="intro">A Ana já ligou o clique, mas o clique ainda não muda nada duradouro: a cada desenho, o
+número de pães volta a zero. Falta a memória. Nesta aula ela conhece o <code>useState</code>, a função que
+dá ao componente um valor que sobrevive ao clique, ao redesenho e à digitação — e descobre as três decisões
+que separam um contador que funciona de uma tela que se contradiz: qual é o valor inicial, o que merece ser
+estado e o que é só conta, e como atualizar sem apagar o resto.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é estado e por que uma variável comum não resolve.</li>
+  <li>Como ler a linha <code>const [valor, setValor] = useState(inicial)</code> sem medo dos colchetes.</li>
+  <li>Por que o HTML que o servidor manda mostra sempre o valor inicial.</li>
+  <li>Como reconhecer o que <em>não</em> deve virar estado, porque dá para calcular.</li>
+  <li>Como atualizar objeto e lista sem apagar os outros campos.</li>
+  <li>Por que cada componente tem o seu estado, e por que <code>"use client"</code> é obrigatório.</li>
+</ul>
+</div>
+
+<h2>1. A tela que precisa lembrar</h2>
+<p>Um componente é uma função, e uma função não lembra de nada. Ela roda, devolve a etiqueta e termina. Na
+próxima vez que o React precisar desenhar a tela, a função roda de novo do zero, com as mesmas variáveis
+criadas de novo. Se o contador de pães mora numa variável comum, ele volta ao valor de partida a cada
+desenho — e o clique parece não fazer efeito.</p>
+<p>Quem resolve isso é o <strong>estado</strong>: um valor que o React guarda <em>fora</em> da função, num
+lugar que sobrevive entre uma execução e outra, e que o próprio React usa para saber quando precisa desenhar
+de novo. Quando você pede uma mudança de estado, o React anota o novo valor e chama o componente outra vez.
+É por isso que a tela “atualiza”: não é mágica na tela, é a função rodando de novo com um valor
+diferente.</p>
+<p>Na padaria, tudo o que o cliente faz e precisa continuar feito é estado: quantos pães estão no carrinho,
+se o pedido já foi pago, o texto digitado no campo de nome, a aba escolhida. Já o que vem do cadastro — o
+nome do pão, o preço de tabela — não precisa de estado: vem de fora e não muda com um clique.</p>
+<p>Essa distinção é a metade do trabalho. A outra metade é aceitar uma consequência: o estado vive no
+navegador. Se o cliente recarregar a página, o carrinho volta a zero, porque o servidor não guardou nada.
+Guardar entre visitas é assunto de banco de dados e de cookies, aulas bem mais adiante.</p>
+
+<h2>2. A linha do <code>useState</code></h2>
+<p>O estado se declara com uma chamada de função, sempre no topo do componente, nunca dentro de um
+<code>if</code> ou de um laço. A linha tem duas partes do lado esquerdo, dentro de colchetes, e uma do lado
+direito:</p>
+<pre class="term">const [paes, setPaes] = useState(0);
+</pre>
+<p>Leia assim: “me dá um valor de estado que começa em zero, chamado <code>paes</code>, e a função que muda
+esse valor, chamada <code>setPaes</code>”. O nome do setter é convenção — poderia ser qualquer coisa — mas
+todo mundo no ecossistema escreve <code>set</code> mais o nome do valor, e mudar isso só atrapalha quem lê.
+Os colchetes são a <em>desestruturação de array</em>: o <code>useState</code> devolve dois valores numa lista,
+e você pega os dois de uma vez, na ordem.</p>
+
+<dl class="anatomy">
+<dt>const</dt>
+<dd>O par de valores é constante dentro desta execução da função. Você nunca escreve
+<code>paes = 3</code>; quem muda o valor é o setter.</dd>
+<dt>[paes, setPaes]</dt>
+<dd>A desestruturação: o primeiro nome recebe o valor atual, o segundo recebe a função que atualiza. A ordem
+importa e não se escolhe.</dd>
+<dt>useState</dt>
+<dd>A função do React que cria o espaço de memória. O nome começa com <code>use</code> porque é um
+<em>hook</em>, e hooks têm regras.</dd>
+<dt>(0)</dt>
+<dd>O valor inicial, usado só na primeira vez. Depois disso o React devolve o valor guardado e ignora o
+argumento.</dd>
+<dt>setPaes(3)</dt>
+<dd>A atualização. Ela não muda a variável na hora: pede ao React um novo desenho com o valor 3.</dd>
+</dl>
+
+<p>Duas regras de ouro, que valem para todos os hooks: chame sempre no topo do componente, e chame sempre na
+mesma ordem. Se você colocar um <code>useState</code> dentro de um <code>if</code>, em uma execução ele
+existe e na outra não, e o React perde a conta de qual memória é de qual valor. O erro que aparece nesse caso
+fala de “hooks chamados em ordem diferente” e aparece no console do navegador.</p>
+
+<h2>3. O valor inicial é o que o servidor manda</h2>
+<p>Antes de qualquer clique, o Next monta o HTML no servidor. Nesse momento o estado vale o valor inicial,
+porque ainda não houve interação nenhuma. O HTML que o cliente recebe mostra exatamente isso: o zero do
+primeiro desenho. Só depois de o JavaScript carregar é que um clique pode mudar o número.</p>
+<pre class="term">$ curl -s http://localhost:3000/comprar
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Pães no carrinho: 0&lt;/p&gt;
+&lt;button type="button"&gt;Adicionar pão&lt;/button&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<p>Se você procurar a palavra “0” no código-fonte da página no navegador, vai encontrá-la — e não vai
+encontrar o valor 3 que aparece na tela depois de três cliques. Isso confunde muita gente: “o estado não está
+no HTML?”. Não está, e não precisa estar. O HTML é a fotografia do primeiro desenho; o estado é a memória
+que passa a existir quando o navegador assume.</p>
+<p>Essa é também a razão pela qual as caixas desta aula desenham o estado como uma constante com um
+comentário do lado, em vez de chamar o <code>useState</code>. A caixa executa no servidor, como o Next:
+mostra o primeiro desenho, e o clique não acontece ali. O que você confere no painel é o HTML resultante
+daquele valor — que é justamente o que o Next mandaria. A mecânica do clique você acompanha no código e na
+explicação.</p>
+<p>E há um bônus de quem entende isso: dá para economizar JavaScript. Se a página só precisa mostrar um
+número que nunca muda, não precisa de estado nenhum. Estado é para o que muda por ação do cliente.</p>
+
+<h2>4. O que <em>não</em> deve virar estado</h2>
+<p>O erro mais caro do iniciante é guardar no estado coisas que dá para calcular. O total do carrinho é o
+exemplo perfeito: ele é a soma dos preços vezes as quantidades. Se você guarda o total num
+<code>useState</code> separado, precisa lembrar de atualizá-lo em cada lugar que mexe na lista — e no dia em
+que esquecer, a tela mostra um total que não bate com os itens.</p>
+<p>A regra é curta: <strong>estado é o mínimo necessário</strong>. Se um valor pode ser obtido a partir de
+outros que você já tem, calcule na hora do desenho. Isso elimina uma classe inteira de bugs, porque não
+existe a possibilidade de dois valores discordarem: só existe um.</p>
+
+<div class="trynext" data-goal="texto:R$ 11,50">
+  <p class="try-task">O total foi calculado à mão (dois itens vezes dois reais) e ficou em R$ 4,00. Calcule a
+  partir da lista: some <code>preco * qtd</code> de cada item com <code>reduce</code> e mostre o valor com
+  <code>reais()</code>. O painel precisa sair com <code>R$ 11,50</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+import { useState } from "react";
+
+const itens = [
+  { id: 1, nome: "Pão francês", preco: 1.5, qtd: 3 },
+  { id: 2, nome: "Pão de queijo", preco: 3.5, qtd: 2 }
+];
+
+function reais(valor) {
+  return "R$ " + valor.toFixed(2).replace(".", ",");
+}
+
+// no navegador: const [total, setTotal] = useState(0);
+const total = itens.length * 2;
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Carrinho da Ana&lt;/h1&gt;
+      &lt;p&gt;Total: {reais(total)}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Carrinho da Ana&lt;/h1&gt;&lt;p&gt;Total: R$ 4,00&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+import { useState } from "react";
+
+const itens = [
+  { id: 1, nome: "Pão francês", preco: 1.5, qtd: 3 },
+  { id: 2, nome: "Pão de queijo", preco: 3.5, qtd: 2 }
+];
+
+function reais(valor) {
+  return "R$ " + valor.toFixed(2).replace(".", ",");
+}
+
+// o total não é estado: ele sai da lista toda vez que a tela é desenhada
+const total = itens.reduce((soma, item) =&gt; soma + item.preco * item.qtd, 0);
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Carrinho da Ana&lt;/h1&gt;
+      &lt;p&gt;Total: {reais(total)}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>A conta certa é três pães franceses a um e cinquenta (quatro e cinquenta) mais dois pães de queijo a três
+e cinquenta (sete), que dá onze e cinquenta. O <code>reduce</code> percorre a lista inteira e acumula; o
+segundo argumento, <code>0</code>, é o valor de partida. É a mesma ideia do <code>map</code>, com memória
+entre uma volta e outra.</p>
+<p>Repare no que o código ganhou: com o total calculado, o estado do carrinho passa a ser só a lista. Um
+estado, um lugar para atualizar, nenhuma chance de o total ficar para trás. Essa é a forma mais barata de
+deixar a tela confiável.</p>
+
+<h2>5. Atualizar é copiar, não mexer</h2>
+<p>Quando o estado é um objeto, a tentação é mexer nele: <code>pedido.pago = true</code>. Funciona na
+primeira olhada e falha no React, porque o React compara <em>referências</em> para decidir se a tela precisa
+ser redesenhada. Se o objeto é o mesmo, com um campo diferente dentro, a referência não mudou e o React
+conclui que nada mudou.</p>
+<p>O jeito certo é criar um objeto novo, copiando o antigo e trocando só o campo desejado. O operador de
+espalhamento, três pontinhos, faz essa cópia:
+<code>{ ...pedido, pago: true }</code>. Leia como “pegue tudo o que está em <code>pedido</code> e
+sobrescreva <code>pago</code>”. O resultado é um objeto novo, com todos os campos antigos e um diferente, e
+o React reconhece a mudança.</p>
+<p>A mesma ideia serve para listas: não use <code>push</code>, que altera o array original. Use
+<code>[ ...itens, novo ]</code> para acrescentar, <code>itens.filter(...)</code> para remover e
+<code>itens.map(...)</code> para trocar um item. Todas devolvem listas novas. O array original fica intacto,
+e é isso que faz o React perceber a atualização.</p>
+
+<div class="trynext" data-goal="texto:Pães: 2">
+  <p class="try-task">Ao marcar o pedido como pago, o código criou um objeto novo do zero e perdeu os pães.
+  Copie o pedido com espalhamento e troque só o campo <code>pago</code>, para o painel voltar a mostrar
+  <code>Pães: 2</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+import { useState } from "react";
+
+// no navegador: const [pedido, setPedido] = useState({ paes: 2, pago: false });
+const pedido = { paes: 2, pago: false };
+const atualizado = { pago: true };
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Pedido da Ana&lt;/h1&gt;
+      &lt;p&gt;Pães: {atualizado.paes}&lt;/p&gt;
+      &lt;p&gt;Pago: {atualizado.pago ? "sim" : "não"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Pedido da Ana&lt;/h1&gt;&lt;p&gt;Pães: &lt;/p&gt;&lt;p&gt;Pago: sim&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+import { useState } from "react";
+
+// no navegador: const [pedido, setPedido] = useState({ paes: 2, pago: false });
+const pedido = { paes: 2, pago: false };
+const atualizado = { ...pedido, pago: true };
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Pedido da Ana&lt;/h1&gt;
+      &lt;p&gt;Pães: {atualizado.paes}&lt;/p&gt;
+      &lt;p&gt;Pago: {atualizado.pago ? "sim" : "não"}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>O painel do código inicial mostra “Pães:” e nada depois — sinal de que a leitura devolveu
+<code>undefined</code>. O React não desenha <code>undefined</code>: ele simplesmente pula o valor, e a frase
+fica pela metade. É um dos sintomas mais reconhecíveis de campo perdido, e a causa quase sempre é a mesma: um
+objeto novo foi criado no lugar do objeto copiado.</p>
+<p>Um detalhe que economiza tempo: se você precisa do valor antigo para calcular o novo campo, o espalhamento
+vem primeiro e o campo calculado depois, e a ordem das chaves decide quem vence. Escrever
+<code>{ pago: true, ...pedido }</code> faria o <code>pago</code> antigo sobrescrever o novo — o inverso do
+que se quer.</p>
+
+<h2>6. Cada componente tem o seu estado</h2>
+<p>O estado é <em>do componente</em>, não do arquivo. Se você usa o mesmo componente duas vezes na mesma
+página, cada uso ganha o seu próprio espaço de memória: dois carrinhos, dois contadores, duas memórias
+separadas. Isso é ótimo e é a base de listas interativas — cada linha da lista guarda o seu “aberto” ou
+“fechado”.</p>
+<p>O erro correspondente é declarar o valor <em>fora</em> do componente, numa constante do arquivo. Aí todos
+os usos compartilham o mesmo valor, e mexer num lugar aparece em todos os outros. Na padaria isso vira “o
+carrinho do balcão e o da encomenda têm sempre a mesma quantidade de pães”, o que não faz sentido nenhum para
+o cliente.</p>
+
+<div class="trynext" data-goal="texto:Encomenda: 0 pães">
+  <p class="try-task">Os dois carrinhos mostram 2 pães porque o valor está fora do componente. Passe o valor
+  inicial como prop e leia dentro de <code>Carrinho</code>, para o balcão ficar com 2 e a encomenda com 0.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+import { useState } from "react";
+
+// no navegador: cada &lt;Carrinho /&gt; tem o seu próprio useState(0)
+const paes = 2;
+
+function Carrinho({ nome }) {
+  return &lt;p&gt;{nome}: {paes} pães&lt;/p&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Dois carrinhos&lt;/h1&gt;
+      &lt;Carrinho nome="Balcão" /&gt;
+      &lt;Carrinho nome="Encomenda" /&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Dois carrinhos&lt;/h1&gt;&lt;p&gt;Balcão: 2 pães&lt;/p&gt;&lt;p&gt;Encomenda: 2 pães&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+import { useState } from "react";
+
+// no navegador: const [paes, setPaes] = useState(inicial)
+function Carrinho({ nome, inicial }) {
+  const paes = inicial;
+  return &lt;p&gt;{nome}: {paes} pães&lt;/p&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Dois carrinhos&lt;/h1&gt;
+      &lt;Carrinho nome="Balcão" inicial={2} /&gt;
+      &lt;Carrinho nome="Encomenda" inicial={0} /&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Com a prop <code>inicial</code>, cada <code>Carrinho</code> recebe o seu ponto de partida e, no navegador,
+cada um teria o seu <code>useState(inicial)</code>. A página passa a ser uma lista de configurações, e o
+componente deixa de saber quantos carrinhos existem — o que é exatamente o que se espera de um componente que
+vai ser reutilizado.</p>
+<p>Cuidado com uma pegadinha: prop não é estado. Se a prop mudar depois, o valor do <code>useState</code>
+<em>não</em> acompanha, porque o argumento só é lido na primeira vez. Quando você precisa reagir a uma mudança
+de prop, o assunto é outro: efeitos e <code>useEffect</code>, mais adiante no guia. Nas primeiras semanas, use
+a prop como valor inicial e siga em frente.</p>
+
+<h2>7. Atualizar com o valor antigo</h2>
+<p>Existe uma segunda forma de chamar o setter: em vez de passar o novo valor, você passa uma função que
+recebe o valor atual e devolve o próximo. As duas formas parecem equivalentes e não são, quando duas
+atualizações acontecem antes do próximo desenho.</p>
+<pre class="term">$ cat contador.js
+let paes = 0;
+
+function setPaes(valor) {
+  paes = typeof valor === "function" ? valor(paes) : valor;
+}
+
+function somarComOValorDaTela() {
+  setPaes(paes + 1);
+  setPaes(paes + 1);
+  setPaes(paes + 1);
+}
+
+function somarComOValorAtual() {
+  setPaes((atual) =&gt; atual + 1);
+  setPaes((atual) =&gt; atual + 1);
+  setPaes((atual) =&gt; atual + 1);
+}
+
+somarComOValorDaTela();
+console.log("com o valor da tela:", paes);
+paes = 0;
+somarComOValorAtual();
+console.log("com o valor atual:", paes);
+$ node contador.js
+com o valor da tela: 3
+com o valor atual: 3
+</pre>
+<p>No cenário deste arquivo, as duas formas chegam a 3, porque cada chamada lê a variável já atualizada. No
+React é diferente: dentro de um mesmo evento, o React agrupa as atualizações e a variável do desenho
+<strong>não muda</strong> no meio do caminho. As três chamadas leem o mesmo valor antigo, e o resultado é um
+incremento só. A forma de função resolve porque cada passo recebe o resultado do anterior.</p>
+<p>Guarde a regra prática: se o novo valor depende do antigo — somar um, alternar verdadeiro e falso,
+acrescentar um item à lista — use a forma de função. Se o novo valor é independente — o texto digitado, o id
+escolhido — a forma direta está ótima. E não esqueça: o setter não muda a variável na hora; ele agenda um
+novo desenho.</p>
+
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Forma</th><th>O que passa para o setter</th><th>Use quando</th></tr></thead>
+<tbody>
+<tr><td><code>setPaes(paes + 1)</code></td><td>o valor já calculado</td><td>o novo valor não depende do antigo</td></tr>
+<tr><td><code>setPaes(3)</code></td><td>o número 3</td><td>você está definindo o valor, não somando</td></tr>
+<tr><td><code>setPaes((atual) =&gt; atual + 1)</code></td><td>uma função que recebe o valor atual</td><td>várias atualizações no mesmo evento</td></tr>
+<tr><td><code>setPaes((atual) =&gt; !atual)</code></td><td>uma função que alterna</td><td>ligar e desligar no clique</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. <code>useState</code> só no Client Component</h2>
+<p>O <code>useState</code> é um hook de navegador: ele existe para guardar memória entre interações, e no
+servidor não há interação. Por isso todo arquivo que chama <code>useState</code> precisa começar com
+<code>"use client"</code>. Sem a diretiva, o Next tenta tratar o arquivo como componente de servidor e para
+com uma mensagem que fala em “hook que só funciona em Client Component”.</p>
+<p>Essa exigência explica uma arquitetura que parece estranha no começo e depois fica natural: a página que
+busca os dados no servidor, e o botãozinho que guarda o estado no navegador. O servidor manda o HTML e os
+dados; o componente cliente cuida do clique. Quanto menor o componente cliente, menor o JavaScript baixado e
+mais rápida a primeira tela.</p>
+<p>Existe também um limite que confunde: dois componentes podem ter o mesmo <code>useState</code> com nomes
+iguais e valores completamente independentes. O React identifica cada estado pela posição da chamada dentro do
+componente, e é por isso que hooks não podem ficar dentro de <code>if</code>. Chamar sempre na mesma ordem é o
+que permite ao React saber qual memória entregar a cada linha.</p>
+
+<h2>9. Os tropeços do estado</h2>
+<p>Nenhum destes erros aparece em vermelho. Todos produzem uma tela que abre e mostra um número errado — o tipo
+de bug que só o cliente vê.</p>
+<div class="cenario">
+<p class="cen-titulo">“O contador não passa de 1”</p>
+<p>A Ana clicou três vezes e o contador mostrou 1. O código chamava
+<code>setPaes(paes + 1)</code> três vezes no mesmo evento. Como a variável do desenho não muda no meio do
+caminho, as três chamadas pediram o mesmo valor. O conserto é a forma de função:
+<code>setPaes((atual) =&gt; atual + 1)</code>.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“Marquei como pago e os pães desapareceram”</p>
+<p>O código montou um objeto novo com só o campo que mudou, em vez de copiar o antigo. O painel passou a
+mostrar “Pães:” sem número, porque o campo não existia mais. O conserto é o espalhamento:
+<code>{ ...pedido, pago: true }</code>.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“O total não bate com os itens”</p>
+<p>O total estava guardado em um <code>useState</code> separado e uma das atualizações esqueceu de mexer nele.
+A tela mostrou a soma antiga. O conserto é não guardar o que se pode calcular: o total sai da lista com
+<code>reduce</code> em cada desenho.</p>
+</div>
+
+<h2>10. Estado no lugar certo</h2>
+<p>Antes de escrever um <code>useState</code>, faça três perguntas. O valor muda por ação do cliente? Se não,
+ele pode ser uma constante ou uma prop. Dá para calculá-lo a partir de outro estado? Se sim, calcule. Ele
+precisa continuar igual depois de recarregar a página? Se sim, o lugar é o banco ou o cookie, não o
+<code>useState</code>.</p>
+<p>Depois, cuide do formato. Guarde o mínimo: uma lista de itens em vez de lista mais total; um objeto
+<code>pedido</code> em vez de quatro estados soltos que podem discordar. Um estado por conceito, com nome
+claro, vale mais do que dez variáveis sincronizadas na mão.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Valor</th><th>Estado?</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>pães no carrinho</td><td>sim</td><td>muda com o clique e precisa continuar mudando</td></tr>
+<tr><td>total em reais</td><td>não</td><td>sai da lista: <code>reduce</code> resolve no desenho</td></tr>
+<tr><td>nome e preço do produto</td><td>não</td><td>vem do cadastro e não muda com clique</td></tr>
+<tr><td>texto digitado no campo</td><td>sim</td><td>muda a cada tecla e o valor volta para o campo</td></tr>
+<tr><td>página atual do menu</td><td>depende</td><td>se a URL já diz, não precisa de estado</td></tr>
+</tbody>
+</table>
+</div>
+<p>Por último, teste o caminho de volta. Todo estado que sobe precisa descer em algum momento: se o carrinho
+nunca pode ser esvaziado, o cliente fica preso. Botão de limpar, de remover item e de cancelar são parte do
+mesmo recurso, e o guia vai cobri-los na aula de formulários.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a declaração do estado</p>
+<div class="ex-code">const [<input data-answer="paes">, <input data-answer="setPaes">] = useState(0);
+
+// no clique do botão:
+&lt;button type="button" onClick={() =&gt; setPaes((atual) =&gt; atual + 1)}&gt;
+  Adicionar pão
+&lt;/button&gt;</div>
+<p class="ex-dica">Dica: o primeiro nome é o valor que você desenha na tela; o segundo é o setter, por
+convenção o mesmo nome com <code>set</code> na frente.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Para que serve o valor entre parênteses em
+<code>useState(0)</code>?</p>
+<label><input type="radio" name="q1"> é o valor máximo que o estado pode assumir</label>
+<label><input type="radio" name="q1"> é o valor usado apenas na primeira vez; depois o React devolve o que
+está guardado</label>
+<label><input type="radio" name="q1"> é a quantidade de vezes que o componente pode ser desenhado</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O total do carrinho deve ser um <code>useState</code>
+separado?</p>
+<label><input type="radio" name="q2"> sim, sempre: cada número na tela precisa do seu estado</label>
+<label><input type="radio" name="q2"> sim, porque <code>reduce</code> é lento</label>
+<label><input type="radio" name="q2"> não: ele pode ser calculado a partir da lista a cada desenho</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Por que <code>{ ...pedido, pago: true }</code> é
+melhor do que <code>{ pago: true }</code> ao atualizar um objeto do estado?</p>
+<label><input type="radio" name="q3"> porque copia os campos antigos e troca só o campo desejado</label>
+<label><input type="radio" name="q3"> porque deixa o objeto original mais rápido</label>
+<label><input type="radio" name="q3"> porque o React exige a palavra <code>pago</code> em primeiro
+lugar</label>
+</div>
+
+<h2>Resumo</h2>
+<p><code>useState</code> dá memória ao componente: devolve o valor atual e a função que agenda uma mudança, e
+o argumento só vale na primeira vez. O HTML enviado pelo servidor mostra sempre o valor inicial, porque o
+clique ainda não aconteceu. Guarde no estado apenas o que não pode ser calculado: o total do carrinho sai da
+lista, e essa é a melhor defesa contra números que se contradizem. Atualize copiando — espalhamento para
+objetos, <code>map</code>, <code>filter</code> e <code>[ ...itens ]</code> para listas — e use a forma de
+função quando o novo valor depender do antigo. Cada uso do componente tem o seu estado, e todo arquivo com
+<code>useState</code> começa com <code>"use client"</code>. Na próxima aula, a Ana sai do componente solto e
+conhece o arquivo que embrulha todas as páginas: o <code>layout.jsx</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+<script src="assets/site.js"></script>
+</body>
+</html>

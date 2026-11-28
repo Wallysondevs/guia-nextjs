@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload de arquivos | Guia Next.js</title>
+<meta name="description" content="Upload com Server Actions: o input file, o FormData com objetos File, a validação de tamanho e tipo, o nome seguro e o limite de corpo do Next.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Upload de <span class="hl">arquivos</span></h1>
+<p class="intro">A Ana quer a foto do pão de queijo no catálogo. Ela escolhe o arquivo, clica em enviar, e o que
+chega no servidor não é a foto: é o nome do arquivo, ou nada, ou uma string
+<code>"[object File]"</code>. Nesta aula ela entende o caminho completo de um arquivo até o disco — o input
+<code>type="file"</code>, o <code>FormData</code> com objetos <code>File</code> dentro, a conferência de tamanho
+e tipo no servidor, o nome seguro para gravar e o limite de corpo que o Next impõe antes disso tudo.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Como o <code>&lt;input type="file"&gt;</code> entrega o arquivo ao formulário.</li>
+  <li>O que é um objeto <code>File</code> e o que ele traz: <code>name</code>, <code>size</code>, <code>type</code>.</li>
+  <li>Como validar tamanho e tipo na action, no servidor.</li>
+  <li>A diferença entre <code>get</code> e <code>getAll</code> quando há mais de um arquivo.</li>
+  <li>Por que o nome original é perigoso e como gerar um nome seguro.</li>
+  <li>O limite de corpo das Server Actions e onde guardar o arquivo.</li>
+</ul>
+</div>
+
+<h2>1. A foto que nunca chegou</h2>
+<p>O formulário existia e parecia certo: um campo de texto para o nome do produto, um
+<code>&lt;input type="file"&gt;</code> para a foto e um botão de enviar. A Ana escolheu o arquivo, clicou, e a
+tela respondeu “Produto salvo sem foto”. No banco, o campo da imagem estava vazio. No disco, nada.</p>
+<p>A confusão nasce de uma diferença que o HTML esconde bem: um campo de texto envia texto, mas um campo de
+arquivo envia um <em>pedaço de arquivo</em> — bytes, nome e tipo — e isso viaja num formato especial chamado
+<code>multipart/form-data</code>. Se o formulário não usa esse formato, o navegador manda apenas o nome do
+arquivo, que é o que ele consegue representar como texto. A action recebe uma string inofensiva e você conclui,
+errado, que o upload “não está funcionando”.</p>
+<p>Com Server Action, o React cuida desse detalhe por você: quando o formulário é enviado por action, o
+<code>FormData</code> já chega com objetos <code>File</code> dentro. Com formulário comum, apontando para uma
+URL com <code>method="post"</code>, você precisa do atributo <code>encType="multipart/form-data"</code>. Guarde
+as duas frases: são a causa de metade dos “o arquivo vem vazio”.</p>
+
+<h2>2. O caminho do arquivo até a action</h2>
+<p>Quando a Ana escolhe um arquivo, o navegador não lê o conteúdo para você: ele guarda uma referência ao
+arquivo do disco do computador dela. Só no momento do envio esse conteúdo é lido e colocado no corpo da
+requisição. É por isso que o formulário precisa ser enviado para que qualquer coisa chegue ao servidor — não
+existe “ler antes”, e o JavaScript do navegador só tem acesso ao conteúdo se o formulário já tiver sido enviado
+ou se usar a API de arquivos no cliente.</p>
+<p>Do outro lado, o <code>FormData</code> tem um objeto <code>File</code> por arquivo. Esse objeto é a única
+coisa com que você trabalha: ele traz o nome, o tamanho em bytes, o tipo declarado e um método para ler o
+conteúdo. Não existe “o caminho do arquivo no computador da Ana” — e é bom que não exista, por segurança.</p>
+
+<dl class="anatomy">
+<dt>formData.get("foto")</dt>
+<dd>Devolve o <code>File</code> enviado no campo com esse <code>name</code>. Se nenhum arquivo foi escolhido,
+devolve <code>null</code> — e ler <code>.size</code> de <code>null</code> derruba a action.</dd>
+<dt>file.name</dt>
+<dd>O nome original, como estava no computador da Ana: <code>"Pao de Queijo.JPG"</code>. Vem do navegador, então
+nunca é confiável para compor caminho no disco.</dd>
+<dt>file.size</dt>
+<dd>O tamanho em bytes. É o número que decide se o arquivo passa no limite — e ele é conhecido antes de ler o
+conteúdo, o que permite recusar cedo.</dd>
+<dt>file.type</dt>
+<dd>O tipo declarado, como <code>"image/jpeg"</code>. É uma dica do navegador, não uma garantia: basta renomear
+um arquivo para mudar.</dd>
+<dt>await file.arrayBuffer()</dt>
+<dd>Lê os bytes de verdade. É o que você usa para gravar em disco ou enviar a um serviço de imagens. Em arquivos
+grandes, cuidado com a memória.</dd>
+</dl>
+
+<h2>3. O que chega no <code>FormData</code></h2>
+<p>Vale decorar a tabela abaixo, porque ela responde à pergunta que todo mundo faz no primeiro upload: “por que
+meu campo de texto virou um arquivo?”. O tipo do valor depende do tipo do campo no HTML, e não do que você
+esperava.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Campo no HTML</th><th>O que o <code>FormData</code> devolve</th><th>Como ler</th><th>Cuidado</th></tr></thead>
+<tbody>
+<tr><td><code>&lt;input name="nome"&gt;</code></td><td>string</td><td><code>String(fd.get("nome"))</code></td><td>vem <code>null</code> se o campo não existir</td></tr>
+<tr><td><code>&lt;input type="file" name="foto"&gt;</code></td><td>um <code>File</code></td><td><code>fd.get("foto")</code></td><td>sem arquivo escolhido, vem <code>null</code> com <code>size</code> 0</td></tr>
+<tr><td><code>&lt;input type="file" multiple&gt;</code></td><td>vários <code>File</code></td><td><code>fd.getAll("fotos")</code></td><td><code>get</code> devolve só o primeiro</td></tr>
+<tr><td><code>&lt;input type="checkbox"&gt;</code></td><td>string <code>"on"</code></td><td><code>fd.get("ativo") === "on"</code></td><td>não é booleano</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>4. Validar no servidor: tamanho e tipo</h2>
+<p>As duas conferências obrigatórias são tamanho e tipo. Tamanho porque o disco é finito e porque alguém vai
+tentar mandar um vídeo de dois gigabytes no campo da foto. Tipo porque o campo aceita qualquer coisa: o
+atributo <code>accept="image/*"</code> é um filtro da janela de escolha, não uma regra de segurança — renomear
+<code>planilha.xlsx</code> para <code>foto.jpg</code> leva dois cliques.</p>
+<p>O <code>file.type</code> também vem do navegador, então serve para recusar cedo e para escolher a extensão, não
+para provar nada. Quem quer certeza olha os primeiros bytes do arquivo: JPEG começa com <code>FF D8 FF</code>,
+PNG com <code>89 50 4E 47</code>. É o mesmo princípio do arquivo de configuração que você já viu: o conteúdo
+manda, o rótulo não.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O <code>accept</code> não protege nada</p>
+<p>O formulário tinha <code>accept="image/*"</code> e a action não conferia nada. A Ana arrastou um PDF para o
+campo, o sistema aceitou, e a foto do catálogo virou um link quebrado. O <code>accept</code> só filtra a janela
+de escolha do sistema operacional; a decisão de aceitar ou recusar é da action.</p>
+</div>
+
+<div class="trynext" data-goal="texto:Envie uma imagem JPG ou PNG">
+  <p class="try-task">Alguém renomeou uma planilha para <code>.jpg</code> e a action aceitou: o nome mente, mas o
+  tipo declarado no arquivo não. Confira o <code>type</code> e mostre a mensagem certa.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+async function salvarFoto(anterior, formData) {
+  "use server";
+  const foto = formData.get("foto");
+  const erros = {};
+
+  if (!foto || foto.size === 0) {
+    erros.foto = "Escolha uma foto do pão";
+  }
+
+  return { ok: Object.keys(erros).length === 0, erros };
+}
+
+export default async function NovoProduto() {
+  const dados = new FormData();
+  dados.set("foto", new File(["coluna1,coluna2"], "planilha.jpg", { type: "text/csv" }));
+
+  const estado = await salvarFoto({ ok: true, erros: {} }, dados);
+
+  return (
+    &lt;form action="/produtos/novo" method="post" encType="multipart/form-data"&gt;
+      &lt;input type="file" name="foto" accept="image/*" /&gt;
+      {estado.erros.foto ? &lt;p&gt;{estado.erros.foto}&lt;/p&gt; : null}
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos/novo
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/novo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form action="/produtos/novo" encType="multipart/form-data" method="post"&gt;&lt;input type="file" accept="image/*" name="foto"/&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+async function salvarFoto(anterior, formData) {
+  "use server";
+  const foto = formData.get("foto");
+  const erros = {};
+
+  if (!foto || foto.size === 0) {
+    erros.foto = "Escolha uma foto do pão";
+  }
+  if (foto &amp;&amp; !foto.type.startsWith("image/")) {
+    erros.foto = "Envie uma imagem JPG ou PNG";
+  }
+
+  return { ok: Object.keys(erros).length === 0, erros };
+}
+
+export default async function NovoProduto() {
+  const dados = new FormData();
+  dados.set("foto", new File(["coluna1,coluna2"], "planilha.jpg", { type: "text/csv" }));
+
+  const estado = await salvarFoto({ ok: true, erros: {} }, dados);
+
+  return (
+    &lt;form action="/produtos/novo" method="post" encType="multipart/form-data"&gt;
+      &lt;input type="file" name="foto" accept="image/*" /&gt;
+      {estado.erros.foto ? &lt;p&gt;{estado.erros.foto}&lt;/p&gt; : null}
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. A action de upload completa</h2>
+<p>O desenho é o mesmo de qualquer action: ler, validar, agir, devolver. A diferença é que agora o valor lido é
+um <code>File</code>, e a gravação envolve bytes. Repare que a validação de tamanho vem antes de qualquer leitura
+— recusar cedo é mais barato do que ler três megabytes para depois dizer não.</p>
+
+<pre class="file" data-file="app/produtos/foto-action.js">"use server";
+
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const LIMITE = 2 * 1024 * 1024;
+
+export async function salvarFoto(anterior, formData) {
+  const foto = formData.get("foto");
+
+  if (!foto || foto.size === 0) {
+    return { ok: false, erro: "Escolha uma foto do pão" };
+  }
+  if (foto.size &gt; LIMITE) {
+    return { ok: false, erro: "A foto passa de 2 MB" };
+  }
+  if (!foto.type.startsWith("image/")) {
+    return { ok: false, erro: "Envie uma imagem JPG ou PNG" };
+  }
+
+  const bytes = await foto.arrayBuffer();
+  const destino = join(process.cwd(), "public/uploads", foto.name);
+  await writeFile(destino, Buffer.from(bytes));
+
+  return { ok: true, erro: "", caminho: "/uploads/" + foto.name };
+}</pre>
+
+<p>Três detalhes desse código merecem atenção. O primeiro: <code>foto.size === 0</code> acontece quando a pessoa
+não escolheu nada — o navegador manda um <code>File</code> vazio em vez de omitir o campo, então conferir
+<code>null</code> sozinho não basta. O segundo: <code>process.cwd()</code> é a raiz do projeto quando o servidor
+roda, e é o ponto de partida para montar o caminho da pasta. O terceiro: <code>Buffer.from</code> converte os
+bytes para o formato que o <code>writeFile</code> do Node entende.</p>
+
+<div class="trynext" data-goal="texto:A foto passa de 2 MB">
+  <p class="try-task">A action confere se a foto existe e esquece o tamanho. A Ana mandou uma imagem de 3 MB e o
+  servidor aceitou. Faça a regra do limite de 2 MB existir e a mensagem aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+const LIMITE = 2 * 1024 * 1024;
+
+async function salvarFoto(anterior, formData) {
+  "use server";
+  const foto = formData.get("foto");
+  const erros = {};
+
+  if (!foto || foto.size === 0) {
+    erros.foto = "Escolha uma foto do pão";
+  }
+
+  return { ok: Object.keys(erros).length === 0, erros };
+}
+
+export default async function NovoProduto() {
+  const dados = new FormData();
+  dados.set("foto", new File([new Uint8Array(3 * 1024 * 1024)], "pao.jpg", { type: "image/jpeg" }));
+
+  const estado = await salvarFoto({ ok: true, erros: {} }, dados);
+
+  return (
+    &lt;form action="/produtos/novo" method="post" encType="multipart/form-data"&gt;
+      &lt;input type="file" name="foto" /&gt;
+      {estado.erros.foto ? &lt;p&gt;{estado.erros.foto}&lt;/p&gt; : null}
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos/novo
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/novo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form action="/produtos/novo" encType="multipart/form-data" method="post"&gt;&lt;input type="file" name="foto"/&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+const LIMITE = 2 * 1024 * 1024;
+
+async function salvarFoto(anterior, formData) {
+  "use server";
+  const foto = formData.get("foto");
+  const erros = {};
+
+  if (!foto || foto.size === 0) {
+    erros.foto = "Escolha uma foto do pão";
+  }
+  if (foto &amp;&amp; foto.size &gt; LIMITE) {
+    erros.foto = "A foto passa de 2 MB";
+  }
+
+  return { ok: Object.keys(erros).length === 0, erros };
+}
+
+export default async function NovoProduto() {
+  const dados = new FormData();
+  dados.set("foto", new File([new Uint8Array(3 * 1024 * 1024)], "pao.jpg", { type: "image/jpeg" }));
+
+  const estado = await salvarFoto({ ok: true, erros: {} }, dados);
+
+  return (
+    &lt;form action="/produtos/novo" method="post" encType="multipart/form-data"&gt;
+      &lt;input type="file" name="foto" /&gt;
+      {estado.erros.foto ? &lt;p&gt;{estado.erros.foto}&lt;/p&gt; : null}
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<p>A caixa monta o <code>File</code> na mão, com três megabytes de zeros, para você não precisar de uma foto de
+verdade: é o mesmo objeto que o navegador entrega quando a Ana escolhe a imagem. A action é chamada direto, sem
+clique, o que é a maneira mais rápida de testar regra de upload.</p>
+
+<h2>6. Um arquivo ou vários</h2>
+<p>Quando o campo tem o atributo <code>multiple</code>, o <code>FormData</code> guarda vários valores no mesmo
+nome. <code>get</code> devolve o primeiro e esconde os outros; <code>getAll</code> devolve a lista inteira. É um
+erro comum e silencioso: a tela envia três fotos, a action grava uma, e ninguém entende por quê.</p>
+<p>A regra é simples: um arquivo, <code>get</code>; vários arquivos, <code>getAll</code> e um laço. Ao percorrer a
+lista, valide cada item individualmente e também o conjunto — dez fotos de 1 MB passam no limite individual e
+somam dez megabytes.</p>
+
+<div class="trynext" data-goal="texto:3 fotos">
+  <p class="try-task">O formulário envia três fotos e a caixa anuncia uma só. Leia todos os arquivos com
+  <code>getAll</code> e mostre a quantidade certa.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+async function contarFotos(anterior, formData) {
+  "use server";
+  const foto = formData.get("fotos");
+  return { quantidade: 2, nomes: [foto.name] };
+}
+
+export default async function NovoProduto() {
+  const dados = new FormData();
+  dados.append("fotos", new File(["a"], "frente.jpg", { type: "image/jpeg" }));
+  dados.append("fotos", new File(["b"], "lado.jpg", { type: "image/jpeg" }));
+  dados.append("fotos", new File(["c"], "cima.jpg", { type: "image/jpeg" }));
+
+  const estado = await contarFotos({}, dados);
+
+  return (
+    &lt;div&gt;
+      &lt;input type="file" name="fotos" multiple /&gt;
+      &lt;p&gt;{estado.nomes.length} fotos&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos/novo
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/novo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;input type="file" multiple="" name="fotos"/&gt;&lt;p&gt;1 fotos&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+async function contarFotos(anterior, formData) {
+  "use server";
+  const fotos = formData.getAll("fotos");
+  return { quantidade: fotos.length, nomes: fotos.map((f) =&gt; f.name) };
+}
+
+export default async function NovoProduto() {
+  const dados = new FormData();
+  dados.append("fotos", new File(["a"], "frente.jpg", { type: "image/jpeg" }));
+  dados.append("fotos", new File(["b"], "lado.jpg", { type: "image/jpeg" }));
+  dados.append("fotos", new File(["c"], "cima.jpg", { type: "image/jpeg" }));
+
+  const estado = await contarFotos({}, dados);
+
+  return (
+    &lt;div&gt;
+      &lt;input type="file" name="fotos" multiple /&gt;
+      &lt;p&gt;{estado.nomes.length} fotos&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. O nome do arquivo é uma armadilha</h2>
+<p>O nome chega do navegador da Ana e pode conter qualquer coisa: acentos, espaços, dois pontos, barras e
+sequências como <code>../../etc</code>. Se você montar o caminho de destino juntando esse nome sem cuidado, o
+arquivo pode ser gravado fora da pasta que você queria — uma travessia de diretório, um dos ataques mais antigos
+da web.</p>
+<p>O jeito seguro tem três passos: descartar tudo que não é letra, número, ponto, hífen ou sublinhado; trocar
+espaços por hífen; e acrescentar algo único ao nome, para que duas pessoas não sobrescrevam o arquivo uma da
+outra. Esse “algo único” pode ser o identificador do produto, o que também deixa a pasta organizada.</p>
+
+<div class="trynext" data-goal="texto:pao-de-queijo.jpg">
+  <p class="try-task">A função de nome seguro devolve o nome original, com maiúsculas e espaços. Faça ela
+  devolver <code>pao-de-queijo.jpg</code> para o arquivo <code>Pao de Queijo.JPG</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+function nomeSeguro(nomeOriginal) {
+  return nomeOriginal;
+}
+
+export default function NovoProduto() {
+  const foto = new File(["pao"], "Pao de Queijo.JPG", { type: "image/jpeg" });
+  return &lt;p&gt;Arquivo salvo como {nomeSeguro(foto.name)}&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos/novo
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/novo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Arquivo salvo como Pao de Queijo.JPG&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/novo/page.jsx
+function nomeSeguro(nomeOriginal) {
+  return nomeOriginal.toLowerCase().replace(/\s+/g, "-");
+}
+
+export default function NovoProduto() {
+  const foto = new File(["pao"], "Pao de Queijo.JPG", { type: "image/jpeg" });
+  return &lt;p&gt;Arquivo salvo como {nomeSeguro(foto.name)}&lt;/p&gt;;
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O arquivo da Ana sobrescreveu o de outra pessoa</p>
+<p>A gravação usava o nome original direto na pasta. Duas clientes enviaram <code>foto.jpg</code> e o segundo
+arquivo apagou o primeiro, sem aviso. Nome único não é perfumaria: use o identificador do produto no caminho
+(<code>/uploads/produto-42/foto.jpg</code>) ou um sufixo gerado no servidor.</p>
+</div>
+
+<h2>8. O limite de corpo e onde guardar</h2>
+<p>Antes de a sua action rodar, o Next precisa receber o corpo da requisição. Para Server Actions, o padrão é um
+limite de 1 MB: arquivos maiores morrem com a mensagem <em>Body exceeded 1 MB limit</em> e a sua validação nem
+chega a ser chamada. Para subir o limite, existe uma chave de configuração, e ela é global para o projeto.</p>
+
+<pre class="term">⨯ Error: Body exceeded 1 MB limit.
+  To configure the body size limit for Server Actions, see:
+  https://nextjs.org/docs/app/api-reference/next-config-js/serverActions
+</pre>
+
+<p>Se a mensagem é essa, o problema não está no seu código: está no tamanho. O conserto é declarar em
+<code>next.config.js</code> a chave <code>serverActions.bodySizeLimit</code> com um valor maior, como
+<code>"4mb"</code> — em projetos antigos ela aparece dentro de <code>experimental</code>. E o conserto de
+verdade, para imagens grandes, é outro: mandar o arquivo direto a um serviço de armazenamento, com URL assinada,
+e passar para a action só o endereço final.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Onde guardar</th><th>Serve para</th><th>Cuidado</th><th>Some quando</th></tr></thead>
+<tbody>
+<tr><td><code>public/uploads</code></td><td>testar e projetos pequenos</td><td>qualquer pessoa lê a pasta</td><td>você faz deploy de novo</td></tr>
+<tr><td>fora de <code>public</code>, servido por Route Handler</td><td>foto privada</td><td>cada leitura gasta servidor</td><td>o disco é temporário</td></tr>
+<tr><td>serviço de armazenamento (S3 e parecidos)</td><td>produção</td><td>precisa de credencial e URL assinada</td><td>não some</td></tr>
+<tr><td>banco de dados, como blob</td><td>arquivo pequeno e crítico</td><td>incha o banco e as consultas</td><td>não some</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>9. A tela do upload</h2>
+<p>Do lado de quem usa, três detalhes mudam a experiência. O primeiro é o <code>&lt;label&gt;</code> ligado ao
+campo por <code>htmlFor</code> e <code>id</code>: clicar no texto abre a janela de escolha, e o leitor de tela
+anuncia o campo com o nome certo. O segundo é o <code>accept</code>, que filtra a janela e evita a viagem
+inútil. O terceiro é dizer o limite antes: “JPG ou PNG, até 2 MB” embaixo do campo.</p>
+<p>Um quarto detalhe é o estado de envio. Uma foto de dois megabytes em conexão de celular leva segundos, e sem
+aviso a pessoa clica de novo. É a mesma lição da aula de <code>useFormStatus</code>: desabilite o botão, troque
+o texto para “Enviando a foto…”, e o envio duplo desaparece.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O <code>name</code> do input estava diferente</p>
+<p>O campo era <code>&lt;input type="file" name="imagem"&gt;</code> e a action lia
+<code>formData.get("foto")</code>. O resultado era <code>null</code> em toda tentativa, e o teste com um arquivo
+pequeno “passava” porque a validação de vazio era a única que existia. Confira o <code>name</code> antes de
+acusar o upload.</p>
+</div>
+
+<h2>10. Testando pelo terminal e a pasta no lugar</h2>
+<p>Depois de gravar, vale olhar o disco: um <code>ls</code> na pasta de uploads mostra o nome final, o tamanho e a
+data. É a prova de que a action fez o que você queria, independente de a tela ter mostrado a mensagem certa.</p>
+
+<pre class="term">$ ls -lh public/uploads
+
+total 812K
+-rw-r--r-- 1 ana ana 812K Nov 28 18:20 pao-de-queijo.jpg
+</pre>
+
+<p>Use <code>-lh</code> para ver o tamanho em unidade legível — <code>812K</code> em vez de
+<code>831488</code>. Se o arquivo aparece com zero bytes, a leitura dos bytes falhou: normalmente porque você
+gravou o <code>File</code> direto, sem <code>arrayBuffer</code>, ou porque o limite de corpo cortou o envio no
+meio. Se não aparece nada, o problema é anterior: o campo não se chama <code>foto</code>, ou o formulário não
+é multipart.</p>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.4s
+
+ POST /produtos/novo 200 in 512ms
+ POST /produtos/novo 200 in 148ms
+</pre>
+
+<p>A primeira linha levou meio segundo — é o envio de uma foto de verdade. A segunda foi rápida porque a
+validação recusou antes de ler os bytes: é o ganho de conferir o tamanho primeiro. Nenhuma das duas mostra o
+conteúdo do arquivo, e nem deveria: o terminal registra a requisição, não os bytes.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a validação do upload</p>
+<div class="ex-code">const LIMITE = 2 * 1024 * 1024;
+const foto = formData.get("foto");
+
+if (!foto || foto.size === <input data-answer="0">) {
+  return { ok: false, erro: "Escolha uma foto do pão" };
+}
+if (foto.<input data-answer="size"> &gt; LIMITE) {
+  return { ok: false, erro: "A foto passa de 2 MB" };
+}
+if (!foto.<input data-answer="type">.startsWith("image/")) {
+  return { ok: false, erro: "Envie uma imagem JPG ou PNG" };
+}</div>
+<p class="ex-dica">Dica: o arquivo vazio que o navegador manda quando ninguém escolhe nada tem tamanho zero; as
+duas propriedades usadas depois são o tamanho em bytes e o tipo declarado — a mesma dupla que aparece na
+anatomia.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. O que chega em <code>formData.get("foto")</code>?</p>
+<label><input type="radio" name="q1"> o caminho do arquivo no computador da Ana</label>
+<label><input type="radio" name="q1"> uma string com o nome do arquivo</label>
+<label><input type="radio" name="q1"> um objeto <code>File</code>, ou <code>null</code></label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. O campo tem <code>multiple</code>. Como ler todas as fotos?</p>
+<label><input type="radio" name="q2"> <code>formData.get("fotos")</code></label>
+<label><input type="radio" name="q2"> <code>formData.getAll("fotos")</code></label>
+<label><input type="radio" name="q2"> <code>formData.values("fotos")</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O erro <em>Body exceeded 1 MB limit</em> pede o quê?</p>
+<label><input type="radio" name="q3"> subir <code>bodySizeLimit</code> ou usar armazenamento externo</label>
+<label><input type="radio" name="q3"> trocar <code>get</code> por <code>getAll</code></label>
+<label><input type="radio" name="q3"> adicionar <code>accept="image/*"</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Upload com Server Action é sempre o mesmo roteiro: o formulário envia em <code>multipart/form-data</code> (o
+React faz isso sozinho quando há action), a action lê o campo com <code>formData.get</code> e recebe um
+<code>File</code> com <code>name</code>, <code>size</code> e <code>type</code>. Valide no servidor: arquivo vazio
+tem <code>size</code> zero, o limite de 2 MB é uma comparação, e o <code>type</code> é dica do navegador, não
+prova. Vários arquivos exigem <code>getAll</code>. O nome original nunca vai direto para o disco: vire
+minúsculas, troque espaços por hífen e acrescente algo único. Antes de tudo isso existe o limite de corpo das
+Server Actions — 1 MB por padrão, ajustável em <code>next.config.js</code> —, e para produção o destino é um
+serviço de armazenamento. Na próxima aula a lista de pedidos ganha aquela sensação de instantâneo, mostrando o
+item novo antes de o servidor confirmar.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APIs next/* | Guia Next.js</title>
+<meta name="description" content="Consulta rápida dos módulos do Next.js: next/link, next/image, next/navigation, next/headers, next/cache, next/server, next/font e os imports que ficaram no Pages Router.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>APIs <span class="hl">next/*</span></h1>
+<p class="intro">O pacote <code>next</code> não é uma caixa fechada: ele se abre em módulos com nome próprio,
+e cada um resolve um problema do dia a dia da padaria. <code>next/link</code> troca de página sem
+recarregar, <code>next/image</code> serve a foto do pão no tamanho certo, <code>next/navigation</code>
+entrega os ganchos de rota, <code>next/headers</code> lê o cookie da Ana. Nesta página de consulta você tem
+o mapa completo desses imports, o que roda no servidor, o que roda no navegador e o que ficou para trás com
+o Pages Router.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que se escreve <code>import Link from "next/link"</code> e não <code>"next"</code>.</li>
+  <li>Quais módulos fazem o quê, e em qual ambiente cada um funciona.</li>
+  <li>Os ganchos do <code>next/navigation</code> e a diferença para o velho <code>next/router</code>.</li>
+  <li>Como <code>next/headers</code> e <code>next/cache</code> dependem do servidor.</li>
+  <li>O que fazer quando o terminal diz “Module not found”.</li>
+</ul>
+</div>
+
+<h2>1. O que significa esse <code>next/</code> no import</h2>
+<p>Quando você escreve <code>import Link from "next/link"</code>, o Node (ou o empacotador) procura dentro da
+pasta <code>node_modules/next</code> um arquivo chamado <code>link</code>. O que vem depois da barra é o
+<em>nome do módulo</em> dentro do pacote. Não é pasta sua, não é arquivo seu: é código do Next, pronto para
+ser usado.</p>
+<p>Um <code>import</code> só funciona se existir o tal arquivo do outro lado. Por isso, quando você erra o
+nome do módulo, o erro é <code>Module not found</code>, e não “função não existe”. O primeiro erro quer
+dizer “não achei o endereço”; o segundo, “achei o módulo, mas ele não tem o que você pediu”. São consertos
+diferentes: no primeiro, corrija o caminho; no segundo, corrija o nome da função.</p>
+<p>Uma divisão vale decorar desde o começo. Alguns módulos só funcionam no servidor, porque leem coisa que o
+navegador não tem (cookie de requisição, cabeçalhos, banco). Outros só funcionam no navegador, porque
+dependem de estado, clique e histórico. E há os que funcionam nos dois, porque só geram HTML: é o caso de
+<code>next/link</code> e <code>next/image</code>.</p>
+<dl class="anatomy">
+<dt>next/link</dt>
+<dd>O componente <code>Link</code>. Serve para navegar entre páginas do app sem recarregar a página
+inteira. No HTML final vira uma âncora comum.</dd>
+<dt>next/image</dt>
+<dd>O componente <code>Image</code>. Serve para servir imagem otimizada, com tamanho reservado e
+carregamento preguiçoso.</dd>
+<dt>next/navigation</dt>
+<dd>Os ganchos e funções de rota do App Router: <code>useRouter</code>, <code>usePathname</code>,
+<code>redirect</code>, <code>notFound</code>.</dd>
+<dt>next/headers</dt>
+<dd>A leitura da requisição no servidor: <code>cookies()</code> e <code>headers()</code>, as duas
+assíncronas.</dd>
+<dt>next/cache</dt>
+<dd>As ferramentas para dizer ao Next o que guardar e quando jogar fora:
+<code>revalidatePath</code>, <code>revalidateTag</code>, <code>unstable_cache</code>.</dd>
+<dt>next/server</dt>
+<dd>As classes do lado servidor das requisições: <code>NextRequest</code>, <code>NextResponse</code>,
+<code>after</code>.</dd>
+</dl>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Módulo</th><th>O que entrega</th><th>Onde pode rodar</th></tr></thead>
+<tbody>
+<tr><td><code>next/link</code></td><td><code>Link</code></td><td>servidor e cliente</td></tr>
+<tr><td><code>next/image</code></td><td><code>Image</code>, <code>getImageProps</code></td><td>servidor e cliente</td></tr>
+<tr><td><code>next/navigation</code></td><td>ganchos de rota e <code>redirect</code></td><td>ganchos só no cliente; funções no servidor</td></tr>
+<tr><td><code>next/headers</code></td><td><code>cookies</code>, <code>headers</code>, <code>draftMode</code></td><td>só no servidor</td></tr>
+<tr><td><code>next/cache</code></td><td><code>revalidatePath</code>, <code>revalidateTag</code></td><td>só no servidor</td></tr>
+<tr><td><code>next/server</code></td><td><code>NextRequest</code>, <code>NextResponse</code></td><td>só no servidor</td></tr>
+</tbody>
+</table>
+</div>
+<p>Para ver essa lista na sua máquina, basta olhar a pasta. O terminal da Ana mostra os arquivos que o npm
+instalou — é a prova de que <code>next/link</code> é um caminho de verdade, não uma convenção inventada
+pelo tutorial:</p>
+<pre class="term">ana@notebook:~/padaria$ ls node_modules/next | head -16
+app.js
+cache.js
+client.js
+config.js
+document.js
+dynamic.js
+error.js
+font
+headers.js
+image.js
+link.js
+navigation.js
+router.js
+script.js
+server.js
+web-vitals.js
+</pre>
+<p>Cada arquivo desses é um módulo importável. Repare que existe <code>image.js</code> e uma pasta
+<code>font</code>: os dois funcionam. A pasta aparece quando o módulo tem pedaços internos, como as fontes
+do Google e as locais.</p>
+
+<h2>2. <code>next/link</code>: navegar sem recarregar</h2>
+<p>O <code>Link</code> é o primeiro módulo que todo mundo importa, porque sem ele o site funciona como um
+site antigo: cada clique baixa o documento inteiro de novo, apaga o estado da tela e pisca em branco. Com
+ele, o Next busca só o pedaço que mudou e mantém o layout montado.</p>
+<p>A regra é simples: onde você escreveria <code>&lt;a href="/produtos"&gt;</code>, escreva
+<code>&lt;Link href="/produtos"&gt;</code>. O <code>href</code> continua obrigatório e aceita caminho
+interno, rota dinâmica montada com crase e até objeto de URL. O texto e as classes vão dentro, como em
+qualquer etiqueta.</p>
+<p>O que chega ao navegador, no fim, é uma âncora: <code>&lt;a href="/produtos"&gt;Produtos&lt;/a&gt;</code>.
+É isso que garante acessibilidade, o “abrir em nova aba” e o robô de busca entendendo o link. A diferença é
+que o Next intercepta o clique e faz a troca por baixo. Se o JavaScript falhar, o link ainda funciona —
+e essa é uma das razões para nunca trocar um <code>Link</code> por uma <code>div</code> com
+<code>onClick</code>.</p>
+<div class="trynext" data-goal='texto:href="/produtos";;texto:href="/painel"'>
+  <p class="try-task">O menu da padaria está com dois textos soltos: nada clicável, nada que o navegador
+  reconheça como link. Troque cada um por uma âncora com <code>href</code> para <code>/produtos</code> e
+  <code>/painel</code> e rode. É exatamente esse <code>&lt;a&gt;</code> que o <code>next/link</code>
+  entrega no HTML final.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;nav&gt;
+        &lt;span&gt;Produtos&lt;/span&gt;
+        &lt;span&gt;Painel&lt;/span&gt;
+      &lt;/nav&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;nav&gt;&lt;span&gt;Produtos&lt;/span&gt;&lt;span&gt;Painel&lt;/span&gt;&lt;/nav&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;nav&gt;
+        &lt;a href="/produtos"&gt;Produtos&lt;/a&gt;
+        &lt;a href="/painel"&gt;Painel&lt;/a&gt;
+      &lt;/nav&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+<p>Note que a caixa não tem <code>import</code> nenhum. O motor das caixas deste guia executa só o que está
+dentro de <code>app/</code>, sem acesso a <code>node_modules</code>; por isso, nos exemplos, o
+<code>Link</code> aparece como a âncora que ele produz. No projeto de verdade você escreve
+<code>&lt;Link href="/produtos"&gt;Produtos&lt;/Link&gt;</code> e o resultado no HTML é o mesmo
+<code>&lt;a href="/produtos"&gt;</code>.</p>
+<div class="cenario">
+<p class="cen-titulo">O menu que virou um monte de div</p>
+<p>Um tutorial de JavaScript puro ensina a fazer menu com <code>&lt;div onClick={...}&gt;</code> e
+<code>router.push</code>. Funciona no clique comum e falha em tudo o mais: o botão do meio não abre em nova
+aba, o robô de busca não vê link nenhum e o leitor de tela não anuncia “link”. Com
+<code>next/link</code>, o HTML final é uma âncora e o clique continua sendo interceptado pelo Next.</p>
+</div>
+
+<h2>3. <code>next/image</code>: a foto que não atrapalha</h2>
+<p>A tag <code>&lt;img&gt;</code> do HTML é ótima e problemática ao mesmo tempo. Ótima porque funciona
+sempre; problemática porque, sem largura e altura, a página não sabe quanto espaço reservar. O resultado é
+aquele pulo de conteúdo quando a foto chega: você ia clicar em “comprar” e o botão desceu três centímetros.</p>
+<p>O <code>next/image</code> ataca isso exigindo o que o navegador precisa saber. Você declara
+<code>width</code>, <code>height</code> e um <code>alt</code> que descreva a foto. Em troca, o componente
+calcula o espaço antes de a imagem chegar, gera tamanhos diferentes para telas diferentes e adia o download
+das imagens que estão fora da tela.</p>
+<p>Para imagens importadas do projeto, o Next lê as dimensões do arquivo e você não precisa informar nada.
+Para imagens remotas, precisa declarar <code>width</code> e <code>height</code> — ou usar <code>fill</code>
+dentro de um contêiner com posição relativa. E o <code>alt</code> não é enfeite: ele é o texto que o leitor
+de tela fala e o que aparece quando a imagem não carrega.</p>
+<div class="trynext" data-goal='texto:width="320";;texto:height="200";;texto:loading="lazy"'>
+  <p class="try-task">A foto do pão está sem dimensões: a página vai pular quando ela carregar e o Next
+  reclamaria no console. Declare <code>width={320}</code>, <code>height={200}</code> e
+  <code>loading="lazy"</code> — os três atributos que o <code>next/image</code> coloca no
+  <code>&lt;img&gt;</code> final.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;figure&gt;
+      &lt;img src="/pao.jpg" alt="Pão francês na cesta" /&gt;
+      &lt;figcaption&gt;Pão francês saindo do forno&lt;/figcaption&gt;
+    &lt;/figure&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;link rel="preload" as="image" href="/pao.jpg"/&gt;&lt;/head&gt;&lt;body&gt;&lt;figure&gt;&lt;img src="/pao.jpg" alt="Pão francês na cesta"/&gt;&lt;figcaption&gt;Pão francês saindo do forno&lt;/figcaption&gt;&lt;/figure&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;figure&gt;
+      &lt;img
+        src="/pao.jpg"
+        alt="Pão francês na cesta"
+        width={320}
+        height={200}
+        loading="lazy"
+      /&gt;
+      &lt;figcaption&gt;Pão francês saindo do forno&lt;/figcaption&gt;
+    &lt;/figure&gt;
+  );
+}</pre>
+</div>
+<p>Há duas armadilhas conhecidas. A primeira é usar <code>width="100%"</code>: o atributo quer um número em
+pixels, e a largura elástica se faz com CSS. A segunda é esquecer o <code>alt</code> em imagem decorativa —
+nesse caso, deixe <code>alt=""</code> de propósito, para o leitor de tela pular a imagem em vez de ler o
+nome do arquivo.</p>
+<div class="cenario">
+<p class="cen-titulo">O botão que desceu quando a foto chegou</p>
+<p>A Ana colocou a foto do pão sem <code>width</code> nem <code>height</code>. No notebook, rápido, ninguém
+notou. No celular do cliente, o botão “Encomendar” desceu dois centímetros no meio do toque, e o pedido foi
+para o lugar errado. Esse pulo tem nome — deslocamento de layout — e o conserto é declarar as dimensões,
+que é justamente o que o <code>next/image</code> obriga a fazer.</p>
+</div>
+
+<h2>4. <code>next/navigation</code>: os ganchos do App Router</h2>
+<p>Este é o módulo que mais confunde quem vem de fora, porque o nome é quase igual ao antigo
+<code>next/router</code>. A regra é curta: no App Router, <strong>o import é
+<code>next/navigation</code></strong>. O <code>next/router</code> continua existindo apenas para projetos
+no Pages Router.</p>
+<p>Dentro do <code>next/navigation</code> convivem dois tipos de coisa: <em>ganchos</em>, que só funcionam
+em componente de cliente (o arquivo precisa começar com <code>"use client"</code>), e <em>funções</em>, que
+funcionam no servidor, como <code>redirect</code> e <code>notFound</code>. Misturar os dois é o erro mais
+comum: chamar <code>usePathname</code> numa página de servidor gera erro de compilação com a dica de marcar
+o arquivo como cliente.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Exportação</th><th>Para que serve</th><th>Onde</th></tr></thead>
+<tbody>
+<tr><td><code>useRouter()</code></td><td>navegar por código: <code>router.push("/painel")</code>, <code>router.refresh()</code></td><td>cliente</td></tr>
+<tr><td><code>usePathname()</code></td><td>o caminho atual, para marcar o item ativo do menu</td><td>cliente</td></tr>
+<tr><td><code>useSearchParams()</code></td><td>a query string, como <code>?q=pao</code></td><td>cliente</td></tr>
+<tr><td><code>useParams()</code></td><td>os pedaços dinâmicos da URL</td><td>cliente</td></tr>
+<tr><td><code>redirect("/entrar")</code></td><td>manda o visitante para outro endereço durante a renderização</td><td>servidor</td></tr>
+<tr><td><code>notFound()</code></td><td>aciona o <code>not-found.jsx</code> mais próximo</td><td>servidor</td></tr>
+</tbody>
+</table>
+</div>
+<p>Um detalhe novo e que quebra código copiado de tutorial velho: os ganchos que leem a URL passaram a ser
+tratados como valores que podem demorar. Na prática, o componente que usa <code>useSearchParams</code>
+deve estar dentro de um <code>&lt;Suspense&gt;</code>, ou a página inteira fica esperando. Já no servidor,
+<code>params</code> e <code>searchParams</code> chegam como promessas: <code>const { id } = await
+params</code>.</p>
+<p>Para o dia a dia da padaria, três usos resolvem quase tudo: marcar o menu ativo com
+<code>usePathname</code>, mandar para o login com <code>redirect</code> quando não há sessão, e abrir o 404
+com <code>notFound</code> quando o produto não existe no banco. Nenhum deles precisa de biblioteca extra.</p>
+
+<h2>5. <code>next/headers</code>: o que a requisição trouxe</h2>
+<p>No servidor, cada pedido chega com duas sacolas: os <em>cabeçalhos</em> (idioma, tipo de navegador,
+autorização) e os <em>cookies</em> (a sessão da Ana, o carrinho). O módulo <code>next/headers</code> entrega
+as duas com duas funções de nome óbvio: <code>headers()</code> e <code>cookies()</code>.</p>
+<p>As duas são assíncronas nas versões atuais, então o padrão é <code>const jar = await cookies()</code>.
+Depois disso, <code>jar.get("sessao")</code> lê um valor e <code>jar.set(...)</code> escreve — mas escrever
+só é permitido em Server Action ou Route Handler, porque uma página em renderização não pode mandar
+cabeçalho de volta.</p>
+<p>Há uma consequência importante que aparece no build: ler cookie torna a rota dinâmica. O Next entende
+que aquela página depende de quem pediu, e por isso não pode entregar o mesmo HTML para todo mundo. É o
+motivo de uma rota sair de <code>○</code> para <code>ƒ</code> depois que você acrescentou uma leitura de
+sessão. A tabela do build está contando a verdade sobre o seu código.</p>
+<p>E o contrário também vale: se o valor não vem da requisição, não use <code>next/headers</code>. Precisa
+do fuso horário? Pode vir de uma constante. Precisa do nome da loja? Está no banco. Cada leitura de
+requisição é uma página que deixa de ser estática.</p>
+
+<h2>6. <code>next/cache</code>: mandar guardar e mandar esquecer</h2>
+<p>O terceiro módulo “só servidor” é o que dá controle sobre o cache. <code>revalidatePath("/produtos")</code>
+diz “a página de produtos mudou, monte de novo no próximo pedido”. <code>revalidateTag("produtos")</code>
+diz a mesma coisa, mas para tudo que foi marcado com aquela etiqueta, o que é mais cirúrgico do que varrer
+um caminho.</p>
+<p>Existe também <code>unstable_cache</code>, que guarda o resultado de uma função — em geral uma consulta
+ao banco — e recebe três coisas: a função, as partes da chave e as opções (tags e tempo). O nome tem
+“unstable” porque a API pode mudar; a ideia, não: cachear consulta cara é o que separa um painel rápido de
+um painel que trava.</p>
+<p>Nas versões mais novas convivem as diretivas <code>use cache</code>, <code>cacheLife</code> e
+<code>cacheTag</code>, que fazem o mesmo com outra roupa. O importante é não misturar os dois estilos no
+mesmo arquivo sem entender: escolha um e siga. A página de cache deste guia trata das três formas com
+calma.</p>
+<p>Um aviso que evita susto: essas funções não podem ser chamadas no navegador. Elas mexem no cache do
+servidor, e o navegador não tem acesso a ele. Se você importar <code>next/cache</code> num arquivo com
+<code>"use client"</code>, o build reclama na hora.</p>
+
+<h2>7. <code>next/server</code>: a requisição por dentro</h2>
+<p>Quando o assunto é Route Handler — o arquivo <code>route.js</code> que responde JSON —, o módulo
+<code>next/server</code> entrega duas classes. <code>NextRequest</code> é a requisição com superpoderes:
+além do que a <code>Request</code> comum tem, ela sabe ler cookie e o próximo caminho.
+<code>NextResponse</code> é a resposta com atalhos: <code>NextResponse.json(dados)</code>,
+<code>NextResponse.redirect(url)</code>.</p>
+<p>Na prática, você pode escrever um handler inteiro com <code>Response.json</code> do próprio JavaScript,
+sem importar nada. As classes do Next entram quando você precisa de algo a mais: definir cookie na
+resposta, reescrever a URL, responder com cabeçalho de cache. É a mesma lógica do <code>Link</code>: o
+Next entrega o padrão da web com um extra por cima.</p>
+<p>A caixa abaixo mostra o efeito mais visível de um Route Handler: o arquivo vira uma rota na tabela do
+build. O motor do guia resolve a rota pela convenção, mas não executa o handler — quem executa é o servidor
+de verdade. Ainda assim, é a prova de que o caminho está certo.</p>
+<div class="trynext" data-goal="rota:/api/produtos/[id]">
+  <p class="try-task">A padaria precisa de um endereço que devolva JSON para o aplicativo do balcão. Crie o
+  Route Handler em <code>app/api/produtos/[id]/route.js</code>, exportando <code>GET</code>, e rode: a rota
+  <code>/api/produtos/[id]</code> tem de aparecer na tabela com <code>ƒ</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/api/produtos/[id]/route.js
+export async function GET(request, { params }) {
+  const { id } = await params;
+  return Response.json({ id, nome: "Pão francês" });
+}</pre>
+</div>
+
+<h2>8. <code>next/font</code> e <code>next/script</code>: os recursos externos</h2>
+<p>Fonte e script de terceiro são as duas coisas que mais estragam a primeira impressão de um site. A fonte
+certa chegando tarde faz o texto piscar com outra letra; o script de terceiro no lugar errado segura o
+desenho da página. O Next traz um módulo para cada problema.</p>
+<p>Com <code>next/font</code>, você importa a fonte de dentro do código, e o Next baixa o arquivo no build,
+serve do seu próprio domínio e gera o CSS que evita o pisca-pisca. A fonte vem como uma variável de
+classe: você aplica no <code>&lt;html&gt;</code> do layout raiz e usa a variável no CSS. Não há
+<code>&lt;link&gt;</code> para o Google, não há requisição extra e não há salto de layout.</p>
+<p>Com <code>next/script</code>, você escolhe a <em>estratégia</em> de carregamento: <code>afterInteractive</code>
+para o caso comum (depois da página ficar utilizável), <code>lazyOnload</code> para o que pode esperar e
+<code>beforeInteractive</code> só para o que precisa existir antes de qualquer coisa — e este último só
+funciona no layout raiz. Um script de analytics, por exemplo, nunca deve ser <code>beforeInteractive</code>.</p>
+<p>Existe ainda o <code>next/dynamic</code>, que carrega um componente só quando ele é necessário. É útil
+para mapa, editor de texto e gráfico: coisas grandes que não precisam estar no primeiro desenho da tela. No
+App Router, a opção <code>ssr: false</code> só vale dentro de componente de cliente.</p>
+
+<h2>9. O que ficou no Pages Router</h2>
+<p>Metade das dúvidas de quem estuda Next hoje nasce de misturar dois mundos. O App Router usa pasta
+<code>app</code>, componentes de servidor por padrão e os imports da tabela abaixo à esquerda. O Pages
+Router usa pasta <code>pages</code>, componentes de cliente por padrão e os imports da direita. Os dois
+convivem em um projeto em migração, mas não no mesmo arquivo.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Assunto</th><th>App Router (app/)</th><th>Pages Router (pages/)</th></tr></thead>
+<tbody>
+<tr><td>link entre páginas</td><td><code>next/link</code></td><td><code>next/link</code></td></tr>
+<tr><td>ler a rota</td><td><code>next/navigation</code></td><td><code>next/router</code></td></tr>
+<tr><td>cabeçalho do documento</td><td><code>export const metadata</code></td><td><code>next/head</code></td></tr>
+<tr><td>documento HTML</td><td><code>app/layout.jsx</code></td><td><code>next/document</code></td></tr>
+<tr><td>erro da aplicação</td><td><code>global-error.jsx</code></td><td><code>next/error</code></td></tr>
+<tr><td>configuração do app</td><td><code>next.config.js</code></td><td><code>next/config</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Duas armadilhas merecem destaque. A primeira é o <code>next/head</code>: ele ainda existe, mas no App
+Router o certo é exportar um objeto <code>metadata</code> do arquivo de página ou de layout. Quem usa
+<code>next/head</code> no <code>app</code> vê o título não mudar e culpa o navegador.</p>
+<p>A segunda é o <code>useRouter</code>. Os dois módulos exportam uma função com esse nome, e o editor
+autocompleta o errado com facilidade. No App Router, <code>useRouter</code> vem de
+<code>next/navigation</code>. Se o seu <code>router.query</code> está vazio, provavelmente você importou do
+<code>next/router</code> sem querer.</p>
+<div class="cenario">
+<p class="cen-titulo">O <code>router.query</code> que nunca tem nada</p>
+<p>A página do produto abria, mas o <code>id</code> chegava <code>undefined</code> e a consulta ao banco
+voltava vazia. O código parecia certo: <code>const router = useRouter()</code> e
+<code>router.query.id</code>. O problema era o import, que vinha de <code>next/router</code> — o módulo do
+Pages Router. No App Router o valor chega pela prop <code>params</code>, que é uma promessa e precisa de
+<code>await</code>. Trocar o import não basta: o jeito de ler também muda.</p>
+</div>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Starting...
+ ✓ Ready in 1.1s
+
+ ⨯ ./app/page.jsx:2:1
+Module not found: Can't resolve 'next/navegacao'
+  1 | import Link from "next/link";
+&gt; 2 | import { useRouter } from "next/navegacao";
+    |                         ^
+</pre>
+<p>Essa mensagem é uma das melhores do Next, porque ela diz o arquivo, a linha e o trecho. Se o nome do
+módulo estiver certo, mas o export estiver errado, a mensagem muda: aparece
+<code>export 'useRota' (imported as 'useRota') was not found in 'next/navigation'</code>. Um erro pede
+conserto de caminho; o outro, de nome.</p>
+
+<h2>10. A tabela de bolso: qual módulo importar</h2>
+<p>Quando bater a dúvida, procure na lista abaixo pelo que você quer fazer, não pelo nome do módulo. Essa
+inversão é o que faz a consulta rápida funcionar: você sabe o problema, a tabela diz o import.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Quero…</th><th>Import</th><th>Cuidado</th></tr></thead>
+<tbody>
+<tr><td>link interno</td><td><code>next/link</code></td><td>não use <code>&lt;a&gt;</code> para rota interna</td></tr>
+<tr><td>imagem com tamanho reservado</td><td><code>next/image</code></td><td><code>alt</code> e dimensões são obrigatórios</td></tr>
+<tr><td>saber a rota atual</td><td><code>usePathname</code> de <code>next/navigation</code></td><td>arquivo com <code>"use client"</code></td></tr>
+<tr><td>ler cookie no servidor</td><td><code>cookies</code> de <code>next/headers</code></td><td><code>await</code> e rota vira dinâmica</td></tr>
+<tr><td>responder JSON numa URL</td><td><code>route.js</code> com <code>NextResponse</code></td><td>o arquivo não pode ter <code>page.jsx</code> na mesma pasta</td></tr>
+<tr><td>limpar cache depois de salvar</td><td><code>revalidatePath</code> de <code>next/cache</code></td><td>só no servidor</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete os três imports do dia a dia</p>
+<div class="ex-code">import Link from "<input data-answer="next/link">";
+import Image from "<input data-answer="next/image">";
+import { usePathname } from "<input data-answer="next/navigation">";</div>
+<p class="ex-dica">Dica: o nome do módulo é o mesmo nome do recurso, sem acento e em minúsculas. O gancho de
+rota mora no módulo de navegação do App Router, não no antigo <code>next/router</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. De onde vem o <code>Link</code> no App Router?</p>
+<label><input type="radio" name="q1"> de <code>"next"</code>, direto do pacote</label>
+<label><input type="radio" name="q1"> de <code>"next/link"</code></label>
+<label><input type="radio" name="q1"> de <code>"next/router"</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual módulo só pode ser usado no servidor?</p>
+<label><input type="radio" name="q2"> <code>next/link</code></label>
+<label><input type="radio" name="q2"> <code>next/image</code></label>
+<label><input type="radio" name="q2"> <code>next/headers</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O terminal diz <code>Module not found: Can't resolve
+'next/navegacao'</code>. O que aconteceu?</p>
+<label><input type="radio" name="q3"> o nome do módulo está errado: não existe esse arquivo no pacote</label>
+<label><input type="radio" name="q3"> o Next está desatualizado e precisa reinstalar</label>
+<label><input type="radio" name="q3"> falta marcar o arquivo com <code>"use client"</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Os módulos <code>next/*</code> são arquivos dentro do pacote e cada um resolve um problema: o
+<code>next/link</code> navega sem recarregar e entrega um <code>&lt;a href&gt;</code> no HTML, o
+<code>next/image</code> reserva o espaço da imagem e adia o download, o <code>next/navigation</code> traz
+os ganchos de rota do App Router e as funções <code>redirect</code> e <code>notFound</code>, o
+<code>next/headers</code> lê cookie e cabeçalho no servidor, o <code>next/cache</code> manda guardar e
+esquecer, o <code>next/server</code> dá as classes de requisição e resposta. Fonte e script têm módulo
+próprio (<code>next/font</code> e <code>next/script</code>), e o <code>next/dynamic</code> adia o que é
+pesado. Já <code>next/router</code>, <code>next/head</code> e <code>next/document</code> são do Pages
+Router: em <code>app/</code> eles não fazem o que você espera.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

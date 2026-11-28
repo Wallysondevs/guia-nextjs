@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kanban com actions | Guia Next.js</title>
+<meta name="description" content="O quadro kanban da padaria da Ana em Next.js: colunas como dados, uma rota por cartão, Server Actions que movem o cartão, revalidatePath e validação no servidor.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Kanban com <span class="hl">actions</span></h1>
+<p class="intro">A Ana anota os pedidos da padaria em papéis amarelos e cola na parede da cozinha. Funciona até o
+dia em que a Dona Inês liga perguntando da encomenda e ninguém sabe se o papel saiu do “a fazer” ou se caiu
+atrás da prateleira. Nesta aula o quadro vira um quadro de verdade: colunas que existem como dados, uma rota
+para cada cartão e — o coração de tudo — <em>Server Actions</em>, as funções que rodam no servidor quando
+alguém arrasta um cartão. A Ana escreve a action, vê o cartão mudar de coluna e descobre por que ele insiste
+em voltar.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Como transformar o quadro de papel em uma lista de cartões, cada um com a sua coluna.</li>
+  <li>Quais rotas um kanban precisa e como o App Router monta cada uma delas.</li>
+  <li>O que é uma Server Action e o que ela tem de diferente de um evento de clique.</li>
+  <li>Como ligar um <code>&lt;form&gt;</code> a uma action sem escrever uma API no meio do caminho.</li>
+  <li>Por que o cartão “volta” para a coluna antiga e como <code>revalidatePath</code> resolve isso.</li>
+  <li>O que validar no servidor antes de mover qualquer coisa de lugar.</li>
+</ul>
+</div>
+
+<h2>1. Um quadro de papel e três problemas</h2>
+<p>O quadro da Ana tem quatro colunas escritas à caneta: <em>a fazer</em>, <em>em andamento</em>,
+<em>conferido</em> e <em>entregue</em>. Cada pedido é um papel amarelo com o nome do cliente, o que ele
+encomendou e a hora de retirada. É um sistema, e funciona — por isso ele durou dois anos. O problema é que
+esse sistema mora na parede, e parede não tem memória.</p>
+<p>O primeiro problema aparece quando duas pessoas trabalham ao mesmo tempo. A Ana leva o papel do bolo de
+cenoura para “em andamento”; o sobrinho, cinco minutos depois, encontra o papel fora do lugar e o devolve.
+Ninguém errou: os dois viram estados diferentes da mesma coisa, porque não havia um lugar único dizendo qual
+era o estado.</p>
+<p>O segundo problema é a pergunta da Dona Inês. Ela quer saber se a encomenda dela está pronta. Para
+responder, alguém precisa ir até a parede, achar o papel, olhar a coluna e voltar ao telefone. Se o papel
+caiu, a resposta é “não sei”. Um quadro digital resolve isso com uma página por cartão, com endereço próprio,
+que qualquer pessoa abre do celular.</p>
+<p>O terceiro problema é o histórico. O papel não conta quem moveu, nem quando. Quando o pão de queijo sai
+queimado, ninguém sabe se o pedido ficou parado em “a fazer” ou se alguém esqueceu de conferir. Um banco de
+dados conta: cada movimento vira uma linha com data e autor. É esse caminho que vamos construir, começando
+pelo modelo mais simples que existe.</p>
+
+<h2>2. Colunas e cartões: o quadro vira dados</h2>
+<p>Antes de escrever qualquer componente, decida o que é <em>dado</em> e o que é <em>desenho</em>. No quadro
+digital, dado é: o cartão, o título dele, a coluna em que ele está e a posição dentro da coluna. Desenho é:
+as quatro faixas coloridas, a fonte, o espaço entre os cartões. O desenho pode mudar quantas vezes você
+quiser; o dado é o que precisa ficar certo, porque é ele que a Dona Inês consulta.</p>
+<p>A representação mais simples é uma lista de objetos. Cada cartão é um objeto com <code>id</code>,
+<code>titulo</code>, <code>coluna</code> e <code>ordem</code>. A coluna guarda um texto curto e estável —
+<code>"a-fazer"</code>, <code>"em-andamento"</code> — e não o rótulo bonito que aparece na tela. Isso importa:
+se amanhã a Ana quiser escrever “Em produção” no lugar de “Em andamento”, ela troca a etiqueta e não mexe em
+nenhum cartão salvo. Texto que aparece na tela é apresentação; texto que o código compara é dado.</p>
+
+<dl class="anatomy">
+<dt>cartoes: uma lista</dt>
+<dd>O quadro inteiro é um array de cartões. Não existe uma lista por coluna: existe uma lista só, e a coluna
+de cada cartão diz onde ele deve ser desenhado. Uma fonte de verdade, sempre.</dd>
+<dt>id</dt>
+<dd>Um número ou texto único por cartão. É o que permite mover “o cartão 7” sem confundi-lo com outro, e é
+o que o React quer na prop <code>key</code>.</dd>
+<dt>coluna</dt>
+<dd>O estado do cartão, em texto curto e estável (<code>"a-fazer"</code>, <code>"em-andamento"</code>).
+É o campo que a action altera — e o único que ela precisa alterar para o cartão mudar de lugar na tela.</dd>
+<dt>ordem</dt>
+<dd>Um número que diz a posição dentro da coluna. Sem ele, o cartão salta de lugar toda vez que a lista é
+lida, porque a ordem do banco não é a ordem que a Ana arrumou.</dd>
+<dt>responsavel</dt>
+<dd>Quem pegou o pedido. Serve para responder “com quem está o bolo?” e para limitar quem pode mover o quê
+mais adiante, na parte de permissões.</dd>
+</dl>
+
+<p>A caixa abaixo desenha o quadro a partir dessa lista. Repare que o código percorre as colunas e, para cada
+uma, filtra os cartões que pertencem a ela. Rode a caixa: o quadro aparece pela metade, com uma coluna só.
+A missão é fazer o quadro inteiro aparecer.</p>
+
+<div class="trynext" data-goal="texto:em-andamento;;texto:Encomenda da Dona Inês">
+  <p class="try-task">O quadro desenha apenas a primeira coluna, porque o código fixou <code>colunas[0]</code>.
+  Percorra a lista de colunas com <code>map</code> e desenhe uma <code>&lt;section&gt;</code> para cada uma,
+  com os cartões filtrados por coluna. As três colunas têm de aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/quadro/page.jsx
+const colunas = ["a-fazer", "em-andamento", "concluido"];
+
+const cartoes = [
+  { id: 1, titulo: "Pão de queijo", coluna: "a-fazer" },
+  { id: 2, titulo: "Bolo de cenoura", coluna: "a-fazer" },
+  { id: 3, titulo: "Encomenda da Dona Inês", coluna: "em-andamento" },
+  { id: 4, titulo: "Pão francês", coluna: "concluido" }
+];
+
+export default function Quadro() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Quadro da padaria&lt;/h1&gt;
+      &lt;section&gt;
+        &lt;h2&gt;{colunas[0]}&lt;/h2&gt;
+        &lt;ul&gt;
+          {cartoes.filter((c) =&gt; c.coluna === colunas[0]).map((c) =&gt; (
+            &lt;li key={c.id}&gt;{c.titulo}&lt;/li&gt;
+          ))}
+        &lt;/ul&gt;
+      &lt;/section&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /quadro
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /quadro ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Quadro da padaria&lt;/h1&gt;&lt;section&gt;&lt;h2&gt;a-fazer&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;li&gt;Bolo de cenoura&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/quadro/page.jsx
+const colunas = ["a-fazer", "em-andamento", "concluido"];
+
+const cartoes = [
+  { id: 1, titulo: "Pão de queijo", coluna: "a-fazer" },
+  { id: 2, titulo: "Bolo de cenoura", coluna: "a-fazer" },
+  { id: 3, titulo: "Encomenda da Dona Inês", coluna: "em-andamento" },
+  { id: 4, titulo: "Pão francês", coluna: "concluido" }
+];
+
+export default function Quadro() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Quadro da padaria&lt;/h1&gt;
+      {colunas.map((coluna) =&gt; (
+        &lt;section key={coluna}&gt;
+          &lt;h2&gt;{coluna}&lt;/h2&gt;
+          &lt;ul&gt;
+            {cartoes.filter((c) =&gt; c.coluna === coluna).map((c) =&gt; (
+              &lt;li key={c.id}&gt;{c.titulo}&lt;/li&gt;
+            ))}
+          &lt;/ul&gt;
+        &lt;/section&gt;
+      ))}
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Três detalhes dessa caixa valem ouro. O primeiro: <code>key={c.id}</code> no <code>&lt;li&gt;</code>
+e <code>key={coluna}</code> na <code>&lt;section&gt;</code> — é a chave que diz ao React qual elemento é qual
+entre uma renderização e outra. O segundo: o filtro acontece no servidor, e o HTML que chega já está pronto.
+O terceiro: nenhuma coluna está fixa no HTML; se a Ana criar “embalado para retirada” amanhã, basta incluir o
+valor na lista de colunas.</p>
+<h2>3. As rotas que um kanban precisa</h2>
+<p>O quadro é uma página. O cartão é outra. No App Router, cada uma é um arquivo com nome reservado dentro
+da pasta que dá o endereço: <code>app/quadro/page.jsx</code> responde em <code>/quadro</code>, e
+<code>app/cartao/[id]/page.jsx</code> responde em qualquer endereço do formato <code>/cartao/7</code> — os
+colchetes dizem “aqui vem um pedaço variável”.</p>
+<p>Por que uma rota por cartão, e não um painel que abre por cima? Porque rota tem endereço: a Ana manda
+<code>loja.test/cartao/7</code> no grupo e a Dona Inês abre direto no telefone. O botão “voltar” funciona, o
+link pode ser salvo. Painel sem endereço é confortável para quem programa e um beco sem saída para quem
+usa.</p>
+<pre class="term">$ npm run build
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /quadro
+└ ƒ /cartao/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>Leia a tabela com calma, porque ela conta a história do seu app. O <code>○</code> de <code>/quadro</code>
+diz que o HTML do quadro é montado no build, uma vez. O <code>ƒ</code> de <code>/cartao/[id]</code> diz que
+aquela página é montada a cada pedido, porque o <code>id</code> só se conhece na hora. A raiz <code>/</code>
+aparece porque existe um <code>app/page.jsx</code>; se você não criou esse arquivo, ele não aparece — e é
+normal.</p>
+
+<h3>A pasta que abre o endereço e o arquivo que desenha</h3>
+<p>Vale repetir a regra que governa tudo: pasta vira endereço, arquivo reservado vira tela. A pasta
+<code>[id]</code> cria um <em>segmento dinâmico</em>. O valor que o visitante digitou chega ao componente na
+prop <code>params</code>, e — no Next 16 — chega como uma <em>promessa</em>, que você desembrulha com
+<code>await</code>. Escrever <code>params.id</code> direto dá aviso no console e, em algum momento, valor
+errado.</p>
+<p>A caixa abaixo tem o cartão funcionando pela metade: a página existe, o endereço existe, mas o componente
+ignora o parâmetro e escreve “Cartão” em todo lugar. Faça o número aparecer.</p>
+
+<div class="trynext" data-goal="texto:Cartão 12;;rota:/cartao/[id]" data-rota="/cartao/12">
+  <p class="try-task">A caixa abre em <code>/cartao/12</code>, mas a página escreve só “Cartão”. Receba
+  <code>params</code>, desembrulhe com <code>await</code> e mostre o número: a tela tem de dizer
+  <code>Cartão 12</code> e a tabela de rotas tem de listar <code>/cartao/[id]</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/cartao/[id]/page.jsx
+export default async function Cartao() {
+  return &lt;h1&gt;Cartão&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /cartao/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /cartao/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Cartão&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/cartao/[id]/page.jsx
+export default async function Cartao({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Cartão {id}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>4. Server Actions: a função que roda no servidor</h2>
+<p>Chegamos ao motivo do título da aula. Todo formulário da web funciona assim: o navegador manda um pedido
+<code>POST</code> para um endereço, o servidor faz alguma coisa e responde. No React tradicional, para mover
+um cartão você criava uma API (<code>POST /api/cartoes/7/mover</code>), escrevia o <code>fetch</code> no
+navegador, tratava o erro, tratava o estado de “salvando” e depois recarregava a lista. Cinco peças para uma
+ação de dez linhas.</p>
+<p>Uma <strong>Server Action</strong> junta essas cinco peças em uma: uma função <code>async</code> marcada
+com <code>"use server"</code>, que o componente pode passar direto para o <code>action</code> de um
+<code>&lt;form&gt;</code>. O Next gera o endpoint, serializa os campos do formulário, executa a função no
+servidor e devolve o resultado. Você escreve a função; o encanamento é dele.</p>
+<p>Duas consequências práticas. A primeira: o código da action <em>nunca</em> vai para o navegador. Ele pode
+abrir conexão com o banco, ler um segredo, chamar a API dos Correios. A segunda: o formulário funciona mesmo
+antes do JavaScript carregar. A Ana clica em “mover” no celular com a internet ruim e o cartão se move — o
+navegador faz um POST comum. Isso se chama <em>aprimoramento progressivo</em>, e é o oposto de uma tela que
+só funciona com JavaScript ligado.</p>
+
+<dl class="anatomy">
+<dt>app/quadro/actions.js</dt>
+<dd>Um arquivo só de ações, com <code>"use server"</code> na primeira linha. Tudo que ele exporta vira uma
+função que o cliente pode chamar — e por isso ele não pode exportar objeto, constante ou componente.</dd>
+<dt>async function moverCartao(formData)</dt>
+<dd>A assinatura de uma action ligada a formulário. O argumento é um <code>FormData</code>; você lê os campos
+com <code>formData.get("id")</code>. Devolve o que quiser — normalmente nada ou uma mensagem.</dd>
+<dt>revalidatePath("/quadro")</dt>
+<dd>Avisa o Next de que o HTML daquele caminho ficou velho. Sem essa linha, o banco muda e a tela continua
+mostrando o quadro antigo, porque o HTML estava guardado.</dd>
+<dt>redirect("/quadro")</dt>
+<dd>Alternativa para quando a ação muda de página. Lança um redirecionamento de dentro da action; não use
+<code>try/catch</code> em volta dele sem relançar, ou o redirect morre no caminho.</dd>
+<dt>"use client" no formulário</dt>
+<dd>Não é obrigatório. Um <code>&lt;form action={moverCartao}&gt;</code> dentro de um Server Component
+funciona. Você só marca o arquivo como cliente quando precisa de estado, de <code>useFormStatus</code> ou de
+um botão que muda de texto enquanto salva.</dd>
+</dl>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Peça</th><th>Onde fica</th><th>O que faz</th><th>Erro clássico</th></tr></thead>
+<tbody>
+<tr><td><code>"use server"</code></td><td>primeira linha do arquivo</td><td>marca as funções exportadas como ações</td><td>esquecer e receber “only async functions are allowed”</td></tr>
+<tr><td><code>formData.get</code></td><td>dentro da action</td><td>lê o campo enviado pelo formulário</td><td>ler <code>formData.id</code> e receber <code>undefined</code></td></tr>
+<tr><td><code>revalidatePath</code></td><td>fim da action</td><td>marca o caminho como velho</td><td>não chamar e ver o cartão voltar</td></tr>
+<tr><td><code>useFormStatus</code></td><td>componente cliente filho do form</td><td>dá o estado “enviando”</td><td>chamar no mesmo componente do <code>&lt;form&gt;</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>5. O formulário que move o cartão</h2>
+<p>O formulário do kanban é pequeno de propósito. Ele manda dois campos: o <code>id</code> do cartão e a
+coluna de destino. Tudo o mais o servidor descobre sozinho — quem está logado, que horas são, se aquele
+cartão existe. O navegador não decide nada; ele só informa o que a pessoa quer.</p>
+<pre class="term">$ cat app/quadro/actions.js
+
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { moverNoBanco } from "@/lib/cartoes";
+
+export async function moverCartao(formData) {
+  const id = Number(formData.get("id"));
+  const destino = String(formData.get("coluna"));
+
+  if (!id || !destino) {
+    return { erro: "cartão ou coluna ausente" };
+  }
+
+  await moverNoBanco(id, destino);
+  revalidatePath("/quadro");
+}
+
+$ cat app/quadro/cartao.jsx
+
+import { moverCartao } from "./actions";
+
+export function CartaoDoQuadro({ cartao }) {
+  return (
+    &lt;li&gt;
+      &lt;strong&gt;{cartao.titulo}&lt;/strong&gt;
+      &lt;form action={moverCartao}&gt;
+        &lt;input type="hidden" name="id" value={cartao.id} /&gt;
+        &lt;button name="coluna" value="concluido"&gt;Concluir&lt;/button&gt;
+      &lt;/form&gt;
+    &lt;/li&gt;
+  );
+}
+</pre>
+<p>Leia de novo o <code>&lt;button name="coluna" value="concluido"&gt;</code>. Um botão dentro de um
+formulário, sem <code>onClick</code>, sem <code>preventDefault</code>. Quem clica manda o formulário, e o
+valor do botão viaja junto com os campos escondidos. É a forma mais antiga de interação da web e continua
+sendo a mais confiável: não depende de JavaScript, não depende de estado, não depende de o usuário esperar.
+Se você tem quatro botões (uma coluna de destino para cada), cada um leva o seu <code>value</code> e o mesmo
+<code>name</code>. Um formulário, quatro caminhos.</p>
+<h2>6. A função pura no coração da action</h2>
+<p>Dentro da action existe uma parte que não deveria saber que existe HTTP: a regra de mover o cartão. Ela
+recebe a lista e devolve a lista nova. Essa separação parece preciosismo, mas é o que permite testar a regra
+sem banco, sem servidor e sem navegador — e é exatamente o que a caixa abaixo faz.</p>
+<p>A caixa mostra o quadro já desenhado e uma função <code>mover</code> que deveria aplicar a mudança. Ela
+está incompleta: devolve a mesma lista e uma mensagem dizendo que nada mudou. Conserte a função e veja o
+cartão 1 aparecer em “concluido”, com o aviso certo.</p>
+
+<div class="trynext" data-goal="texto:Cartão 1 agora está em concluido;;texto:Bolo de cenoura">
+  <p class="try-task">A função <code>mover</code> ainda não move nada: ela devolve a lista intacta e uma
+  mensagem vazia de sentido. Faça-a trocar a coluna do cartão cujo <code>id</code> chegou, sem tocar nos
+  outros, e devolver a mensagem <code>Cartão 1 agora está em concluido</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/quadro/page.jsx
+const colunas = ["a-fazer", "em-andamento", "concluido"];
+
+const cartoes = [
+  { id: 1, titulo: "Pão de queijo", coluna: "a-fazer" },
+  { id: 2, titulo: "Bolo de cenoura", coluna: "a-fazer" },
+  { id: 3, titulo: "Encomenda da Dona Inês", coluna: "em-andamento" }
+];
+
+function mover(lista, id, destino) {
+  return { lista: lista, mensagem: "nada mudou" };
+}
+
+const resultado = mover(cartoes, 1, "concluido");
+
+export default function Quadro() {
+  return (
+    &lt;main&gt;
+      &lt;p&gt;{resultado.mensagem}&lt;/p&gt;
+      {colunas.map((coluna) =&gt; (
+        &lt;section key={coluna}&gt;
+          &lt;h2&gt;{coluna}&lt;/h2&gt;
+          &lt;ul&gt;
+            {resultado.lista.filter((c) =&gt; c.coluna === coluna).map((c) =&gt; (
+              &lt;li key={c.id}&gt;{c.titulo}&lt;/li&gt;
+            ))}
+          &lt;/ul&gt;
+        &lt;/section&gt;
+      ))}
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /quadro
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /quadro ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;p&gt;nada mudou&lt;/p&gt;&lt;section&gt;&lt;h2&gt;a-fazer&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;li&gt;Bolo de cenoura&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section&gt;&lt;h2&gt;em-andamento&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;Encomenda da Dona Inês&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;section&gt;&lt;h2&gt;concluido&lt;/h2&gt;&lt;ul&gt;&lt;/ul&gt;&lt;/section&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/quadro/page.jsx
+const colunas = ["a-fazer", "em-andamento", "concluido"];
+
+const cartoes = [
+  { id: 1, titulo: "Pão de queijo", coluna: "a-fazer" },
+  { id: 2, titulo: "Bolo de cenoura", coluna: "a-fazer" },
+  { id: 3, titulo: "Encomenda da Dona Inês", coluna: "em-andamento" }
+];
+
+function mover(lista, id, destino) {
+  return {
+    lista: lista.map((c) =&gt; (c.id === id ? { ...c, coluna: destino } : c)),
+    mensagem: "Cartão " + id + " agora está em " + destino
+  };
+}
+
+const resultado = mover(cartoes, 1, "concluido");
+
+export default function Quadro() {
+  return (
+    &lt;main&gt;
+      &lt;p&gt;{resultado.mensagem}&lt;/p&gt;
+      {colunas.map((coluna) =&gt; (
+        &lt;section key={coluna}&gt;
+          &lt;h2&gt;{coluna}&lt;/h2&gt;
+          &lt;ul&gt;
+            {resultado.lista.filter((c) =&gt; c.coluna === coluna).map((c) =&gt; (
+              &lt;li key={c.id}&gt;{c.titulo}&lt;/li&gt;
+            ))}
+          &lt;/ul&gt;
+        &lt;/section&gt;
+      ))}
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Essa função é o que a action vai chamar depois de buscar os cartões no banco. Ela é pura: para a mesma
+lista, o mesmo <code>id</code> e o mesmo destino, devolve sempre o mesmo resultado, sem tocar em nada de fora.
+Funções puras são fáceis de testar e impossíveis de “quase funcionar”. Repare no <code>map</code>: ele
+devolve uma lista nova, trocando só o cartão do <code>id</code> pedido. Se você escrevesse
+<code>lista.find(...).coluna = destino</code>, estaria mutando o objeto original — e no React mutação é a
+receita do “mudei e a tela não mudou”.</p>
+<h2>7. Por que o cartão volta: cache e revalidação</h2>
+<p>Aqui está a pegadinha que faz todo mundo achar que a action não funciona. A Ana clica em “Concluir”, o
+banco muda, ela recarrega e o cartão está na coluna antiga. Não foi lentidão do banco: foi o HTML
+guardado.</p>
+<p>O Next guarda o resultado das páginas para entregar rápido. Uma página estática como <code>/quadro</code>
+foi montada no build; ela é servida do jeito que ficou. Quando a action muda o banco, o Next não tem como
+adivinhar que aquele HTML ficou velho — você precisa dizer. É para isso que existe
+<code>revalidatePath("/quadro")</code>. A função marca o caminho, e o próximo pedido monta o HTML de novo.</p>
+<div class="cenario">
+<p class="cen-titulo">O cartão que insiste em voltar</p>
+<p>A action grava no banco, a tela não muda, e a Ana jura que o código “não está salvando”. Antes de duvidar
+do banco, procure o <code>revalidatePath</code>. Se ele não estiver lá, o dado está salvo e a tela está velha.
+Um teste rápido: recarregue com <code>Ctrl+Shift+R</code>. Se aparece certo, o problema é cache, não
+gravação.</p>
+</div>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Função</th><th>Quando usar</th><th>Efeito</th></tr></thead>
+<tbody>
+<tr><td><code>revalidatePath("/quadro")</code></td><td>a ação muda o que aparece naquele caminho</td><td>o próximo pedido monta o HTML de novo</td></tr>
+<tr><td><code>revalidatePath("/quadro/[coluna]", "page")</code></td><td>mudou uma página dinâmica específica</td><td>revalida o tipo de página, não o layout</td></tr>
+<tr><td><code>revalidateTag("cartoes")</code></td><td>o mesmo dado alimenta várias páginas</td><td>tudo que usou a etiqueta é refeito</td></tr>
+<tr><td><code>router.refresh()</code></td><td>depois de uma ação chamada por <code>onClick</code></td><td>busca de novo no cliente, sem perder estado</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. Quem pode mover: validação no servidor</h2>
+<p>Uma action é um endereço público. Parece exagero, mas é literalmente verdade: qualquer pessoa com o
+conhecimento certo pode mandar um POST para a ação com os campos que quiser. Não existe “só o botão da minha
+tela”. Por isso toda regra de negócio precisa estar no servidor, mesmo que você já tenha escondido o botão na
+interface.</p>
+<p>Na padaria, três regras bastam para começar: o cartão precisa existir; o destino precisa ser uma coluna
+válida; e a pessoa precisa estar autorizada a mexer naquele cartão. As duas primeiras são validação de
+entrada; a terceira é autorização. Nenhuma delas pode depender do que o navegador mandou — o navegador manda
+o que quiser.</p>
+<div class="cenario">
+<p class="cen-titulo">Dois sobrinhos, um cartão</p>
+<p>A Ana e o sobrinho clicam em “Concluir” no mesmo cartão, ao mesmo tempo. Os dois pedidos chegam com o
+mesmo <code>id</code> e o mesmo destino, então ninguém perde nada. O problema é quando um quer
+“concluido” e o outro “em-andamento”: o último a gravar ganha. A solução é mandar junto a coluna
+<em>de origem</em> e só gravar se ela ainda for a atual — duas linhas de SQL.</p>
+</div>
+<p>A validação de entrada é chata de escrever e deliciosa de ter. Antes de tocar no banco: converta o
+<code>id</code> para número e recuse <code>NaN</code>; confira se a coluna está na lista permitida; confira se
+o cartão existe e devolva <code>notFound()</code> quando não existir. Um <code>if</code> bem colocado evita
+que um erro de digitação grave lixo no banco da padaria.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.1s
+
+ POST /quadro 200 in 43ms
+  ação moverCartao: cartão 1 → concluido
+ POST /quadro 200 in 38ms
+  ação moverCartao: cartão 1 → em-andamento
+ POST /quadro 500 in 12ms
+  ação moverCartao: coluna "concluído" não existe
+</pre>
+<p>O terminal conta a história da action linha por linha. As duas primeiras gravaram, e a segunda desfez a
+primeira — é o caso dos dois sobrinhos, visível no log. A terceira mandou <code>"concluído"</code> com
+acento, e a lista permitida tem <code>"concluido"</code> sem: o <code>500</code> não é bug do Next, é o seu
+<code>if</code> recusando. Sem validação, esse acento entraria no banco e o cartão sumiria do quadro.</p>
+
+<h2>9. O cartão que não existe</h2>
+<p>Toda rota dinâmica tem um buraco: o endereço pode apontar para algo que não existe. <code>/cartao/9999</code>
+é um endereço válido e um cartão inválido. O Next trata isso com uma convenção: você chama
+<code>notFound()</code> de dentro do componente, e ele mostra o arquivo <code>app/not-found.jsx</code> com o
+status 404. Sem isso, a página estoura com erro de propriedade de <code>undefined</code> e o log fica sujo.</p>
+<div class="cenario">
+<p class="cen-titulo">A Dona Inês abriu um link antigo</p>
+<p>O cartão 12 foi apagado depois da entrega. A Dona Inês abre o link que recebeu no mês passado e vê uma
+tela branca com “Application error”. O conserto não é esconder o erro: é o componente buscar o cartão e, se
+vier vazio, chamar <code>notFound()</code>. Aí ela recebe uma página explicando que o pedido saiu do quadro,
+com um link para o quadro atual — e a Ana recebe um 404 no monitoramento, não um 500.</p>
+</div>
+<p>A diferença entre 404 e 500 não é detalhe de programador. Um 404 diz “esse endereço não existe mais”, e o
+navegador guarda isso; um 500 diz “o servidor quebrou”, e alguns robôs de busca entendem que o site está fora
+do ar. Você escolhe qual mensagem quer dar ao mundo quando chama (ou não) o <code>notFound()</code>.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Situação</th><th>O que chamar</th><th>O que a pessoa vê</th></tr></thead>
+<tbody>
+<tr><td>o <code>id</code> da URL não existe no banco</td><td><code>notFound()</code></td><td>o <code>not-found.jsx</code>, com status 404</td></tr>
+<tr><td>a coluna pedida não está na lista</td><td><code>notFound()</code></td><td>a mesma página de “não existe”</td></tr>
+<tr><td>o banco não respondeu</td><td>deixe o erro subir</td><td>o <code>error.jsx</code> do segmento, com status 500</td></tr>
+<tr><td>a pessoa não está logada</td><td><code>redirect("/entrar")</code></td><td>a tela de entrada, sem erro</td></tr>
+</tbody>
+</table>
+</div>
+<h2>10. Do quadro ao trabalho de verdade</h2>
+<p>Com o modelo, as rotas e as actions no lugar, o kanban da padaria já resolve os três problemas do começo:
+estado único, endereço para cada pedido e histórico de quem moveu. O que falta é o que separa um projeto de
+estudo de um quadro que a equipe usa todo dia. A lista abaixo é curta porque é a que importa.</p>
+<p>Primeiro, o arrastar. A ação de mover já existe; o gesto é só uma camada em cima. Ao soltar o cartão numa
+coluna, o componente de cliente chama a mesma action que o botão chama. O servidor não sabe (nem precisa
+saber) se veio de um clique ou de um arrasto.</p>
+<p>Segundo, o retorno visual. Enquanto a action roda, o botão precisa dizer “movendo…”. Use
+<code>useFormStatus</code> num componente filho do formulário — ele só funciona ali dentro — ou
+<code>useTransition</code>. Sem isso, a Ana clica três vezes e move o cartão três colunas.</p>
+<p>Terceiro, o limite. Escreva a lista de transições permitidas — um objeto simples no servidor — e recuse
+o que não estiver nela: pedido que pula de “a fazer” para “entregue” sem passar por “conferido” é o Começo do
+fim. Vinte linhas de código, uma padaria sã.</p>
+<div class="exercise">
+<p class="ex-titulo">Complete a action que move o cartão</p>
+<div class="ex-code">"use server";
+
+import { revalidatePath } from "next/cache";
+
+export async function moverCartao(formData) {
+  const id = Number(<input data-answer="formData.get(&quot;id&quot;)|formData.get('id')">));
+  const destino = String(formData.get("coluna"));
+  if (!id || !destino) return { erro: "campo ausente" };
+  await moverNoBanco(id, destino);
+  <input data-answer="revalidatePath(&quot;/quadro&quot;)|revalidatePath('/quadro')">;
+}</div>
+<p class="ex-dica">Dica: primeiro leia o campo <code>id</code> do <code>FormData</code>; no fim, avise o Next
+que o caminho <code>/quadro</code> ficou velho. Sem a segunda chamada, o cartão parece voltar para a coluna
+antiga.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que a diretiva <code>"use server"</code> faz no topo de
+um arquivo?</p>
+<label><input type="radio" name="q1"> manda o arquivo para o navegador, onde ele roda mais rápido</label>
+<label><input type="radio" name="q1"> transforma as funções exportadas em ações que rodam no servidor</label>
+<label><input type="radio" name="q1"> cria uma API REST em <code>/api</code> automaticamente</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. A action grava no banco, mas o quadro continua mostrando o
+cartão na coluna antiga. Qual é a causa mais provável?</p>
+<label><input type="radio" name="q2"> o banco recusou a gravação por falta de permissão</label>
+<label><input type="radio" name="q2"> o formulário precisa de <code>onSubmit</code> com <code>preventDefault</code></label>
+<label><input type="radio" name="q2"> falta <code>revalidatePath</code>, então o HTML guardado continua valendo</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Por que a validação não pode ficar só no navegador?</p>
+<label><input type="radio" name="q3"> porque qualquer pessoa pode mandar um POST direto para a action</label>
+<label><input type="radio" name="q3"> porque o React apaga os <code>if</code> do lado do cliente</label>
+<label><input type="radio" name="q3"> porque o formulário não envia campos escondidos</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O quadro é uma lista de cartões, e cada cartão guarda a coluna em que está — essa é a única fonte de
+verdade. As rotas seguem a convenção: <code>app/quadro/page.jsx</code> desenha o quadro e
+<code>app/cartao/[id]/page.jsx</code> abre um cartão, com o <code>id</code> chegando em
+<code>params</code> como promessa. A Server Action é uma função <code>async</code> com
+<code>"use server"</code> que o formulário chama direto: sem API, sem <code>fetch</code>, funcionando mesmo
+sem JavaScript. Ela grava, valida tudo no servidor e chama <code>revalidatePath</code> para o HTML guardado
+não mentir. A regra de mover vive numa função pura, fácil de testar. E quando o endereço aponta para um
+cartão que não existe, <code>notFound()</code> responde 404 em vez de estourar. Na próxima aula a conversa
+sai do quadro e vira tempo real: o chat da padaria, onde duas pessoas precisam ver a mesma mensagem no mesmo
+segundo.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

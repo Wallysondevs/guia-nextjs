@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>global-error.jsx | Guia Next.js</title>
+<meta name="description" content="O global-error.jsx: o documento de emergência que aparece quando o layout raiz quebra, com html e body próprios, use client, as props error e reset e o que ele não consegue cobrir.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>global-error.jsx: o documento de <span class="hl">emergência</span></h1>
+<p class="intro">A Ana já sabe que o <code>error.jsx</code> segura a página que quebra. Um dia, porém, ela
+mexeu no <code>app/layout.jsx</code> — o arquivo que monta o <code>&lt;html&gt;</code> e o
+<code>&lt;body&gt;</code> de todas as telas — e o site inteiro sumiu: sem esse layout não existe documento,
+não existe cabeçalho, não existe nem a fronteira de erro, que mora dentro dele. Nesta aula ela conhece o
+arquivo reservado para esse caso extremo, o <code>global-error.jsx</code>: um documento de emergência, com
+<code>html</code> e <code>body</code> próprios, que aparece quando não sobrou mais nada para mostrar.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o <code>error.jsx</code> comum não cobre um erro no layout raiz.</li>
+  <li>Onde o <code>global-error.jsx</code> mora e por que só existe um por projeto.</li>
+  <li>Por que ele precisa devolver <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>.</li>
+  <li>O que ele herda e o que ele perde do layout que substituiu — inclusive o CSS.</li>
+  <li>Como usar <code>error</code> e <code>reset</code> num aviso que não depende de mais nada.</li>
+  <li>Como testar esse caminho, que quase nunca aparece em desenvolvimento.</li>
+</ul>
+</div>
+
+<h2>1. O erro que apaga o site inteiro</h2>
+<p>Existe uma hierarquia no App Router, e ela nunca é tão visível quanto no dia em que o topo quebra. O
+layout raiz é o primeiro componente que roda: ele devolve o <code>&lt;html&gt;</code>, o
+<code>&lt;head&gt;</code> e o <code>&lt;body&gt;</code>, e dentro do <code>&lt;body&gt;</code> coloca o
+cabeçalho, o rodapé e o espaço onde as páginas entram. Tudo o que você vê na tela está dentro do que esse
+arquivo desenhou.</p>
+<p>Se ele lança uma exceção, não sobra moldura. O React não tem onde encaixar a fronteira de erro, porque a
+fronteira é um dos filhos do layout: o pai morreu antes de criar o filho. O Next então não tem como montar
+documento nenhum — em produção, o cliente recebe a página de erro do próprio Next ou uma tela em branco.
+Não é exagero: é o único caso em que a padaria inteira sai do ar por causa de uma linha.</p>
+<p>É para esse caso que existe um segundo arquivo reservado, o <code>app/global-error.jsx</code>. Ele é a
+última linha de defesa: quando o layout raiz falha, o Next monta esse componente no lugar dele, sem
+depender de layout nenhum. Ele mesmo escreve o <code>&lt;html&gt;</code> e o <code>&lt;body&gt;</code>, ele
+mesmo põe o aviso, ele mesmo oferece o botão. É um documento de emergência completo.</p>
+<p>Antes de escrever o arquivo, entenda o tamanho do estrago. O terminal mostra o mesmo erro que o painel
+vermelho do navegador mostra, com o arquivo e a linha do layout:</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Starting...
+ ✓ Ready in 1.2s
+ GET / 500 in 132ms
+
+ ⨯ TypeError: Cannot read properties of undefined (reading 'map')
+    at RootLayout (app/layout.jsx:8:22)
+   6 |     &lt;html lang="pt-BR"&gt;
+   7 |       &lt;body&gt;
+&gt;  8 |         {menu.map((m) =&gt; &lt;a key={m} href="/"&gt;{m}&lt;/a&gt;)}
+     |               ^
+   9 |         {children}
+</pre>
+<p>O <code>500</code> diz que o problema é do servidor, e o <code>at RootLayout</code> diz onde: não foi a
+página, foi o embrulho. Guarde essa leitura, porque a diferença entre “quebrou a página” e “quebrou o
+documento” é exatamente a diferença entre <code>error.jsx</code> e <code>global-error.jsx</code>.</p>
+
+<h2>2. Por que o <code>error.jsx</code> não resolve</h2>
+<p>Quem já leu a aula anterior pode estar pensando: “mas eu tenho um <code>app/error.jsx</code>!”. Ele está
+lá, correto, com <code>"use client"</code> e tudo. O problema é de posição na árvore. A fronteira de erro é
+montada <em>dentro</em> do layout da pasta: primeiro o Next executa o layout, depois coloca a fronteira em
+volta do que vem abaixo. Se o layout não termina, a fronteira nunca chega a existir.</p>
+<p>Pense na loja: o <code>error.jsx</code> é o cartaz de “voltamos já” preso na porta de vidro. Se o prédio
+desabou, ninguém chega à porta para ler o cartaz. O <code>global-error.jsx</code> é outro prédio, pequeno,
+que o Next levanta no lugar — com uma porta, um cartaz e um telefone. Feio, mas funciona.</p>
+<p>Por isso o arquivo é global: ele fica em <code>app/global-error.jsx</code>, na raiz, e não aceita versões
+por pasta. Faz sentido — se o documento inteiro falhou, não existe “por pasta”. E há outra consequência
+prática: esse componente não pode contar com nada do projeto. Sem o layout, sem os componentes do
+cabeçalho, sem o provedor de tema, sem o CSS importado lá dentro.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Onde o erro estourou</th><th>Quem aparece</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td><code>app/page.jsx</code></td><td><code>app/error.jsx</code></td><td>a fronteira da pasta envolve a página</td></tr>
+<tr><td><code>app/produtos/page.jsx</code></td><td><code>app/produtos/error.jsx</code></td><td>vale a fronteira mais próxima</td></tr>
+<tr><td><code>app/produtos/layout.jsx</code></td><td>o <code>error.jsx</code> da pasta de cima</td><td>a fronteira da própria pasta não envolve o layout dela</td></tr>
+<tr><td><code>app/layout.jsx</code>, o raiz</td><td><code>app/global-error.jsx</code></td><td>não sobrou documento para a fronteira normal habitar</td></tr>
+<tr><td>durante o <code>next build</code></td><td>ninguém: o build falha</td><td>não existe cliente do outro lado para ver aviso</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>3. O arquivo, o <code>"use client"</code> e o <code>export default</code></h2>
+<p>As regras de forma são as mesmas do <code>error.jsx</code>: primeira linha com <code>"use client"</code>
+e um componente exportado como padrão. A diretiva não é opcional, porque o botão de tentar de novo precisa
+de evento de clique, e evento só existe no navegador. O <code>export default</code> também não é: arquivos
+de nome reservado são procurados pelo Next, e ele exige um componente como exportação padrão.</p>
+<p>O nome da função é livre. O que não é livre é o nome do arquivo: <code>global-error.jsx</code>, com hífen
+e tudo, dentro de <code>app</code>. Errar uma letra aqui é especialmente cruel, porque o erro só aparece no
+dia do incidente — o arquivo com nome errado fica ignorado, e o Next não avisa nada em tempo de build.</p>
+<pre class="term">// app/global-error.jsx
+"use client";
+
+export default function ErroGlobal({ error, reset }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;h1&gt;A padaria está fora do ar por um instante&lt;/h1&gt;
+        &lt;p&gt;Nada foi cobrado. Tente de novo em alguns segundos.&lt;/p&gt;
+        &lt;button type="button" onClick={() =&gt; reset()}&gt;Recarregar&lt;/button&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+</pre>
+<p>Repare que o <code>&lt;html&gt;</code> e o <code>&lt;body&gt;</code> estão aqui, escritos à mão. Não é
+enfeite nem redundância: é o motivo de o arquivo existir. Sem o layout raiz, ninguém mais escreveria essas
+duas tags, e o navegador receberia um pedaço de HTML sem documento em volta.</p>
+<p>A caixa abaixo prova a primeira obrigação na prática. O <code>app/global-error.jsx</code> está lá, com
+a função escrita e o documento montado, mas o <code>export</code> saiu sem <code>default</code>. Rode,
+leia a frase do motor e conserte.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria">
+  <p class="try-task">O <code>app/global-error.jsx</code> existe e devolve <code>html</code> e
+  <code>body</code>, mas exporta a função sem a palavra <code>default</code>. O Next não reconhece o
+  componente. Conserte o <code>export</code> e a página volta.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/global-error.jsx
+"use client";
+
+export function ErroGlobal({ error, reset }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;h1&gt;A padaria está fora do ar por um instante&lt;/h1&gt;&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}</pre>
+<pre class="out">
+⨯ The global-error file must export a default React component: app/global-error.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/global-error.jsx
+"use client";
+
+export default function ErroGlobal({ error, reset }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;h1&gt;A padaria está fora do ar por um instante&lt;/h1&gt;&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}</pre>
+</div>
+
+<h2>4. O documento é seu: <code>html</code> e <code>body</code> dentro</h2>
+<p>Todo documento HTML precisa de duas tags para o navegador saber onde está o quê. No projeto normal, quem
+escreve as duas é o <code>app/layout.jsx</code>, e é por isso que o Next exige que ele as tenha: sem elas, o
+build para com a mensagem <em>“The root layout must contain &lt;html&gt; and &lt;body&gt; tags”</em>. No
+<code>global-error.jsx</code> a exigência volta dobrada, porque ele é o documento — se ele esquecer as
+tags, o aviso de emergência vira um pedaço de HTML solto, e o navegador decide sozinho o que fazer.</p>
+<p>Escrever as duas na mão tem um efeito colateral que ninguém espera: <strong>o layout sumiu, então tudo o
+que estava nele sumiu junto</strong>. O cabeçalho, o rodapé, o nome da padaria, o menu e — o mais doloroso —
+o link para o CSS global, que normalmente é importado no layout raiz. O aviso de emergência costuma
+aparecer sem fonte bonita e sem cor, no branco do navegador.</p>
+<p>Há duas saídas. A primeira é aceitar o básico e escrever estilo direto no elemento, com
+<code>style=</code>, que funciona sem folha de estilo nenhuma. A segunda é importar o CSS global dentro do
+próprio <code>global-error.jsx</code> — o Next permite importar CSS em qualquer componente — e usar as
+classes de sempre. Para um aviso de três linhas, a primeira opção é mais confiável: menos peças para dar
+errado no pior momento possível.</p>
+<p>A caixa abaixo mostra a segunda obrigação estrutural do projeto: o layout raiz <em>antes</em> de
+quebrar. Se ele esquece <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>, o Next para na hora. É o
+mesmo requisito que o <code>global-error.jsx</code> vai ter de cumprir sozinho depois.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana">
+  <p class="try-task">O layout raiz devolve uma <code>&lt;div&gt;</code> em vez de um documento. O Next
+  reclama que faltam <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>. Ponha as duas tags no layout e
+  veja o cabeçalho da padaria aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;div&gt;
+      &lt;header&gt;Padaria da Ana&lt;/header&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The root layout must contain &lt;html&gt; and &lt;body&gt; tags.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>5. O <code>global-error</code> não substitui o layout raiz</h2>
+<p>Este é o mal-entendido que mais aparece nos fóruns: “eu tenho um <code>global-error.jsx</code>, então
+não preciso de <code>layout.jsx</code>”. Não é assim. O <code>global-error.jsx</code> só entra em cena
+<em>depois</em> que o layout raiz falha; para haver o que quebrar, o layout precisa existir. Sem
+<code>app/layout.jsx</code>, o Next nem monta o site: para com a frase <em>“page.jsx doesn't have a root
+layout”</em>.</p>
+<p>Pense de novo no prédio: o documento de emergência é o plano B do prédio principal. Se não há prédio
+principal, não há de onde sair correndo — e o plano B perde o sentido. Quem tenta encurtar caminho
+economizando o layout raiz acaba com um projeto que não compila e um arquivo de emergência que nunca
+aparece.</p>
+<p>A caixa abaixo é esse caso, com a Ana no papel de quem tentou economizar. Existe página, existe
+<code>global-error.jsx</code> completinho — e não existe layout. Faça o que o Next pede e veja a tela
+voltar.</p>
+
+<div class="trynext" data-goal="texto:Vitrine da padaria">
+  <p class="try-task">Só existem a página e o <code>global-error.jsx</code>. O Next exige um layout raiz
+  antes de qualquer coisa. Crie o <code>app/layout.jsx</code> com <code>&lt;html&gt;</code> e
+  <code>&lt;body&gt;</code> e a vitrine aparece.</p>
+<pre class="jsx">// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Vitrine da padaria&lt;/h1&gt;;
+}
+
+// app/global-error.jsx
+"use client";
+
+export default function ErroGlobal({ error, reset }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;h1&gt;A padaria está fora do ar por um instante&lt;/h1&gt;&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}</pre>
+<pre class="out">
+⨯ page.jsx doesn't have a root layout. To fix this error, make sure every page has a root layout.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Vitrine da padaria&lt;/h1&gt;;
+}
+
+// app/global-error.jsx
+"use client";
+
+export default function ErroGlobal({ error, reset }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;h1&gt;A padaria está fora do ar por um instante&lt;/h1&gt;&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. O que entra num aviso de emergência</h2>
+<p>O conteúdo é o mesmo raciocínio do <code>error.jsx</code>, com uma diferença de tom: aqui o cliente
+perdeu a loja inteira, não uma prateleira. A frase precisa ser mais tranquilizadora e mais curta. “A padaria
+está fora do ar por um instante” diz o que aconteceu; “nada foi cobrado” responde a pergunta que ele não fez
+mas está pensando; “recarregue em alguns segundos” diz o que fazer.</p>
+<p>Depois do texto, duas saídas no máximo. O botão que chama <code>reset()</code> tenta montar o documento
+de novo — útil quando o tropeço foi passageiro, como uma leitura de arquivo que falhou naquele instante. E
+um link simples para a página inicial, escrito com <code>&lt;a&gt;</code>, não com o
+<code>&lt;Link&gt;</code> do projeto: em um documento de emergência, quanto menos peças de fora, melhor. Se
+o <code>Link</code> depende de um contexto que também quebrou, o aviso quebra junto.</p>
+<p>Três proibições práticas. Não use componentes do projeto, porque eles podem depender do layout que
+falhou. Não use o provedor de tema nem o de sessão, pelo mesmo motivo. E não faça busca de dados: o
+servidor acabou de tropeçar; pedir mais dados a ele é receita para o aviso também falhar.</p>
+
+<dl class="anatomy">
+<dt><code>"use client"</code></dt>
+<dd>Primeira linha. O botão de recarregar precisa de evento, e evento só roda no navegador.</dd>
+<dt><code>export default</code></dt>
+<dd>O Next procura um componente exportado como padrão. Sem isso, o build para.</dd>
+<dt><code>&lt;html lang="pt-BR"&gt;</code></dt>
+<dd>O documento. Sem o layout raiz, esta tag só existe se você escrever aqui.</dd>
+<dt><code>&lt;body&gt;</code></dt>
+<dd>Onde o aviso mora. As duas tags juntas são o que transforma um pedaço de JSX em página.</dd>
+<dt><code>error</code> e <code>reset</code></dt>
+<dd>As mesmas props do <code>error.jsx</code>. Registre o erro e ligue o botão em <code>reset()</code>.</dd>
+<dt>Estilo próprio</dt>
+<dd><code>style=</code> no elemento ou um CSS importado aqui. O CSS do layout não vem de graça.</dd>
+</dl>
+
+<h2>7. As props e o que registrar</h2>
+<p><code>error</code> é o objeto do erro e <code>reset</code> é a função que tenta de novo. O que muda em
+relação ao <code>error.jsx</code> é o contexto: aqui o erro é provavelmente grave, porque derrubou o
+documento. Vale registrar com mais cuidado — o texto do erro, a hora, a página que o cliente tentou abrir.
+Como o componente roda no cliente, o registro vai para o console do navegador; para chegar ao servidor, é
+preciso uma chamada explícita a um endpoint seu.</p>
+<p>O <code>error.digest</code> continua sendo o código que liga a tela ao log do servidor. Mostre-o em letra
+pequena: quando o cliente liga para o balcão, é ele que a Ana vai digitar na busca do serviço de log. Sem
+esse código, o relato é “deu erro”, e a investigação começa do zero.</p>
+<p>Duas armadilhas com as props. A primeira é esquecer o <code>reset</code> no botão e deixar o cliente sem
+saída. A segunda é chamar <code>reset()</code> durante a renderização — em vez de dentro do
+<code>onClick</code>. Isso dispara a tentativa em laço e pode congelar a aba. A função é para ser passada,
+não chamada na hora de desenhar.</p>
+
+<h2>8. Desenvolvimento e produção não se comportam igual</h2>
+<p>Em desenvolvimento, o Next mostra um painel vermelho com a pilha do erro por cima de tudo. Ele é
+ferramenta de quem programa, não de quem compra, e costuma aparecer no lugar do seu aviso. A documentação do
+Next diz que o <code>global-error</code> é habilitado em produção; em desenvolvimento, o painel vermelho
+manda. Isso significa que o único jeito de ver o seu documento de emergência de verdade é rodar
+<code>npm run build</code> e <code>npm start</code>.</p>
+<p>Vale o teste. Antes de publicar a padaria, rode o build, suba o servidor de produção local e plante um
+erro no layout raiz de propósito. Se o aviso aparecer, ótimo. Se aparecer uma tela branca, você descobriu
+agora — e não no sábado de movimento, com o telefone tocando.</p>
+<p>Há ainda um caso em que nenhum aviso aparece: o erro de build. Se o layout quebra na hora de gerar as
+páginas estáticas, o <code>next build</code> falha e o deploy nem começa. Fronteira de erro é para o que
+acontece em execução; erro de compilação se conserta no terminal, lendo a linha que ele aponta.</p>
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+
+ ✓ Compiled successfully in 1712ms
+ ✓ Generating static pages (3/3)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+$ npm start
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+ ✓ Ready in 380ms
+</pre>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Onde você está</th><th>O que aparece quando o layout raiz quebra</th><th>Como ver o seu aviso</th></tr></thead>
+<tbody>
+<tr><td><code>npm run dev</code></td><td>o painel vermelho do Next, com a pilha</td><td>não dá: em desenvolvimento quem manda é o painel</td></tr>
+<tr><td><code>npm start</code> (build de produção)</td><td>o seu <code>global-error.jsx</code></td><td>é o cenário que vale; teste aqui antes de publicar</td></tr>
+<tr><td><code>npm run build</code> quebrado</td><td>o erro de compilação no terminal</td><td>conserte o layout: não há página para avisar</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>9. Os tropeços comuns</h2>
+<p>O primeiro é criar o arquivo dentro de uma pasta: <code>app/produtos/global-error.jsx</code>. O Next só
+olha o <code>global-error.jsx</code> da raiz de <code>app</code>; nas pastas, o arquivo é ignorado sem aviso.
+Para uma seção, o certo é <code>error.jsx</code>, não <code>global-error.jsx</code>.</p>
+<p>O segundo é tentar reaproveitar o layout dentro do documento de emergência — importar o componente de
+cabeçalho, por exemplo. Se o layout falhou, é bem provável que o componente importado por ele também
+dependa do que falhou. O aviso tem de ser autossuficiente, mesmo que fique mais feio que o site.</p>
+<p>O terceiro é achar que o arquivo resolve todos os erros. Ele não substitui o <code>error.jsx</code>: um
+erro na página continua sendo assunto da fronteira da pasta, que é mais próxima e preserva o cabeçalho e o
+menu. O <code>global-error</code> é o último recurso, e usar o último recurso para tudo é trocar um bom
+aviso por um documento nu.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O aviso aparece sem estilo nenhum</p>
+<p>Texto preto em fundo branco, fonte do navegador, botão cinza. Não é bug: o layout raiz, que importava o
+CSS global, foi substituído. Passe o estilo pelo atributo <code>style</code> ou importe o CSS dentro do
+próprio <code>global-error.jsx</code>. Não conte com classes que só existem por causa do layout.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O arquivo certo, na pasta errada</p>
+<p>O painel vermelho insiste em aparecer mesmo com o <code>global-error.jsx</code> escrito. Confira o
+caminho: <code>app/global-error.jsx</code>. Se ele estiver em <code>app/produtos</code>, ou na raiz do
+projeto ao lado do <code>package.json</code>, o Next não o encontra e não reclama. É um erro silencioso, dos
+piores.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O botão de recarregar não faz nada</p>
+<p>Provavelmente o <code>"use client"</code> ficou de fora, e o navegador recebeu um componente sem
+interatividade. Outra causa comum é o <code>onClick={reset()}</code> com parênteses, que chama a função na
+montagem. Sem <code>"use client"</code> e com a função passada corretamente, o botão volta a funcionar.</p>
+</div>
+
+<h2>10. Testando o caminho de emergência</h2>
+<p>Este é o arquivo mais difícil de testar, porque o erro que ele cobre é raro e desaparece em
+desenvolvimento. O roteiro é curto e vale a pena: rode <code>npm run build</code>, suba com
+<code>npm start</code>, abra o site uma vez para confirmar que está tudo bem, depois plante um erro no
+<code>app/layout.jsx</code> — um <code>throw new Error("teste do documento")</code> na primeira linha do
+componente. Recarregue e veja o que acontece.</p>
+<p>O resultado esperado é o seu aviso, com <code>html</code>, <code>body</code>, a frase e o botão. Se
+aparecer tela branca, o problema está no arquivo: nome, caminho, <code>export default</code> ou as tags de
+documento. Se aparecer o texto sem estilo, você acertou o essencial e esqueceu o estilo — que é o item mais
+fácil de resolver. Depois do teste, apague o <code>throw</code> e rode o build de novo.</p>
+<p>Por último, uma conferência de inventário: o projeto deve ter <code>app/error.jsx</code> para as páginas,
+<code>app/not-found.jsx</code> para os endereços que não existem e <code>app/global-error.jsx</code> para o
+documento. Três arquivos, três públicos, nenhum deles opcional numa loja que vende de verdade. Com os três
+no lugar, você pode olhar para o painel vermelho do terminal sem pressa: o cliente, do outro lado, está
+vendo um aviso decente.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o documento de emergência</p>
+<div class="ex-code">"use <input data-answer="client">";
+
+export default function ErroGlobal({ error, reset }) {
+  return (
+    &lt;<input data-answer="html"> lang="pt-BR"&gt;
+      &lt;<input data-answer="body"> style={{ fontFamily: "system-ui" }}&gt;
+        &lt;h1&gt;A padaria está fora do ar por um instante&lt;/h1&gt;
+        &lt;button type="button" onClick={() =&gt; reset()}&gt;Recarregar&lt;/button&gt;
+      &lt;/<input data-answer="body">&gt;
+    &lt;/<input data-answer="html">&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: a primeira resposta é a diretiva que permite evento de clique; as outras duas são
+as tags de documento que o layout raiz escreveria — e que aqui são sua responsabilidade.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Onde o <code>global-error.jsx</code> precisa
+ficar?</p>
+<label><input type="radio" name="q1"> em cada pasta que tem <code>page.jsx</code></label>
+<label><input type="radio" name="q1"> em <code>app/global-error.jsx</code>, na raiz de <code>app</code></label>
+<label><input type="radio" name="q1"> na raiz do projeto, ao lado do <code>package.json</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Por que ele tem de devolver <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>?</p>
+<label><input type="radio" name="q2"> porque o React exige as duas tags em todo componente</label>
+<label><input type="radio" name="q2"> para o CSS global ser carregado automaticamente</label>
+<label><input type="radio" name="q2"> porque ele substitui o layout raiz, que era quem escrevia as duas</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Um erro estourou no <code>app/layout.jsx</code> raiz.
+Qual arquivo pode aparecer no lugar do documento?</p>
+<label><input type="radio" name="q3"> <code>app/global-error.jsx</code></label>
+<label><input type="radio" name="q3"> <code>app/error.jsx</code></label>
+<label><input type="radio" name="q3"> <code>app/not-found.jsx</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>O layout raiz é quem monta o documento: <code>&lt;html&gt;</code>, <code>&lt;head&gt;</code> e
+<code>&lt;body&gt;</code>, com o cabeçalho e as páginas dentro. Quando ele quebra, o <code>error.jsx</code>
+não tem como aparecer, porque mora dentro dele. Para esse caso existe o
+<code>app/global-error.jsx</code>: um documento de emergência, único por projeto, na raiz de
+<code>app</code>, que começa com <code>"use client"</code>, exporta um componente como padrão e escreve as
+tags de documento por conta própria. Ele recebe <code>error</code> e <code>reset</code> como o
+<code>error.jsx</code>, mas não pode contar com o layout, com o CSS global, com os componentes do projeto
+nem com busca de dados; o estilo vai no <code>style=</code>. Não substitui o layout raiz nem o
+<code>error.jsx</code>: é o último recurso, e verifica-se em produção, com <code>npm run build</code> e
+<code>npm start</code>. Com os três arquivos no lugar — <code>error.jsx</code>,
+<code>not-found.jsx</code> e <code>global-error.jsx</code> —, a padaria pode tropeçar sem fechar as portas.
+Na próxima aula o assunto muda de página para pedaço de página: <code>Suspense</code> e streaming, o jeito
+de mostrar a tela em partes em vez de esperar tudo.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

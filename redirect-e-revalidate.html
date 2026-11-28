@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>redirect e revalidate na action | Guia Next.js</title>
+<meta name="description" content="O que fazer depois de gravar: redirect para levar a pessoa à página certa e revalidatePath para jogar fora o cache — a ordem, os erros e o terminal.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><code>redirect</code> e <code>revalidate</code> na <span class="hl">action</span></h1>
+<p class="intro">A action da Ana já grava o pedido e já valida os campos. Falta o depois: o pedido é salvo, a
+página fica exatamente igual, e a Ana clica em “Finalizar” de novo com medo de não ter funcionado. Nesta aula
+ela aprende as duas linhas que fecham o ciclo de uma gravação — <code>redirect</code>, que leva a pessoa para a
+página certa, e <code>revalidatePath</code>, que joga fora o HTML velho da lista — e descobre por que a ordem
+entre elas, e o lugar do <code>try</code>, mudam tudo.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que uma action precisa fazer depois de gravar, e em que ordem.</li>
+  <li>Como o <code>redirect</code> funciona por dentro — e por que ele não é um <code>return</code>.</li>
+  <li>Como <code>revalidatePath</code> e <code>revalidateTag</code> limpam o cache.</li>
+  <li>Por que o <code>try/catch</code> em volta do <code>redirect</code> engole a navegação.</li>
+  <li>Como mandar o número do pedido adiante pela própria URL.</li>
+  <li>O que o terminal mostra quando uma action redireciona.</li>
+</ul>
+</div>
+
+<h2>1. Gravou, e agora?</h2>
+<p>Uma action que grava tem três momentos: antes, durante e depois. O antes é a validação. O durante é a
+gravação. O depois é o que a pessoa vê — e é o momento que quase todo mundo esquece. A Ana clica em
+“Finalizar”, o pedido é gravado no banco, a action devolve <code>{ ok: true }</code>, o React redesenha o
+formulário com o mesmo conteúdo de antes e nada, absolutamente nada, indica que algo aconteceu.</p>
+<p>Do ponto de vista técnico, deu tudo certo. Do ponto de vista de quem usa, deu errado. A tela não mudou, o
+botão continua habilitado, e o instinto manda clicar outra vez. Se a tabela de pedidos não tiver uma restrição
+de unicidade, o pedido entra duas vezes; se tiver, a segunda tentativa vira um erro que ninguém pediu.</p>
+<p>Resolver isso exige duas decisões separadas. A primeira é <em>para onde</em> a pessoa vai depois: o recibo,
+a lista de pedidos, a página de agradecimento. A segunda é <em>o que</em> da tela precisa ser recalculado: a
+lista que estava guardada, o total do dia, o estoque. O Next dá uma ferramenta para cada decisão, e elas têm
+nomes que você vai digitar em quase toda action do projeto: <code>redirect</code> e
+<code>revalidatePath</code>.</p>
+
+<h2>2. Duas ferramentas, dois papéis</h2>
+<p><code>redirect("/obrigado")</code> responde ao navegador com uma ordem de navegação: saia daqui e vá para
+essa página. É o mesmo que acontece quando você digita um endereço novo na barra — a página atual é trocada, o
+histórico ganha uma entrada e o formulário nunca é reenviado por acidente. Dentro de uma action, o Next usa o
+status <code>303</code>, que é o status certo para “terminei um POST, vá ver o resultado com um GET”.</p>
+<p><code>revalidatePath("/produtos")</code> não navega para lugar nenhum. Ele apaga o HTML que estava guardado
+daquela rota, para que a próxima visita seja montada de novo, com os dados de agora. É a diferença entre
+“mude de página” e “esqueça o que você tinha guardado desta página”. As duas coisas quase sempre andam juntas:
+você grava, joga fora o cache da lista e manda a pessoa para uma página nova.</p>
+
+<dl class="anatomy">
+<dt>redirect(destino)</dt>
+<dd>Vem de <code>next/navigation</code>. Recebe um caminho da própria aplicação (ou uma URL absoluta, para fora)
+e interrompe a execução da action naquele ponto. Numa Server Action, o navegador recebe <code>303</code> e vai
+buscar a página nova com um <code>GET</code>.</dd>
+<dt>revalidatePath(caminho)</dt>
+<dd>Vem de <code>next/cache</code>. Recebe o caminho de uma rota, como <code>"/produtos"</code>, e invalida o
+que estava em cache ali. A próxima visita é reconstruída. Nada acontece para quem está na tela neste
+instante.</dd>
+<dt>revalidateTag(nome)</dt>
+<dd>Vem de <code>next/cache</code>. Invalida tudo que foi marcado com aquela tag no <code>fetch</code>, em
+qualquer rota. É a versão por assunto, em vez de por endereço.</dd>
+<dt>redirect permanente</dt>
+<dd><code>permanentRedirect</code> faz o mesmo com status <code>308</code>, para quando o endereço antigo não
+volta mais — troca de nome de uma página, por exemplo.</dd>
+</dl>
+
+<h2>3. O <code>redirect</code> não é um <code>return</code></h2>
+<p>Esta é a ideia que destrava o resto da aula. Quando você chama <code>redirect</code>, a função
+<strong>lança</strong> um erro especial. Não é um <code>return</code> bonito: é um <code>throw</code>, com um
+objeto que o Next reconhece pelo campo <code>digest</code>, algo como
+<code>NEXT_REDIRECT;replace;/obrigado;303;</code>. O framework captura esse erro lá em cima, olha o destino e
+transforma a resposta em navegação.</p>
+<p>Por isso a linha seguinte ao <code>redirect</code> nunca roda. Por isso ele não pode ficar dentro de um
+<code>try/catch</code> comum: o seu <code>catch</code> captura o erro antes do Next e a navegação vira um
+objeto qualquer, que a sua função devolve como se fosse resultado. É um bug silencioso — não aparece no
+console, não aparece no terminal, só aparece na cara da Ana, que continua parada na mesma tela.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O <code>try/catch</code> engoliu o redirecionamento</p>
+<p>O código era <code>try { await gravar(); redirect("/obrigado"); } catch (erro) { return { erro: "falhou" };
+}</code>. O redirect lançou, o catch pegou, e a pessoa viu “falhou” com o pedido gravado. Conserto: gravar
+dentro do <code>try</code>, sair dele, e só então redirecionar. O <code>redirect</code> fica sempre na última
+linha, fora de qualquer <code>catch</code>.</p>
+</div>
+
+<p>A caixa abaixo mostra o mecanismo em miniatura, sem esconder nada. A função <code>redirecionar</code> lança
+um erro marcado com <code>digest</code>, exatamente como o <code>redirect</code> do Next faz. A página tem um
+<code>try/catch</code> que faz o papel do framework: se o erro chegar até lá, é sinal de que a navegação vai
+acontecer. No app de verdade você nunca escreve esse <code>catch</code> — quem escreve é o Next.</p>
+
+<div class="trynext" data-goal="texto:Indo para /obrigado">
+  <p class="try-task">O <code>try/catch</code> da action capturou o redirecionamento e o transformou num dado
+  qualquer: a página diz que a action devolveu <code>NEXT_REDIRECT</code> e a Ana continua parada. Tire o
+  redirecionamento de dentro do <code>catch</code> para o erro chegar ao framework.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+function redirecionar(destino) {
+  const erro = new Error("NEXT_REDIRECT");
+  erro.digest = "NEXT_REDIRECT;" + destino;
+  throw erro;
+}
+
+async function finalizarPedido() {
+  "use server";
+  try {
+    redirecionar("/obrigado");
+  } catch (erro) {
+    return { resultado: erro.digest };
+  }
+}
+
+export default async function Pedido() {
+  try {
+    const estado = await finalizarPedido();
+    return &lt;p&gt;A action devolveu: {estado.resultado}&lt;/p&gt;;
+  } catch (erro) {
+    return &lt;p&gt;Indo para {erro.digest.split(";")[1]}&lt;/p&gt;;
+  }
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /pedido
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedido ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;A action devolveu: NEXT_REDIRECT;/obrigado&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+function redirecionar(destino) {
+  const erro = new Error("NEXT_REDIRECT");
+  erro.digest = "NEXT_REDIRECT;" + destino;
+  throw erro;
+}
+
+async function finalizarPedido() {
+  "use server";
+  redirecionar("/obrigado");
+}
+
+export default async function Pedido() {
+  try {
+    const estado = await finalizarPedido();
+    return &lt;p&gt;A action devolveu: {estado.resultado}&lt;/p&gt;;
+  } catch (erro) {
+    return &lt;p&gt;Indo para {erro.digest.split(";")[1]}&lt;/p&gt;;
+  }
+}</pre>
+</div>
+
+<h2>4. A action completa</h2>
+<p>Junte as peças na ordem em que elas devem acontecer: valida, grava, revalida, redireciona. A validação
+devolve objeto; da gravação para baixo, ou tudo dá certo e a função termina com o <code>redirect</code>, ou
+algo inesperado acontece e sobe como exceção para o <code>error.jsx</code>.</p>
+
+<pre class="file" data-file="app/pedido/acoes.js">"use server";
+
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+
+export async function finalizarPedido(anterior, formData) {
+  const nome = String(formData.get("nome") || "").trim();
+
+  if (!nome) {
+    return { ok: false, erro: "Informe o nome do pedido" };
+  }
+
+  const pedido = await gravarNoBanco({ nome });
+
+  revalidatePath("/pedidos");
+  revalidatePath("/pedido/" + pedido.id);
+
+  redirect("/obrigado?pedido=" + pedido.id);
+}</pre>
+
+<p>Leia a última linha como uma frase: “acabou, não tenho mais nada para devolver, leve a pessoa para
+lá”. Não existe <code>return</code> depois dela, e se existisse não rodaria. Repare também que revalidamos
+<em>duas</em> rotas: a lista de pedidos, porque ganhou um item, e a página daquele pedido, porque ela pode ter
+sido visitada antes de existir. Revalidar caminho que nunca foi visitado não custa nada.</p>
+
+<div class="trynext" data-goal="rota:/obrigado;;rota:/pedido/[id]">
+  <p class="try-task">A action redireciona para <code>/obrigado</code> e para <code>/pedido/[id]</code>, mas
+  nenhuma das duas páginas existe — o redirect cairia num 404. Crie as duas rotas de destino.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+export default function Pedido() {
+  return (
+    &lt;form action="/pedido" method="post"&gt;
+      &lt;input name="nome" defaultValue="Pão francês" /&gt;
+      &lt;button type="submit"&gt;Finalizar pedido&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /pedido
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedido ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form action="/pedido" method="post"&gt;&lt;input name="nome" value="Pão francês"/&gt;&lt;button type="submit"&gt;Finalizar pedido&lt;/button&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/obrigado/page.jsx
+export default function Obrigado() {
+  return &lt;h1&gt;Obrigado pelo pedido!&lt;/h1&gt;;
+}
+
+// app/pedido/[id]/page.jsx
+export default async function Recibo({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Pedido {id}&lt;/h1&gt;;
+}
+
+// app/pedido/page.jsx
+export default function Pedido() {
+  return (
+    &lt;form action="/pedido" method="post"&gt;
+      &lt;input name="nome" defaultValue="Pão francês" /&gt;
+      &lt;button type="submit"&gt;Finalizar pedido&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<p>A tabela de rotas da caixa mostra o resultado: <code>/obrigado</code> e <code>/pedido/[id]</code> entram na
+lista, uma estática e uma dinâmica. É exatamente essa lista que o <code>next build</code> imprime, e é nela que
+você confere se o destino do <code>redirect</code> existe antes de descobrir em produção.</p>
+
+<h2>5. <code>revalidatePath</code>: esquecer o HTML guardado</h2>
+<p>O Next guarda o resultado das páginas que não dependem de nada por requisição. Guardar é o que faz o site ser
+rápido: em vez de consultar o banco a cada visita, ele entrega o HTML que já montou. O problema é óbvio — quando
+o dado muda, o HTML guardado fica mentindo. <code>revalidatePath("/produtos")</code> é a ordem de jogar fora
+justamente aquele HTML.</p>
+<p>O nome do caminho tem de ser o endereço da rota, sem domínio e sem barra no fim: <code>"/produtos"</code>,
+<code>"/pedidos"</code>, <code>"/pedido/42"</code>. Caminho errado não dá erro: simplesmente não invalida
+nada, e você passa a tarde convencido de que o cache é que está quebrado. Um jeito de conferir é revalidar no
+ponto mais alto da árvore — <code>revalidatePath("/", "layout")</code> — e ver se o problema desaparece; se
+desaparecer, o caminho que você usava estava errado.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Função</th><th>O que invalida</th><th>Quando usar</th><th>Efeito na tela atual</th></tr></thead>
+<tbody>
+<tr><td><code>revalidatePath("/produtos")</code></td><td>a rota <code>/produtos</code></td><td>depois de gravar algo que ela mostra</td><td>nenhum; vale na próxima visita</td></tr>
+<tr><td><code>revalidatePath("/", "layout")</code></td><td>todas as rotas abaixo</td><td>mudança que afeta o site inteiro</td><td>nenhum</td></tr>
+<tr><td><code>revalidateTag("produtos")</code></td><td>tudo marcado com a tag</td><td>o mesmo dado em várias rotas</td><td>nenhum</td></tr>
+<tr><td><code>redirect("/obrigado")</code></td><td>nada: navega</td><td>depois de revalidar</td><td>troca de página imediata</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. A ordem: gravar, revalidar, redirecionar</h2>
+<p>A ordem não é estilo, é necessidade. Se você revalidar antes de gravar, a página é reconstruída com o dado
+velho e o cache guarda a mentira de novo. Se você redirecionar antes de revalidar, o redirect lança o erro
+especial e a linha seguinte nunca roda: a pessoa chega na lista e encontra o HTML antigo. A sequência correta é
+sempre <strong>gravar → revalidar → redirecionar</strong>.</p>
+<p>Essa última lição é mais fácil de lembrar com a imagem certa: revalidar é jogar a foto velha no lixo;
+redirecionar é levar a pessoa para tirar a foto nova. Se você levar a pessoa primeiro, ela chega e encontra a
+foto velha ainda na parede.</p>
+
+<div class="trynext" data-goal="texto:Pão de queijo">
+  <p class="try-task">A lista da caixa é a foto velha: foi montada antes de o pão de queijo entrar no catálogo.
+  Depois de um <code>revalidatePath("/produtos")</code>, a página é montada de novo com os dados atuais. Troque
+  a fonte da lista e mostre o produto novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+const noBanco = ["Pão francês", "Pão de queijo"];
+const htmlGuardado = ["Pão francês"];
+
+export default function Produtos() {
+  return (
+    &lt;ul&gt;
+      {htmlGuardado.map((nome) =&gt; (
+        &lt;li key={nome}&gt;{nome}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+const noBanco = ["Pão francês", "Pão de queijo"];
+const htmlGuardado = ["Pão francês"];
+
+export default function Produtos() {
+  return (
+    &lt;ul&gt;
+      {noBanco.map((nome) =&gt; (
+        &lt;li key={nome}&gt;{nome}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. Passando o número do pedido pela URL</h2>
+<p>Depois de finalizar, a Ana quer ver o recibo daquele pedido, não uma página genérica de agradecimento. O
+número precisa viajar até lá, e o jeito mais simples é a própria URL:
+<code>redirect("/obrigado?pedido=" + pedido.id)</code>. Quem recebe lê com
+<code>searchParams</code> e mostra o recibo certo.</p>
+<p>Montar a URL na mão funciona e é o que você vai fazer no começo. Quando a URL tem muitos valores, vale
+lembrar que o <code>?</code> separa o caminho dos parâmetros e que valores precisam de
+<code>encodeURIComponent</code> para não quebrar em acento ou espaço. Para um número de pedido, não há
+problema.</p>
+
+<div class="trynext" data-goal="texto:/obrigado?pedido=42">
+  <p class="try-task">A função de destino devolve sempre a mesma página, sem o número. Faça ela levar o
+  <code>id</code> do pedido na URL, como em <code>/obrigado?pedido=42</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+function destinoDoPedido(id) {
+  return "/obrigado";
+}
+
+export default function Pedido() {
+  const id = 42;
+  return &lt;p&gt;Depois de salvar, a action leva para {destinoDoPedido(id)}&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /pedido
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedido ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Depois de salvar, a action leva para /obrigado&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+function destinoDoPedido(id) {
+  return "/obrigado?pedido=" + id;
+}
+
+export default function Pedido() {
+  const id = 42;
+  return &lt;p&gt;Depois de salvar, a action leva para {destinoDoPedido(id)}&lt;/p&gt;;
+}</pre>
+</div>
+
+<h2>8. Depois do <code>redirect</code> nada acontece</h2>
+<p>Como o <code>redirect</code> lança, toda linha escrita depois dele é código morto. Isso parece inofensivo e
+não é: o compilador aceita, o editor não reclama, e você fica com a impressão de que uma linha importante está
+rodando. O caso clássico é devolver o resultado depois de redirecionar, “para a tela mostrar a mensagem de
+sucesso”. A tela nunca mostra.</p>
+<p>A regra prática que evita o problema: <code>redirect</code> é a última instrução da função. Se você sentiu
+vontade de escrever algo depois dele, o que você quer é <code>return</code> — e aí a página não navega, mostra
+o resultado. As duas coisas juntas não existem.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A mensagem de sucesso nunca apareceu</p>
+<p>O código era <code>redirect("/pedidos"); return { ok: true };</code>. A pessoa era levada para a lista e a
+mensagem “Pedido salvo” jamais era desenhada, porque o retorno ficou depois do <code>throw</code>. Se você quer
+a mensagem, use <code>redirect("/pedidos?salvo=1")</code> e leia o parâmetro na página de destino.</p>
+</div>
+
+<h2>9. Onde essas funções não funcionam</h2>
+<p><code>redirect</code> pode ser chamado em Server Component, em Route Handler e em Server Action — mas não
+dentro de um componente passado para o navegador por um evento de clique no cliente. Ali quem manda é o
+<code>useRouter</code>. Já o <code>revalidatePath</code> só existe no servidor: chamá-lo num arquivo com
+<code>"use client"</code> nem compila.</p>
+<p>Existe ainda um mal-entendido comum sobre o cache: em rotas que são sempre dinâmicas — as que usam
+<code>cookies()</code> ou <code>headers()</code>, por exemplo —, não há HTML guardado para jogar fora, e o
+<code>revalidatePath</code> não tem efeito visível. Ele não faz mal, só não faz nada. Saber disso economiza
+meia hora de investigação quando “a revalidação não funciona”.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Causa</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>a pessoa continua na mesma página</td><td><code>redirect</code> dentro do <code>try</code></td><td>redirecionar fora do <code>catch</code></td></tr>
+<tr><td>a lista mostra dado velho</td><td>faltou <code>revalidatePath</code> ou o caminho está errado</td><td>revalidar o caminho exato, depois de gravar</td></tr>
+<tr><td>mensagem de sucesso não aparece</td><td>código depois do <code>redirect</code></td><td>passar a mensagem pela URL</td></tr>
+<tr><td>a revalidação parece não fazer nada</td><td>a rota é dinâmica e não tem cache</td><td>nada a fazer: não há o que invalidar</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">Revalidar o caminho errado</p>
+<p>O código dizia <code>revalidatePath("/produto")</code> e a rota era <code>/produtos</code>, no plural. Nenhum
+erro, nenhum aviso, e a lista continuou velha. Revalidar caminho inexistente é uma operação silenciosa: vale a
+pena conferir a grafia olhando a pasta dentro de <code>app</code>, que é a fonte da verdade do endereço.</p>
+</div>
+
+<h2>10. O que o terminal mostra</h2>
+<p>Quando a action redireciona, o terminal muda de cara. O <code>POST</code> volta com código
+<code>303</code>, não com <code>200</code>, e logo abaixo aparece o <code>GET</code> da página de destino. Essa
+dupla é a assinatura do redirect: o navegador enviou o formulário, recebeu a ordem de ir para outro lugar e foi
+buscar a página nova.</p>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.3s
+ ✓ Compiled /pedido in 402ms
+
+ POST /pedido 303 in 58ms
+ GET /obrigado?pedido=42 200 in 21ms
+ GET /pedidos 200 in 16ms
+</pre>
+
+<p>A primeira linha é o envio; as duas seguintes são as visitas que ele provocou. Se você revalidou
+<code>/pedidos</code> e a lista era estática, o <code>GET /pedidos</code> que vem depois mostra o HTML novo. E se
+a linha do <code>GET /obrigado</code> não aparecer, a navegação não aconteceu: quase sempre é o
+<code>redirect</code> engolido por um <code>catch</code>.</p>
+
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /obrigado
+├ ○ /pedido
+└ ƒ /pedido/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+
+<p>Repare na diferença entre <code>/obrigado</code> e <code>/pedido/[id]</code>. A primeira é sempre a mesma
+página e pode ser montada no build; a segunda depende do número que vier na URL, e por isso é dinâmica. Uma
+<code>revalidatePath</code> faz sentido para a primeira; para a segunda, cada visita já monta o HTML do zero.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a action que fecha o pedido</p>
+<div class="ex-code">import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+
+export async function finalizarPedido(anterior, formData) {
+  const nome = String(formData.get("nome") || "").trim();
+
+  if (!nome) {
+    return { ok: false, erro: "Informe o nome do pedido" };
+  }
+
+  const pedido = await gravarNoBanco({ nome });
+
+  <input data-answer="revalidatePath">("/pedidos");
+  <input data-answer="redirect">("/obrigado?pedido=" + pedido.id);
+}</div>
+<p class="ex-dica">Dica: a primeira função vem de <code>next/cache</code> e joga fora o HTML guardado; a segunda
+vem de <code>next/navigation</code> e leva a pessoa para o recibo. Repare que a revalidação vem antes, porque
+depois do redirect nada mais roda.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o <code>redirect</code> faz por dentro?</p>
+<label><input type="radio" name="q1"> devolve um objeto que a tela lê</label>
+<label><input type="radio" name="q1"> lança um erro especial que o Next captura</label>
+<label><input type="radio" name="q1"> recarrega a página com <code>location.reload</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual é a ordem correta dentro da action?</p>
+<label><input type="radio" name="q2"> redirecionar, revalidar, gravar</label>
+<label><input type="radio" name="q2"> revalidar, redirecionar, gravar</label>
+<label><input type="radio" name="q2"> gravar, revalidar, redirecionar</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que <code>revalidatePath("/produtos")</code> invalida?</p>
+<label><input type="radio" name="q3"> o HTML guardado da rota <code>/produtos</code></label>
+<label><input type="radio" name="q3"> todas as rotas do site</label>
+<label><input type="radio" name="q3"> o cache do navegador de quem está na tela</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Depois de gravar, uma action tem duas decisões: para onde ir e o que recalcular. O
+<code>redirect("/destino")</code>, vindo de <code>next/navigation</code>, navega — e navega lançando um erro
+especial, por isso nunca pode ficar dentro de um <code>try/catch</code> e nunca tem código útil depois dele. O
+<code>revalidatePath("/rota")</code>, vindo de <code>next/cache</code>, joga fora o HTML guardado daquela rota
+para que a próxima visita seja montada com os dados de agora; <code>revalidateTag</code> faz o mesmo por
+assunto. A ordem é sempre gravar, revalidar, redirecionar. No terminal, o redirect aparece como um
+<code>POST 303</code> seguido do <code>GET</code> da página de destino. Na próxima aula a action recebe um tipo
+de dado que não é texto: o arquivo que a Ana envia junto com o pedido.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

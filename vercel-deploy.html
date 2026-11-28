@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploy na Vercel | Guia Next.js</title>
+<meta name="description" content="Deploy na Vercel do projeto da padaria da Ana: build local, variáveis de ambiente, domínio, previews, cache em produção e os erros que aparecem no primeiro deploy.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Deploy na <span class="hl">Vercel</span></h1>
+<p class="intro">O site da padaria funciona no notebook da Ana: <code>npm run dev</code>, tudo no lugar, o pão
+aparecendo. Mas ninguém além dela consegue abrir. Nesta aula ela tira o projeto de
+<code>/home/ana/padaria</code> e coloca no ar com endereço de verdade e cadeado de HTTPS, sem administrar
+servidor nenhum. O caminho tem quatro paradas — o build passar em casa, as variáveis de ambiente, o primeiro
+deploy e o domínio — e uma porção de erros que todo mundo encontra na primeira vez. Vamos por ordem.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que exatamente a Vercel faz com o seu projeto quando você conecta o repositório.</li>
+  <li>Como garantir que o build passa antes de culpar a plataforma.</li>
+  <li>Como lidar com variáveis de ambiente e o que é <code>NEXT_PUBLIC_</code>.</li>
+  <li>Como o endereço de produção, os previews e o domínio próprio se organizam.</li>
+  <li>O que muda no cache e no banco quando o app sai do notebook.</li>
+  <li>Como ler o log de um deploy que falhou e o que fazer com cada erro comum.</li>
+</ul>
+</div>
+
+<h2>1. O que a Vercel faz com o seu projeto</h2>
+<p>Publicar na Vercel não é “copiar a pasta para um servidor”. Você conecta um repositório Git e a
+plataforma faz três coisas a cada envio: instala as dependências, roda o build
+(<code>npm run build</code>, que chama o <code>next build</code>) e publica o resultado. O que sai do build é
+uma mistura de arquivos estáticos servidos por CDN e funções que rodam sob demanda para as rotas
+dinâmicas.</p>
+<p>Para o Next, essa divisão já vem pronta do que você escreveu nas aulas anteriores. Cada rota
+<code>○</code> ou <code>◐</code> vira arquivo estático na borda; cada rota <code>ƒ</code> vira uma função que
+acorda quando alguém pede. Você não escolhe isso no painel: o build decide, e a tabela de rotas é o
+contrato.</p>
+<p>É importante entender o que <em>não</em> existe ali: não há um servidor seu ligado 24 horas, não há disco
+que guarda o que você escreveu e não há processo que fica rodando de um pedido para o outro. Isso muda
+decisões de arquitetura — e é o assunto da seção 7.</p>
+
+<h2>2. Antes de subir: o build tem de passar em casa</h2>
+<p>O erro mais comum do primeiro deploy é o build que nunca foi rodado localmente. No
+<code>next dev</code> o Next é tolerante: compila o que você abriu, resolve o que dá e mostra o erro só
+quando a página é visitada. No <code>next build</code> ele compila <em>tudo</em>, todas as rotas, todos os
+caminhos. Uma importação quebrada numa página que você nunca abriu derruba o deploy inteiro.</p>
+<pre class="term">$ cd /home/ana/padaria
+$ npm run build
+
+  ▲ Next.js 16.4.6
+
+ ✓ Compiled successfully in 2.1s
+ ✓ Generating static pages (5/5)
+
+Route (app)
+┌ ○ /
+├ ◐ /produtos/[id]
+└ ○ /_not-found
+</pre>
+<p>Se essa saída aparecer, o deploy tem boas chances. Se ela parar com erro, conserte ali — não vale a pena
+descobrir no painel da Vercel, onde cada tentativa custa um ciclo de espera. Depois do build, rode
+<code>npm start</code> e clique nas páginas principais: é a última chance de ver o app como o visitante vai
+ver.</p>
+<p>Duas checagens que economizam tempo: confirme a versão do Node (a Vercel usa a que você indicar no
+<code>package.json</code>, no campo <code>engines</code>) e confirme que o <code>.gitignore</code> tem
+<code>node_modules</code>, <code>.next</code> e <code>.env.local</code>. Subir o
+<code>node_modules</code> para o repositório é o clássico “funciona na minha máquina” ao contrário.</p>
+
+<h2>3. Variáveis de ambiente: as chaves que não vão para o Git</h2>
+<p>A padaria precisa de duas chaves: a URL do banco e uma chave de acesso ao serviço de e-mail. Nenhuma das
+duas pode estar no código. No notebook da Ana elas moram em <code>.env.local</code>, que está no
+<code>.gitignore</code>; na Vercel, elas moram nas configurações do projeto, por ambiente — produção,
+preview e desenvolvimento.</p>
+<p>A regra do prefixo é a que mais confunde. Uma variável chamada <code>NEXT_PUBLIC_LOJA</code> é embutida no
+JavaScript que vai para o navegador: qualquer pessoa pode lê-la. Uma variável chamada
+<code>DATABASE_URL</code> fica só no servidor. Ou seja: <code>NEXT_PUBLIC_</code> é para informação pública
+(o nome da loja, a URL da API pública), nunca para segredo. Chave de banco com prefixo público é vazamento
+com data marcada.</p>
+<p>E um detalhe operacional que gera confusão: variável de ambiente é lida no build e no início das funções.
+Se você adicionar ou mudar uma, precisa de um novo deploy para valer. Trocar o valor no painel e recarregar
+a página não muda nada — e é aí que nasce o “coloquei a variável e continua falando que falta”.</p>
+
+<dl class="anatomy">
+<dt>build</dt>
+<dd>A etapa que compila o projeto na Vercel. Se ela falha, nada é publicado — e o log aponta o arquivo e a
+linha.</dd>
+<dt>deployment</dt>
+<dd>Uma publicação do resultado do build, com URL própria e imutável. Todo envio cria uma.</dd>
+<dt>preview</dt>
+<dd>Deployment de uma branch ou pull request. Tem URL separada, ambiente separado e não é o site oficial.</dd>
+<dt>domínio</dt>
+<dd>O endereço que o cliente digita. Precisa apontar para a Vercel por DNS; o certificado HTTPS é automático.</dd>
+<dt>função</dt>
+<dd>O pedaço de servidor que roda quando alguém pede uma rota dinâmica. Acorda, responde e dorme.</dd>
+</dl>
+
+<h2>4. O primeiro deploy, passo a passo</h2>
+<p>O caminho mais curto é pelo Git. Crie um repositório (GitHub, GitLab ou Bitbucket), envie o projeto e
+conecte esse repositório na Vercel. A plataforma reconhece o Next sozinha: comando de build
+<code>next build</code>, pasta de saída <code>.next</code>, versão de Node do projeto. Você não precisa
+configurar nada disso no começo.</p>
+<p>Se preferir a linha de comando, o fluxo é o mesmo por baixo: instalar a CLI, entrar na conta, rodar
+<code>vercel</code> para um preview e <code>vercel --prod</code> para produção. A CLI é útil para checar
+variáveis de ambiente e ver logs, mas o dia a dia fica melhor com o repositório conectado: cada
+<code>git push</code> gera um deploy sem você fazer nada.</p>
+<pre class="term">$ npm i -g vercel
+$ vercel login
+$ vercel            # cria um preview com URL própria
+$ vercel --prod     # publica em produção
+
+Vercel CLI 48.2.1
+🔍  Inspect: https://vercel.com/ana-padaria/padaria/8Kd2x
+✅  Production: https://padaria-ana.vercel.app [2s]
+</pre>
+<p>Depois do primeiro deploy, visite a URL que a plataforma devolve — algo como
+<code>padaria-ana.vercel.app</code>. Abra as páginas, teste o formulário, confira se as imagens carregam. Esse
+endereço é o seu ambiente de produção de mentira: serve para provar que tudo funciona antes de apontar o
+domínio de verdade.</p>
+
+<h2>5. Domínio próprio e HTTPS</h2>
+<p>O endereço <code>*.vercel.app</code> funciona, mas não é o que o cliente digita. Na padaria, o domínio é
+<code>loja.test</code> — e o caminho é: adicionar o domínio no projeto, criar os registros de DNS que a
+plataforma indicar e esperar a propagação. Para o domínio raiz, geralmente um registro <code>A</code>; para
+<code>www</code>, um <code>CNAME</code>. O certificado HTTPS é emitido sozinho depois que o DNS resolve.</p>
+<p>Duas decisões para tomar de uma vez: qual dos dois endereços é o oficial (<code>loja.test</code> ou
+<code>www.loja.test</code>) e para onde o outro redireciona. Ter os dois servindo a mesma página sem
+redirecionamento divide a reputação do site nos buscadores e confunde quem compartilha o link. Escolha um,
+redirecione o outro com status 301.</p>
+<p>Enquanto o DNS propaga — e pode levar horas — o site continua funcionando na URL da Vercel. Não apague
+nada, não mexa no projeto: só espere e confira com <code>dig loja.test</code> ou com um serviço de consulta
+de DNS.</p>
+
+<div class="trynext" data-goal="texto:&lt;title&gt;Padaria da Ana — pão quentinho todo dia&lt;/title&gt;;;texto:canonical;;texto:https://loja.test/produtos/7" data-rota="/produtos/7">
+  <p class="try-task">A página de produto está no ar, mas o título da aba é o genérico do Next e não há
+  endereço canônico — o buscador não sabe qual URL é a oficial. Coloque o título no layout e o
+  <code>canonical</code> com o endereço absoluto do produto 7.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Produto {id}&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Produto [id]&lt;/h1&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;head&gt;
+        &lt;title&gt;Padaria da Ana — pão quentinho todo dia&lt;/title&gt;
+      &lt;/head&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return (
+    &lt;main&gt;
+      &lt;link rel="canonical" href={"https://loja.test/produtos/" + id} /&gt;
+      &lt;h1&gt;Produto {id}&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare que o <code>canonical</code> usa endereço absoluto, com <code>https://</code> e domínio. Em
+produção, caminho relativo não serve para isso nem para as imagens de compartilhamento: quem lê é o robô do
+buscador ou o aplicativo de mensagem, não o seu navegador. É por isso que projetos sérios definem uma
+constante de endereço base logo no começo.</p>
+
+<h2>6. Previews: o deploy que ninguém vê</h2>
+<p>Todo envio que não é para a branch principal gera um <em>preview</em>: uma URL própria, um ambiente
+próprio, um build próprio. É a melhor invenção da plataforma para quem trabalha sozinho ou em time pequeno,
+porque permite mostrar uma mudança para o padeiro antes de publicar: “olha a página nova, o preço está
+assim?”. Se ele aprovar, você junta na principal e o deploy de produção acontece.</p>
+<p>Dois cuidados com previews. O primeiro é que eles têm acesso às variáveis de ambiente do ambiente
+“Preview”, que podem apontar para um banco de testes — não para o banco de produção. O segundo é que preview
+é público por padrão: quem tiver o link entra. Se o preview tiver dado de cliente, proteja com a
+autenticação de preview da plataforma, ou trabalhe com dados falsos.</p>
+<p>Uma boa prática que a Ana adotou: nenhum preview deve ser indexado por buscador. Isso se resolve com uma
+meta <code>robots</code> de <code>noindex</code> que só aparece nos previews. É o que a caixa abaixo
+exercita.</p>
+
+<div class="trynext" data-goal="texto:&lt;meta name=&quot;robots&quot; content=&quot;noindex&quot;/&gt;">
+  <p class="try-task">Esta é a versão de preview da padaria, e ela precisa ficar fora do Google. Faça o
+  layout emitir <code>&lt;meta name="robots" content="noindex"&gt;</code> quando
+  <code>ehPreview</code> for verdadeiro.</p>
+<pre class="jsx">// app/layout.jsx
+const ehPreview = true;
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;head&gt;
+        &lt;title&gt;Padaria da Ana&lt;/title&gt;
+      &lt;/head&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Preview da padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;title&gt;Padaria da Ana&lt;/title&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Preview da padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+const ehPreview = true;
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;head&gt;
+        &lt;title&gt;Padaria da Ana&lt;/title&gt;
+        {ehPreview ? &lt;meta name="robots" content="noindex" /&gt; : null}
+      &lt;/head&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Preview da padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>No projeto de verdade, <code>ehPreview</code> não é uma constante escrita à mão: ela vem do ambiente
+(<code>process.env.VERCEL_ENV</code> é <code>preview</code> nas branches, <code>production</code> na
+principal). A forma é a mesma; muda a origem do valor. E, se esse <code>noindex</code> vazar para produção,
+o site sai do Google — é o cenário da seção 9.</p>
+
+<h2>7. O que muda no cache e no banco em produção</h2>
+<p>No notebook, o app é um processo só, com memória que dura o dia inteiro. Na Vercel, cada pedido pode cair
+em uma instância diferente, criada e destruída sem aviso. Duas consequências diretas: cache em memória não é
+compartilhado entre instâncias e não sobrevive de um pedido para o outro; e qualquer coisa que você “guardou
+no servidor” pode simplesmente desaparecer.</p>
+<p>O cache que interessa em produção é o que a plataforma guarda fora da instância. A diretiva
+<code>'use cache'</code> com o cache remoto configurado atende várias instâncias; a invalidação por tag
+alcança todas. Se você depender do cache de memória local, vai ver o clássico valor que alterna entre uma
+visita e outra — cada instância com a sua cópia.</p>
+<p>Banco segue a mesma lógica. Banco de arquivo (um <code>.db</code> dentro do projeto) não funciona: o
+sistema de arquivos da função é somente leitura, com exceção de uma pasta temporária que não é compartilhada
+nem permanente. Para produzir de verdade, o caminho é um banco gerenciado, acessado por URL e senha nas
+variáveis de ambiente.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O banco de arquivo que evaporou</p>
+<p>No notebook, a padaria usava um arquivo SQLite em <code>dados/loja.db</code> e tudo funcionava. No
+primeiro deploy, a página abriu vazia: a função não tinha permissão de escrita e, mesmo se tivesse, o arquivo
+não existiria na instância seguinte. O conserto não foi “dar permissão”: foi trocar por um banco gerenciado,
+com a URL guardada em <code>DATABASE_URL</code>. Regra prática: se o dado precisa existir amanhã, ele não
+pode morar no sistema de arquivos da função.</p>
+</div>
+
+<h2>8. Funções, limites e rotinas</h2>
+<p>Na Vercel, cada rota dinâmica vira uma função com tempo limite, memória limitada e início a frio. Início a
+frio é o tempo que a função leva para acordar depois de um período parada: alguns milissegundos, às vezes
+mais. Não é um problema para a maioria das páginas, mas é uma razão a mais para preferir estático e cache
+onde der.</p>
+<p>Tarefas longas não cabem dentro de uma resposta HTTP. Exportar um relatório de um ano, enviar mil e-mails
+ou processar um vídeo precisam de um serviço de fila ou de uma tarefa agendada — a plataforma tem o dela, e o
+desenho é sempre parecido: o pedido dispara, a tarefa roda fora, o resultado aparece depois.</p>
+<p>Para saber se o site está de pé, a Ana criou uma rota de saúde: um endereço que devolve um JSON curto
+dizendo “ok”. Serve para monitoramento, para teste depois do deploy e para o primeiro diagnóstico quando
+alguém liga reclamando. É uma rota de servidor, não uma página — e ela aparece na tabela de rotas do build
+como qualquer outra.</p>
+
+<div class="trynext" data-goal="rota:/api/saude;;texto:Padaria da Ana">
+  <p class="try-task">Crie a rota de saúde em <code>/api/saude</code>, que devolve <code>{ ok: true }</code>
+  em JSON, e mantenha a home da padaria funcionando. Depois rode: o endereço novo tem de aparecer na tabela
+  de rotas.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/api/saude/route.js
+export async function GET() {
+  return Response.json({ ok: true, loja: "padaria" });
+}</pre>
+</div>
+
+<h2>9. Os erros do primeiro deploy</h2>
+<p>Existe um pequeno catálogo de falhas que aparecem em quase todo primeiro deploy, e cada uma tem um lugar
+certo para olhar. O primeiro grupo é de build: importação que não existe, arquivo com nome errado, erro de
+tipo. O log do build diz o arquivo e a linha; o conserto é local e você pode reproduzir com
+<code>npm run build</code>.</p>
+<p>O segundo grupo é de ambiente: a função sobe, mas falta <code>DATABASE_URL</code>, ou a chave foi colada
+com um espaço no fim. O sintoma é uma página de erro em produção e nada no build. Confira a variável no
+painel, no ambiente certo, e lembre que mudança de variável exige novo deploy.</p>
+<p>O terceiro grupo é o que a Ana mais temeu: tudo funciona, menos o que depende de tempo. Uma página que lê
+<code>cookies()</code> no topo ou busca dado fora de um <code>&lt;Suspense&gt;</code> com os Cache Components
+ligados passa no <code>next dev</code> e falha no build de produção. A mensagem fala de dado não cacheado
+fora de <code>&lt;Suspense&gt;</code>; o conserto é o da aula de PPR — envolver ou cachear.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A variável que só existia em produção</p>
+<p>A padaria funcionava no domínio oficial e dava erro em todo preview: “não foi possível conectar ao banco”.
+A causa não era o banco — era a variável <code>DATABASE_URL</code>, cadastrada apenas no ambiente de
+produção. A Vercel separa os ambientes de propósito, para um teste nunca escrever no banco de verdade. O
+conserto foi cadastrar a variável também em preview, apontando para o banco de testes, e refazer o deploy (o
+valor só entra em um build novo).</p>
+</div>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Erro no deploy</th><th>Onde olhar</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>“Module not found”</td><td>log do build, arquivo indicado</td><td>caminho, nome ou dependência faltando no <code>package.json</code></td></tr>
+<tr><td>“Environment variable not found”</td><td>variáveis do projeto, ambiente certo</td><td>criar a variável e refazer o deploy</td></tr>
+<tr><td>dado não cacheado fora de <code>&lt;Suspense&gt;</code></td><td>log do build, rota indicada</td><td>envolver o componente ou marcar a função com <code>'use cache'</code></td></tr>
+<tr><td>função demora demais e é encerrada</td><td>log da função, tempo</td><td>cachear, paginar, mover para tarefa assíncrona</td></tr>
+<tr><td>erro de conexão com o banco</td><td>log da função</td><td>URL, rede do banco e limite de conexões</td></tr>
+<tr><td>domínio abre sem HTTPS</td><td>DNS e status do domínio</td><td>aguardar a emissão do certificado ou corrigir o registro</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O site que sumiu do Google</p>
+<p>Para proteger os previews, alguém colocou a meta <code>noindex</code> no layout sem condição. Duas semanas
+depois, a padaria não aparecia em busca nenhuma. O diagnóstico foi rápido: <code>curl</code> na home de
+produção e lá estava o <code>noindex</code>. O conserto levou um minuto; o estrago, meses de paciência até o
+buscador voltar a rastrear. Meta de ambiente precisa de condição, e condição precisa de teste.</p>
+</div>
+
+<h2>10. O checklist de lançamento</h2>
+<p>Antes de apontar o domínio, passe por esta lista. Ela não é burocracia: cada item já foi a causa de um
+lançamento ruim em algum lugar.</p>
+<ol class="passo">
+<li><code>npm run build</code> passa sem aviso e <code>npm start</code> abre as páginas principais.</li>
+<li>Nenhum segredo no repositório; <code>.env.local</code> está no <code>.gitignore</code>.</li>
+<li>As variáveis existem nos três ambientes e nenhuma com <code>NEXT_PUBLIC_</code> carrega segredo.</li>
+<li>O banco é gerenciado, e não um arquivo dentro do projeto.</li>
+<li>A rota <code>/api/saude</code> responde e o monitoramento aponta para ela.</li>
+<li>Produção não tem <code>noindex</code>; preview tem.</li>
+<li>O domínio escolhido é um só, e o outro redireciona com 301.</li>
+<li>O rodapé mostra a versão e o commit, para você saber qual deploy está no ar.</li>
+</ol>
+<p>O último item merece uma explicação. Quando algo dá errado, a primeira pergunta é “qual versão está no
+ar?”. Se a página não diz, você vai descobrir por tentativa. Colocar a versão e o commit no rodapé custa
+duas linhas e resolve a dúvida para sempre — e é o que a caixa abaixo faz.</p>
+
+<div class="trynext" data-goal="texto:Versão 1.4.0 · commit a1b2c3d">
+  <p class="try-task">Ninguém consegue dizer qual versão está no ar. Acrescente ao rodapé do layout a versão e
+  o commit, no formato <code>Versão 1.4.0 · commit a1b2c3d</code>. No projeto real esses valores vêm das
+  variáveis de ambiente da Vercel.</p>
+<pre class="jsx">// app/layout.jsx
+const versao = "1.4.0";
+const commit = "a1b2c3d";
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+const versao = "1.4.0";
+const commit = "a1b2c3d";
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+        &lt;footer&gt;Versão {versao} · commit {commit}&lt;/footer&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Agora, quando o padeiro ligar dizendo que o preço está errado, a primeira pergunta tem resposta: “qual
+versão aparece no rodapé?”. Se for a anterior, o deploy não entrou; se for a atual, o problema é de cache.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Ambiente</th><th>Quando é criado</th><th>Qual banco usa</th><th>URL</th></tr></thead>
+<tbody>
+<tr><td>produção</td><td>envio para a branch principal</td><td>o banco de verdade</td><td>o domínio da loja</td></tr>
+<tr><td>preview</td><td>envio para outra branch ou PR</td><td>o banco de testes</td><td>uma URL por deployment</td></tr>
+<tr><td>desenvolvimento</td><td><code>npm run dev</code> no seu notebook</td><td>o banco local</td><td><code>localhost:3000</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o deploy</p>
+<div class="ex-code">$ npm run <input data-answer="build">
+
+$ vercel <input data-answer="--prod|-p">
+
+# e, no projeto, a variável com a URL do banco:
+DATABASE_URL="postgres://…"   # sem prefixo <input data-answer="NEXT_PUBLIC_|NEXT_PUBLIC">
+</div>
+<p class="ex-dica">Dica: o primeiro comando é o que compila tudo antes de publicar; o segundo publica direto em
+produção; e o prefixo que <em>não</em> pode existir numa credencial é o que manda a variável para o
+navegador.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O deploy falhou no build e a página funciona no
+<code>next dev</code>. Qual é o primeiro passo?</p>
+<label><input type="radio" name="q1"> trocar de plano na plataforma</label>
+<label><input type="radio" name="q1"> rodar <code>npm run build</code> no notebook e ler o erro</label>
+<label><input type="radio" name="q1"> apagar o repositório e começar de novo</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual destas variáveis pode ir para o navegador?</p>
+<label><input type="radio" name="q2"> <code>DATABASE_URL</code></label>
+<label><input type="radio" name="q2"> <code>EMAIL_API_KEY</code></label>
+<label><input type="radio" name="q2"> <code>NEXT_PUBLIC_NOME_DA_LOJA</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Por que um arquivo SQLite dentro do projeto não serve em
+produção?</p>
+<label><input type="radio" name="q3"> o sistema de arquivos da função é somente leitura e não é
+compartilhado</label>
+<label><input type="radio" name="q3"> porque o SQLite é mais lento que o Postgres</label>
+<label><input type="radio" name="q3"> porque a Vercel não aceita projetos que usam SQLite</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Publicar na Vercel é conectar um repositório e deixar o build rodar: as rotas <code>○</code> e
+<code>◐</code> viram arquivos estáticos na borda, as <code>ƒ</code> viram funções. Antes de subir, rode
+<code>npm run build</code> em casa — o erro aparece muito mais barato ali. Segredos vão para as variáveis de
+ambiente, nunca para o Git, e só o que é público ganha o prefixo <code>NEXT_PUBLIC_</code>; mudou variável,
+novo deploy. Cada branch gera um preview com URL própria, e preview bom é preview com <code>noindex</code>.
+Em produção não existe memória compartilhada nem disco: cache remoto para cache, banco gerenciado para dado.
+Domínio: escolha um endereço oficial, redirecione o outro com 301, e o HTTPS vem sozinho. Quando algo falhar,
+o log do build resolve a maioria, a lista de variáveis resolve a segunda parte e a tabela de rotas diz o resto.
+Com a rota <code>/api/saude</code> e a versão no rodapé, a padaria está no ar — e você sabe qual versão está
+lá.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

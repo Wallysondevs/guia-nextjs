@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Variáveis de ambiente | Guia Next.js</title>
+<meta name="description" content="Variáveis de ambiente no Next: .env.local fora do git, process.env no servidor, o prefixo NEXT_PUBLIC_, valor padrão, segredo em produção e o que nunca vaza.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Segredos fora do <span class="hl">código</span></h1>
+<p class="intro">O site da padaria precisa de uma senha do banco, de uma chave de pagamento e do nome da
+loja. Se a Ana escrever esses valores dentro do <code>page.jsx</code>, eles vão parar no repositório, no
+histórico do git e — pior — no HTML que qualquer pessoa pode abrir com “ver código-fonte”. As
+<strong>variáveis de ambiente</strong> existem para tirar esse tipo de valor do código e deixá-lo no
+ambiente onde o site roda. Nesta aula a Ana aprende onde esses valores moram, como o Next os lê, por que
+o prefixo <code>NEXT_PUBLIC_</code> é uma fronteira de segurança e como descobrir, em trinta segundos, se
+alguma coisa vazou.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é uma variável de ambiente e por que ela não fica no código.</li>
+  <li>Para que serve o <code>.env.local</code> e por que ele nunca vai para o git.</li>
+  <li>Quando <code>process.env</code> funciona e quando ele vira <code>undefined</code>.</li>
+  <li>O que o prefixo <code>NEXT_PUBLIC_</code> muda — e o perigo de errar.</li>
+  <li>Como dar um valor padrão para a variável que não veio.</li>
+  <li>Onde ficam os segredos em produção e como conferir se vazaram.</li>
+</ul>
+</div>
+
+<h2>1. O que é uma variável de ambiente</h2>
+<p>Uma variável de ambiente é um valor que existe <em>fora</em> do código, no ambiente onde o programa
+roda. No seu notebook, ela pode vir de um arquivo; na máquina de produção, de um painel de configuração.
+O código só pergunta o nome: “qual é a senha do banco?”. A resposta muda conforme o lugar, e o código
+continua o mesmo.</p>
+<p>Isso resolve três problemas de uma vez. O primeiro é o segredo: a senha não fica escrita no arquivo
+que todo mundo vê. O segundo é a diferença entre ambientes: o banco do notebook da Ana não é o banco de
+produção, e o site precisa saber disso sem dois códigos diferentes. O terceiro é a mudança: girar uma
+chave comprometida passa a ser editar um valor no painel e reiniciar, não caçar string no projeto inteiro
+e refazer o deploy do zero.</p>
+<p>No Next, a leitura é sempre a mesma: <code>process.env.NOME_DA_VARIAVEL</code>. O que muda é
+<strong>onde</strong> esse código roda — e é aí que a aula fica séria.</p>
+
+<h2>2. <code>.env.local</code>: o arquivo que não vai para o git</h2>
+<p>Em desenvolvimento, o Next lê automaticamente os arquivos de ambiente que estiverem na raiz do
+projeto. O principal é o <code>.env.local</code>: é nele que a Ana escreve os valores do notebook dele. O
+arquivo tem formato de uma linha por variável, <code>NOME=valor</code>, sem espaço em volta do sinal de
+igual e sem aspas — a não ser que o valor tenha espaço no começo ou no fim.</p>
+<pre class="term">$ cat .env.local
+NEXT_PUBLIC_NOME_DA_LOJA=Padaria da Ana
+DATABASE_URL=postgres://ana:segredo@127.0.0.1:5432/padaria
+CHAVE_DE_PAGAMENTO=sk_test_51H
+
+$ git status --short
+ M app/page.jsx
+?? app/admin/
+
+$ git check-ignore -v .env.local
+.gitignore:12:.env*.local	.env.local
+</pre>
+<p>Repare no último comando: o <code>.env.local</code> está ignorado pelo git. Isso não é sorte, é regra:
+o <code>create-next-app</code> já cria o <code>.gitignore</code> com <code>.env*.local</code>. Se você
+criar o projeto na mão e esquecer essa linha, o seu segredo entra no primeiro commit — e sair do histórico
+do git é bem mais difícil do que nunca ter entrado. Confira com <code>git check-ignore</code> antes de
+commitar qualquer arquivo de ambiente.</p>
+
+<dl class="anatomy">
+<dt>.env.local</dt>
+<dd>O arquivo do seu notebook. Ignorado pelo git. Tem prioridade sobre o <code>.env</code>.</dd>
+<dt>.env</dt>
+<dd>Valores padrão que podem ser versionados — sem segredo nenhum dentro.</dd>
+<dt>.env.production</dt>
+<dd>Valores do ambiente de produção. Versionado só quando não tem segredo.</dd>
+<dt>.env.example</dt>
+<dd>O modelo: nomes das variáveis com valores vazios. É este que vai para o git, para o próximo
+programador saber o que precisa configurar.</dd>
+<dt>process.env</dt>
+<dd>O objeto onde o Node guarda as variáveis. No Next, é por ele que você lê os valores.</dd>
+<dt>NEXT_PUBLIC_</dt>
+<dd>O prefixo que autoriza o valor a viajar para o navegador. Sem ele, o valor só existe no servidor.</dd>
+</dl>
+
+<h2>3. Onde o código roda decide o que ele vê</h2>
+<p>Esta é a ideia que organiza a aula inteira: <strong>variável de ambiente não é do site, é do
+processo</strong>. Um componente de servidor roda no servidor, então <code>process.env.DATABASE_URL</code>
+ali tem valor. Um componente de cliente roda no navegador, e no navegador não existe
+<code>process.env</code> — o que chega lá são apenas as variáveis marcadas com o prefixo
+<code>NEXT_PUBLIC_</code>, que o build <em>substitui no texto do arquivo</em> antes de enviar.</p>
+<p>Consequência prática número um: se você usar uma variável sem o prefixo dentro de um componente de
+cliente, ela chega como <code>undefined</code>. Não é erro de digitação; é design. Consequência número
+dois, e mais importante: o que está no navegador é público. Basta abrir o código-fonte, ou o painel de
+rede, e ler. Não existe “esconder um pouco”.</p>
+<p>Por isso a regra da padaria ficou curta: <strong>segredo só no servidor, sempre sem prefixo</strong>. A
+chave de pagamento, a senha do banco e o token de e-mail nunca ganham <code>NEXT_PUBLIC_</code>. O nome da
+loja, o endereço público da API e a chave pública de um serviço podem ganhar — são dados que qualquer
+visitante já veria de qualquer forma.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Onde o código roda</th><th>Lê variável sem prefixo?</th><th>Lê <code>NEXT_PUBLIC_</code>?</th><th>Quem pode ver</th></tr></thead>
+<tbody>
+<tr><td>componente de servidor</td><td>sim</td><td>sim</td><td>só o servidor</td></tr>
+<tr><td>route handler (API)</td><td>sim</td><td>sim</td><td>só o servidor</td></tr>
+<tr><td>server action</td><td>sim</td><td>sim</td><td>só o servidor</td></tr>
+<tr><td>componente de cliente</td><td>não (vira <code>undefined</code>)</td><td>sim, embutido no arquivo</td><td>todo mundo</td></tr>
+<tr><td>console do navegador</td><td>não</td><td>sim, se o código leu</td><td>todo mundo</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>4. A fronteira do <code>NEXT_PUBLIC_</code></h2>
+<p>O prefixo não é um enfeite de nomenclatura: é o interruptor que decide se o valor é copiado para o
+pacote do navegador. Quando o build encontra <code>process.env.NEXT_PUBLIC_ALGO</code> em um arquivo que
+vai para o cliente, ele troca a expressão pelo texto do valor. Aquilo deixa de ser uma consulta em tempo
+de execução e passa a ser uma string escrita no arquivo — visível para qualquer pessoa.</p>
+<p>A caixa abaixo mostra o que acontece quando alguém confunde as duas colunas. A chave de pagamento
+aparece no HTML entregue ao cliente, porque foi impressa na página. Repare que o problema não é o
+<code>console.log</code>: é o valor chegar ao navegador. Rode, veja a chave no HTML e conserte imprimindo
+apenas o estado da configuração.</p>
+
+<div class="trynext" data-goal="texto:Pagamento configurado: sim">
+  <p class="try-task">A página imprime a chave secreta no HTML. Não imprima o valor: mostre só
+  <code>Pagamento configurado: sim</code> (ou <code>não</code>, quando a chave faltar) e rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+// valor que veio do ambiente; sem NEXT_PUBLIC_, ele não deveria chegar ao navegador
+const CHAVE_DE_PAGAMENTO = "sk_test_51H";
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Chave: {CHAVE_DE_PAGAMENTO}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Chave: sk_test_51H&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+// valor que veio do ambiente; sem NEXT_PUBLIC_, ele não deveria chegar ao navegador
+const CHAVE_DE_PAGAMENTO = "sk_test_51H";
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Pagamento configurado: {CHAVE_DE_PAGAMENTO ? "sim" : "não"}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Com as variáveis de verdade, a versão segura fica assim — e note que a chave continua existindo no
+servidor, só não é impressa:</p>
+<pre class="term">// app/page.jsx (componente de servidor)
+export default function Home() {
+  const configurado = Boolean(process.env.CHAVE_DE_PAGAMENTO);
+
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Pagamento configurado: {configurado ? "sim" : "não"}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}
+</pre>
+<p>Essa é a tradução de “não imprima o segredo”: você pode <em>usar</em> o segredo no servidor — passar
+para a biblioteca de pagamento, montar o cabeçalho de autenticação, abrir a conexão do banco — mas o HTML,
+o JSON e o log não devem conter o valor.</p>
+
+<h2>5. O valor é congelado no build</h2>
+<p>Porque a substituição do <code>NEXT_PUBLIC_</code> acontece na compilação, mudar o valor exige
+recompilar. No desenvolvimento, é reiniciar o <code>npm run dev</code>; em produção, é refazer o build e
+publicar. Isso gera a dúvida mais comum do primeiro deploy: “mudei a variável no painel e o site continua
+com o valor antigo”. Não é bug: o valor novo ainda não foi embutido em nenhum arquivo.</p>
+<p>Variáveis <em>sem</em> prefixo têm outro comportamento: elas são lidas em tempo de execução, então
+mudar o valor no servidor e reiniciar o processo basta. É mais um motivo para separar bem as duas
+categorias: o que é público muda com deploy, o que é segredo muda com reinício.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+  - Environments: .env.local
+
+ ✓ Ready in 1.3s
+</pre>
+<p>A linha <code>Environments</code> confirma qual arquivo foi carregado. Se ela não aparece, o Next não
+achou nenhum arquivo de ambiente — provavelmente porque ele está em outra pasta ou com outro nome. E se
+você tem <code>.env</code> e <code>.env.local</code> com a mesma variável, o <code>.env.local</code>
+vence.</p>
+
+<h2>6. Quando a variável não vem: valor padrão</h2>
+<p>Variável de ambiente é configuração externa, e configuração externa falha: alguém esquece de criar no
+painel, o arquivo não é copiado, o nome tem um espaço no fim. Um código que assume que o valor sempre
+existe quebra de um jeito confuso — o site mostra “Bem-vindo à” e ninguém entende por quê. O valor padrão
+é a diferença entre uma tela feia e uma tela quebrada.</p>
+<p>A forma curta é o operador <code>||</code>: use o valor da variável, e se ele vier vazio, use o
+padrão. A forma longa, e mais segura quando o valor pode legitimamente ser <code>0</code> ou
+<code>false</code>, é o <code>??</code> — que só cai no padrão quando o valor é
+<code>undefined</code> ou <code>null</code>.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à Padaria da Ana">
+  <p class="try-task">A variável do nome da loja veio vazia e a página saúda ninguém. Dê um valor padrão
+  <code>"Padaria da Ana"</code> quando o valor não vier e rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+// o que veio do ambiente: a variável existe, mas está vazia
+const NOME_DA_LOJA = "";
+
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à {NOME_DA_LOJA}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à &lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+// o que veio do ambiente: a variável existe, mas está vazia
+const NOME_DA_LOJA = "";
+
+export default function Home() {
+  const nome = NOME_DA_LOJA || "Padaria da Ana";
+  return &lt;h1&gt;Bem-vindo à {nome}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>No código real, o mesmo cuidado aparece antes de usar o valor para qualquer coisa séria:</p>
+<pre class="term">// falha cedo e com mensagem clara, em vez de quebrar no meio de uma consulta
+const url = process.env.DATABASE_URL;
+if (!url) {
+  throw new Error("DATABASE_URL não configurada: veja o .env.example");
+}
+
+// e um padrão só para o que é cosmético
+const nomeDaLoja = process.env.NEXT_PUBLIC_NOME_DA_LOJA || "Padaria da Ana";
+</pre>
+<p>A diferença entre os dois casos é o que acontece se o valor faltar. Sem a senha do banco, o site não
+tem como funcionar: melhor parar na subida com uma mensagem que diz o nome da variável. Sem o nome da
+loja, o site funciona com um nome genérico: melhor ter o padrão.</p>
+
+<h2>7. Segredos em produção</h2>
+<p>Em produção, ninguém copia <code>.env.local</code> para o servidor. Os valores entram pelo painel da
+plataforma (variáveis de ambiente do projeto) ou por um gerenciador de segredos, e o processo do Node os
+recebe ao subir. O arquivo <code>.env.production</code> existe, mas só deve ser usado para valores que
+podem ser versionados; segredo não mora em arquivo versionado, nem criptografado.</p>
+<p>Na máquina da padaria — <code>ana@notebook</code>, com o site em produção em <code>loja.test</code> —
+o arranjo é o mesmo em escala pequena: um arquivo fora do projeto, com permissão de leitura só para o
+usuário que roda o serviço, carregado pelo gerenciador de processos. O que não pode acontecer é o arquivo
+ficar dentro da pasta pública, nem o valor aparecer em log de inicialização.</p>
+<pre class="term">$ ls -l /home/ana/padaria/.env.production
+-rw------- 1 ana ana 412 fev  3 09:12 /home/ana/padaria/.env.production
+
+$ systemctl status padaria --no-pager | head -3
+● padaria.service - Padaria da Ana
+     Loaded: loaded (/home/ana/.config/systemd/user/padaria.service)
+     Active: active (running) since ter 2026-02-03 09:12:44 -03
+</pre>
+<p>Permissão <code>600</code> significa: só o dono lê e escreve. Se o processo roda como outro usuário, o
+arquivo precisa pertencer a esse usuário — nunca ao grupo inteiro, nunca “todos”. E o painel de
+monitoramento não precisa saber o valor: ele precisa saber se a variável está definida. Logar
+<code>Boolean(process.env.X)</code> é seguro; logar <code>process.env.X</code> é vazamento.</p>
+
+<h2>8. Como saber se vazou</h2>
+<p>A pergunta não é “eu escrevi certo?”, é “o que o cliente recebe?”. A resposta vem com dois comandos: um
+que baixa o HTML da página e outro que procura o padrão do segredo no arquivo. Se o <code>grep</code>
+encontra, vazou — mesmo que o valor apareça só em um comentário do pacote.</p>
+<pre class="term">$ curl -s http://loja.test/ | grep -o "sk_test_[A-Za-z0-9]*"
+sk_test_51H
+
+// o conserto: o segredo parou de ser impresso e a página mostra só o estado
+$ curl -s http://loja.test/ | grep -c "sk_test_"
+0
+</pre>
+<p>Faça essa checagem depois de cada mudança em página que use configuração. E faça também no pacote do
+navegador: a chave pode não estar no HTML e estar no arquivo <code>.js</code> que o navegador baixa. O
+caminho é o mesmo — abrir os arquivos que o navegador recebe e procurar o prefixo do segredo
+(<code>sk_</code>, <code>AKIA</code>, <code>ghp_</code>).</p>
+
+<h2>9. Organizando: a área interna da Ana</h2>
+<p>Uma boa organização reduz a chance de vazamento: o que é secreto fica em páginas que só o servidor
+renderiza, e a vitrine não conhece esses valores. Na padaria, a área interna é <code>/admin</code>: ela
+mostra o estado da configuração e é a única que toca no assunto. A home continua sendo a home, sem
+importar nada de configuração.</p>
+<p>A caixa abaixo cria essa rota. Repare que o link vai para a área interna, mas nenhum valor aparece nela
+— a página interna mostra “sim” ou “não”, como você fez na seção 4.</p>
+
+<div class="trynext" data-goal="rota:/admin">
+  <p class="try-task">Crie <code>app/admin/page.jsx</code>, com um título e o estado da configuração, e
+  ponha o link na home. Rode e confira a rota <code>/admin</code> na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Pão quentinho todo dia&lt;/h1&gt;
+      &lt;p&gt;Área da Ana&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;main&gt;&lt;h1&gt;Pão quentinho todo dia&lt;/h1&gt;&lt;p&gt;Área da Ana&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Pão quentinho todo dia&lt;/h1&gt;
+      &lt;a href="/admin"&gt;Área da Ana&lt;/a&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/admin/page.jsx
+const CONFIGURADO = "sim";
+
+export default function Admin() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Área da Ana&lt;/h1&gt;
+      &lt;p&gt;Pagamento configurado: {CONFIGURADO}&lt;/p&gt;
+      &lt;p&gt;Banco configurado: sim&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Na página de verdade, <code>CONFIGURADO</code> sai da variável de ambiente e o valor nunca é impresso:
+<code>const configurado = Boolean(process.env.CHAVE_DE_PAGAMENTO)</code>. O que a caixa ensina é a
+arquitetura: existe um lugar para a informação sensível, e esse lugar não é a vitrine.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O segredo foi para o git e o commit já subiu</p>
+<p>Consertar o arquivo não apaga o histórico: o valor continua acessível em qualquer clone. O que se faz,
+nesta ordem: girar a chave no serviço (o valor antigo deixa de valer), criar o valor novo no ambiente,
+acrescentar o padrão do arquivo ao <code>.gitignore</code> e, se o repositório é público, considerar o
+segredo queimado para sempre. Limpar o histórico é possível, mas ninguém deve contar com isso.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A variável funciona no notebook e é undefined em produção</p>
+<p>Três causas, em ordem de frequência: o nome está diferente (maiúscula, hífen, espaço no fim); a variável
+foi criada só em um ambiente do painel, não no de produção; ou o valor é <code>NEXT_PUBLIC_</code> e o
+build de produção aconteceu antes de a variável existir. Confira o nome exato, depois o ambiente, depois
+refaça o build.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O valor aparece certinho no navegador, mas não no servidor</p>
+<p>É o caso espelhado: a variável tem <code>NEXT_PUBLIC_</code> e você a usa em um componente de cliente,
+onde ela é embutida no build. No servidor, o valor também está disponível — mas se você confundiu o
+prefixo e leu sem ele no cliente, o resultado é <code>undefined</code> silencioso. Abra o arquivo do
+navegador e procure a string: se ela está lá, é porque é pública.</p>
+</div>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Vai para o git?</th><th>Carregado em</th><th>Para que serve</th></tr></thead>
+<tbody>
+<tr><td><code>.env</code></td><td>sim</td><td>todos os ambientes</td><td>padrões sem segredo</td></tr>
+<tr><td><code>.env.local</code></td><td>não</td><td>seu notebook</td><td>valores pessoais e segredos</td></tr>
+<tr><td><code>.env.production</code></td><td>só sem segredo</td><td>build de produção</td><td>configuração pública de produção</td></tr>
+<tr><td><code>.env.development</code></td><td>sim</td><td><code>npm run dev</code></td><td>ajustes de desenvolvimento</td></tr>
+<tr><td><code>.env.example</code></td><td>sim</td><td>ninguém</td><td>documentar os nomes necessários</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. Checklist do dia do deploy</h2>
+<p>Antes de publicar, a Ana passou a rodar a mesma lista curta. Ela leva cinco minutos e já evitou dois
+incidentes. Vale copiar.</p>
+<p>Primeiro: o <code>.env.local</code> está ignorado pelo git (conferido com
+<code>git check-ignore</code>), e o <code>.env.example</code> está atualizado com todos os nomes que o
+projeto usa. Segundo: nenhum segredo tem o prefixo <code>NEXT_PUBLIC_</code> — procure no projeto inteiro
+pelo prefixo e leia cada resultado. Terceiro: as variáveis de produção existem no painel com o nome exato,
+e o build foi refeito depois de qualquer mudança em variável pública. Quarto: as páginas que usam
+configuração mostram estado, não valor, e o <code>curl</code> com <code>grep</code> não encontra o padrão
+do segredo. Quinto: as variáveis obrigatórias falham cedo, com mensagem que diz o nome delas.</p>
+<p>Nada disso é glamouroso, e é justamente por isso que funciona: são passos que não dependem de memória
+nem de sorte. Segurança em aplicação web é menos sobre truques e mais sobre não deixar o valor no lugar
+errado — e o lugar errado, no Next, é qualquer coisa que chegue ao navegador.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o arquivo e a leitura</p>
+<div class="ex-code"># .env.local
+<input data-answer="NEXT_PUBLIC_">NOME_DA_LOJA=Padaria da Ana
+DATABASE_URL=postgres://ana:segredo@127.0.0.1:5432/padaria
+
+// app/page.jsx
+const nome = process.env.<input data-answer="NEXT_PUBLIC_NOME_DA_LOJA"> || "Padaria da Ana";</div>
+<p class="ex-dica">Dica: a primeira lacuna é o prefixo que autoriza o valor a ir para o navegador; a
+segunda é o nome completo da variável, com prefixo e tudo.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Qual dessas variáveis pode ir para o navegador?</p>
+<label><input type="radio" name="e1"> <code>DATABASE_URL</code></label>
+<label><input type="radio" name="e1"> <code>CHAVE_DE_PAGAMENTO</code></label>
+<label><input type="radio" name="e1"> <code>NEXT_PUBLIC_NOME_DA_LOJA</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. O que acontece ao ler uma variável sem prefixo dentro
+de um componente de cliente?</p>
+<label><input type="radio" name="e2"> o valor chega como <code>undefined</code></label>
+<label><input type="radio" name="e2"> o Next bloqueia o build com erro</label>
+<label><input type="radio" name="e2"> o valor é buscado do servidor na hora</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Por que mudar um <code>NEXT_PUBLIC_</code> no painel
+não muda o site na hora?</p>
+<label><input type="radio" name="e3"> porque o painel guarda em cache por 24 horas</label>
+<label><input type="radio" name="e3"> porque o valor foi embutido no arquivo durante o build</label>
+<label><input type="radio" name="e3"> porque o navegador guarda a variável na memória</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Variável de ambiente é valor que mora fora do código: muda por ambiente, não vai para o repositório e
+permite girar um segredo sem reescrever o programa. Em desenvolvimento, o Next lê o
+<code>.env.local</code> — que o <code>.gitignore</code> mantém fora do git — e anuncia o arquivo carregado
+na linha <code>Environments</code>. Você lê com <code>process.env.NOME</code>, no servidor, onde o valor
+está disponível de verdade. Só o que tem o prefixo <code>NEXT_PUBLIC_</code> viaja para o navegador, e
+viaja embutido no build: logo, é público, e mudá-lo exige recompilar. Todo valor externo merece um padrão
+ou uma falha cedo com mensagem clara. Segredo mora no painel de produção, com permissão restrita, nunca em
+arquivo versionado nem em log. E a conferência final é sempre a mesma: baixar o que o cliente recebe e
+procurar o padrão do segredo. Na próxima aula a Ana continua no grupo de segurança e encara o XSS, o
+vizinho desta conversa: o que acontece quando um valor de fora entra na página sem cuidado.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

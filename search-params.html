@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>searchParams | Guia Next.js</title>
+<meta name="description" content="Como ler searchParams no Next.js: a promessa que vem depois da interrogação, valores em lista, o padrão quando nada chega, links com URLSearchParams e os erros comuns.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>searchParams: <span class="hl">o que vem depois do ?</span></h1>
+<p class="intro">A Ana já sabe abrir a ficha de um pão pelo caminho do endereço. Agora ela quer uma tela de
+busca: a cliente digita “pão”, escolhe a ordem “preço” e a lista se reorganiza — tudo no mesmo endereço
+<code>/busca</code>. Essa conversa não acontece no caminho, e sim depois da interrogação, dentro de
+<code>searchParams</code>. Nesta aula a Ana aprende a ler essa prop, a lidar com o caso em que nada chega,
+a reconhecer valores repetidos que viram listas e a montar links que carregam a busca sem inventar
+estado paralelo.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>De onde vem o que está depois da interrogação e por que isso não é <code>params</code>.</li>
+  <li>Como <code>searchParams</code> chega na página e por que precisa de <code>await</code>.</li>
+  <li>O que fazer quando a busca vem vazia, sem quebrar a tela.</li>
+  <li>Como ler duas vezes a mesma chave, que chega como lista.</li>
+  <li>Por que o layout não recebe <code>searchParams</code> e o que fazer no lugar.</li>
+  <li>Como montar links com <code>URLSearchParams</code> para a busca funcionar de verdade.</li>
+</ul>
+</div>
+
+<h2>1. A pergunta que não muda o endereço da pasta</h2>
+<p>Na aula anterior, o pedaço variável do endereço morava no <em>caminho</em>: <code>/paes/baguete</code>.
+É o que o Next chama de <code>params</code>. Existe outro lugar onde a informação pode viajar: depois de
+uma interrogação. <code>/busca?q=pao</code> e <code>/busca?q=cafe</code> abrem a <strong>mesma pasta</strong>
+<code>app/busca</code>, o mesmo <code>page.jsx</code>, mas com respostas diferentes. Para o Next, o
+arquivo é um só; o que muda é a consulta que veio junto com o pedido.</p>
+<p>A diferença parece pequena e é enorme na prática. O caminho identifica <em>o quê</em>: este pão, este
+pedido, este produto. A consulta ajusta <em>como</em>: a ordem da lista, a página 2, o filtro de categoria,
+o termo digitado. Um pão tem endereço próprio e pode ser favoritado; a ordenação de uma busca é um ajuste
+que você muda e descarta. Separar as duas coisas é o que permite ao Next guardar em cache o que é fixo e
+recalcular só o que depende da consulta.</p>
+<p>Há ainda uma vantagem prática que só aparece quando o site cresce: a consulta é <em>visível</em>. A
+cliente pode copiar o endereço <code>/busca?q=pao&amp;ordem=preco</code>, mandar no grupo da família e a
+outra pessoa vê exatamente a mesma lista. Se o filtro morasse num estado interno do componente, o link
+copiado abriria a busca vazia. Guardar o ajuste na URL é o que torna a tela compartilhável e recarregável
+sem perder o que estava na tela.</p>
+<p>Na padaria da Ana, a lista completa de pães mora em <code>/paes</code>. A busca com filtro mora em
+<code>/busca</code>. Se ela colocasse o termo no caminho — <code>/busca/pao</code> — cada termo digitado
+viraria uma página nova aos olhos do buscador, e o site ficaria cheio de endereços quase iguais. Com a
+interrogação, existe um endereço e infinitas variações dele, que é exatamente o que uma busca é.</p>
+
+<h2>2. Como <code>searchParams</code> chega na página</h2>
+<p>A página recebe a consulta por uma prop chamada <code>searchParams</code>, do mesmo jeito que recebe
+<code>params</code>. E, como <code>params</code>, ela chega embrulhada numa promessa: é preciso
+<code>await</code>, dentro de um componente <code>async</code>. O valor desembrulhado é um objeto simples.
+As chaves são os nomes que aparecem antes do sinal de igual; os valores são o que aparece depois.</p>
+
+<dl class="anatomy">
+<dt>app/busca/page.jsx</dt>
+<dd>A pasta é <code>busca</code>, sem colchetes. A consulta não cria pasta nenhuma: ela chega na mesma
+página, sempre.</dd>
+<dt>searchParams</dt>
+<dd>A prop com a consulta. Em <code>/busca?q=pao&amp;ordem=preco</code>, o objeto desembrulhado vale
+<code>{ q: "pao", ordem: "preco" }</code>.</dd>
+<dt>await searchParams</dt>
+<dd>O jeito correto de ler. Sem <code>await</code>, você tem uma promessa na mão, e promessa não tem a
+chave <code>q</code>.</dd>
+<dt>chave ausente</dt>
+<dd>Se a cliente abrir <code>/busca</code> sem nada, o objeto vem vazio e <code>dados.q</code> é
+<code>undefined</code>. O JSX desenha isso como nada — um buraco silencioso.</dd>
+</dl>
+
+<p>Repare que não existe configuração para isso. Você não declara quais chaves aceita, não cria rota, não
+registra nada: qualquer <code>?chave=valor</code> chega no objeto e quem decide o que usar é a página. Essa
+liberdade é conveniente e perigosa na mesma medida — se alguém digitar <code>?cor=azul</code>, você vai
+receber <code>cor</code> e é sua função ignorar o que não faz sentido.</p>
+
+<h2>3. O formato de cada valor: texto, lista ou nada</h2>
+<p>Uma URL é texto. Então todo valor que chega em <code>searchParams</code> é texto, mesmo quando parece
+número: <code>?pagina=2</code> entrega <code>{ pagina: "2" }</code>. Se você somar um, o resultado é
+<code>"21"</code>. A conversão é sua, como em <code>params</code> — a diferença é que aqui existe um terceiro
+caso, que não existe no caminho: a chave pode aparecer <strong>duas vezes</strong>.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Endereço</th><th>O que chega</th><th>Tipo do valor</th></tr></thead>
+<tbody>
+<tr><td><code>/busca</code></td><td><code>{}</code></td><td>objeto vazio</td></tr>
+<tr><td><code>/busca?q=pao</code></td><td><code>{ q: "pao" }</code></td><td>texto</td></tr>
+<tr><td><code>/busca?tag=pao&amp;tag=cafe</code></td><td><code>{ tag: ["pao", "cafe"] }</code></td><td>lista de textos</td></tr>
+<tr><td><code>/busca?pagina=2</code></td><td><code>{ pagina: "2" }</code></td><td>texto, não número</td></tr>
+<tr><td><code>/busca?q=</code></td><td><code>{ q: "" }</code></td><td>texto vazio</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>As duas últimas linhas são as que mais causam bug. Número escrito como texto já foi assunto da aula
+passada; agora o que engana é o texto vazio. <code>?q=</code> não é a mesma coisa que não ter a chave: o
+objeto tem <code>q</code> valendo <code>""</code>, e <code>if (dados.q)</code> trata esse caso como falso —
+o que costuma ser o comportamento desejado. Guarde a regra: teste o valor, não a presença da chave, quando
+o campo é de digitação.</p>
+
+<h2>4. A leitura na prática: <code>URLSearchParams</code> é quem separa</h2>
+<p>Existe uma ferramenta no JavaScript que faz exatamente esse trabalho de separar chave e valor: a classe
+<code>URLSearchParams</code>. O Next usa ela por baixo dos panos; conhecer a ferramenta ajuda a entender o
+formato e a montar links mais adiante. Ela recebe a parte depois da interrogação e devolve um objeto com
+métodos de leitura: <code>get</code> para uma chave, <code>getAll</code> para todas, <code>has</code> para
+saber se existe.</p>
+<p>Na caixa abaixo, a consulta está guardada numa constante. O motivo é prático: esta caixa de código abre
+o endereço <code>/busca</code> sem consulta — não há como digitar na barra de endereço dela. No projeto de
+verdade, a mesma string chega pronta na prop <code>searchParams</code>, e o trabalho que você faz aqui é o
+mesmo que a página faz lá.</p>
+
+<div class="trynext" data-goal="texto:Termo: pao;;texto:Ordem: preco" data-rota="/busca">
+  <p class="try-task">A página imprime o endereço cru. Use <code>URLSearchParams</code> para separar os
+  valores e mostrar <code>Termo: pao</code> e <code>Ordem: preco</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/busca/page.jsx
+// No Next real, esta string chega na prop searchParams.
+const endereco = "?q=pao&amp;ordem=preco";
+
+export default function Busca() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Busca na padaria&lt;/h1&gt;
+      &lt;p&gt;Endereço: {endereco}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /busca
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /busca ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Busca na padaria&lt;/h1&gt;&lt;p&gt;Endereço: ?q=pao&amp;amp;ordem=preco&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/busca/page.jsx
+const endereco = "?q=pao&amp;ordem=preco";
+
+export default function Busca() {
+  const busca = new URLSearchParams(endereco);
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Busca na padaria&lt;/h1&gt;
+      &lt;p&gt;Termo: {busca.get("q")}&lt;/p&gt;
+      &lt;p&gt;Ordem: {busca.get("ordem")}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Com o objeto <code>searchParams</code> da prop, o resultado é o mesmo e uma linha mais curto:
+<code>dados.q</code> em vez de <code>busca.get("q")</code>. A prop já vem separada. A ferramenta aparece de
+verdade quando você precisa <em>criar</em> uma consulta — seção 8 desta aula — porque aí é ela que cuida
+de escapar acentos e juntar os pares com o sinal certo.</p>
+
+<h2>5. Quando nada chega: a rede de segurança</h2>
+<p>Toda página que lê consulta precisa de um plano para o caso vazio. Três coisas podem acontecer: o
+visitante abre o endereço limpo (<code>/busca</code>), a consulta chega incompleta
+(<code>?ordem=preco</code>, sem termo) ou chega com um valor em branco (<code>?q=</code>). Nos três casos,
+o valor que você quer pode ser <code>undefined</code> ou <code>""</code>. Se o JSX usar esse valor direto,
+a tela mostra “Resultados para: ” e ninguém entende o que aconteceu.</p>
+<p>A defesa tem duas partes: um valor padrão para o que falta e um texto que explique o estado. A segunda
+parte é o que separa uma tela amadora de uma profissional — “mostrando todos os pães” conta ao visitante
+que a busca está vazia de propósito, e não que o site quebrou. A caixa abaixo faz as duas coisas e mostra
+a forma de escrever isso sem <code>if</code> gigante.</p>
+
+<div class="trynext" data-goal="texto:Resultados para: todos os pães" data-rota="/busca">
+  <p class="try-task">Sem consulta, o título sai “Resultados para: ” e fica um buraco. Use um valor padrão
+  para o termo vazio e faça a caixa escrever <code>Resultados para: todos os pães</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/busca/page.jsx
+export default async function Busca({ searchParams }) {
+  const dados = (await searchParams) || {};
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Resultados para: {dados.q}&lt;/h1&gt;
+      &lt;p&gt;3 pães encontrados.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /busca
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /busca ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Resultados para: &lt;/h1&gt;&lt;p&gt;3 pães encontrados.&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/busca/page.jsx
+export default async function Busca({ searchParams }) {
+  const dados = (await searchParams) || {};
+  const termo = dados.q || "todos os pães";
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Resultados para: {termo}&lt;/h1&gt;
+      &lt;p&gt;3 pães encontrados.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>O trecho <code>|| {}</code> na desestruturação merece uma explicação honesta. No Next real, a prop
+<code>searchParams</code> chega sempre como objeto — vazio, mas objeto. Aqui na caixa ela chega
+<code>undefined</code>, porque o motor abre a rota sem barra de endereço para consultar. O <code>|| {}</code>
+cobre os dois casos com uma pedra só, e é um hábito defensivo que não custa nada: se alguma versão ou algum
+teste entregar a prop vazia, a página continua de pé em vez de estourar um erro de
+“cannot destructure property”.</p>
+<p>O operador <code>||</code> escolhe o lado direito quando o esquerdo é falso. Texto vazio é falso, então
+<code>"" || "todos os pães"</code> devolve o padrão. Cuidado com um detalhe: se o valor válido pudesse ser
+<code>0</code> ou <code>false</code>, o <code>||</code> trocaria por engano; para esses casos existe
+<code>??</code>, que só troca quando o valor é <code>null</code> ou <code>undefined</code>. Aqui, texto
+vazio deve cair no padrão, então <code>||</code> é o operador certo.</p>
+
+<h2>6. A mesma chave duas vezes vira lista</h2>
+<p>Existe um caso em que o valor não é texto: quando a chave se repete. Um filtro de várias categorias
+costuma ser escrito assim — <code>?tag=pao&amp;tag=cafe</code> — e o objeto chega com
+<code>{ tag: ["pao", "cafe"] }</code>. Quem usa <code>get("tag")</code> recebe só o primeiro valor e
+descarta o resto <em>sem avisar</em>. O sintoma é clássico: o segundo filtro aparece na tela mas não filtra
+nada.</p>
+<p>A leitura certa é <code>getAll("tag")</code>, que devolve sempre uma lista — vazia quando não há nada,
+com um item quando há um, com vários quando há vários. Trabalhar com lista desde o começo evita o
+<code>if</code> que trata “às vezes texto, às vezes lista”, um dos trechos mais chatos de manter em
+JavaScript.</p>
+
+<div class="trynext" data-goal="texto:Filtros ativos: 2;;texto:pao + cafe" data-rota="/busca">
+  <p class="try-task">O endereço tem duas tags, mas a página mostra uma só. Leia todas as tags e faça a
+  caixa escrever <code>Filtros ativos: 2</code> e <code>pao + cafe</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/busca/page.jsx
+const endereco = "?tag=pao&amp;tag=cafe";
+
+export default function Busca() {
+  const busca = new URLSearchParams(endereco);
+  const tags = [busca.get("tag")];
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Filtros ativos: {tags.length}&lt;/h1&gt;
+      &lt;p&gt;{tags.join(" + ")}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /busca
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /busca ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Filtros ativos: 1&lt;/h1&gt;&lt;p&gt;pao&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/busca/page.jsx
+const endereco = "?tag=pao&amp;tag=cafe";
+
+export default function Busca() {
+  const busca = new URLSearchParams(endereco);
+  const tags = busca.getAll("tag");
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Filtros ativos: {tags.length}&lt;/h1&gt;
+      &lt;p&gt;{tags.join(" + ")}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Com a prop da página, o mesmo cuidado se escreve como
+<code>const tags = Array.isArray(dados.tag) ? dados.tag : dados.tag ? [dados.tag] : [];</code>. É feio, e é a
+razão pela qual muita gente prefere converter tudo em lista logo na primeira linha: a partir daí o resto do
+componente lida com um tipo só. Em código de produção, vale extrair essa conversão para uma função pequena
+com nome claro — <code>comoLista</code>, por exemplo — e testá-la uma vez.</p>
+
+<h2>7. A página recebe a consulta; o layout, não</h2>
+<p>Esta é uma regra que surpreende e que a documentação do Next deixa explícita: <code>searchParams</code>
+chega nas <code>page.jsx</code>, mas <strong>não</strong> nos <code>layout.jsx</code>. O motivo é de
+navegação: o layout não é remontado quando você muda de <code>?q=pao</code> para <code>?q=cafe</code>, então
+ele não teria como reagir a essa mudança. Se ele recebesse a consulta, mostraria o valor antigo — e um
+cabeçalho com “buscando: pão” enquanto a lista mostra café é pior do que não mostrar nada.</p>
+<p>Quando você precisa da consulta numa moldura, há dois caminhos honestos. O primeiro é ler na página e
+passar o valor adiante como prop de um componente seu, que o layout renderiza via
+<code>children</code>. O segundo é transformar a moldura em <em>Client Component</em> — arquivo começando
+com <code>"use client"</code> — e usar <code>useSearchParams</code>, que é o gancho do React para ler a
+consulta no navegador. O primeiro é mais simples e resolve a maioria dos casos; o segundo faz sentido
+quando a moldura precisa reagir a cada tecla digitada.</p>
+<p>Há também a rota dinâmica que convive com a consulta. <code>/paes/[slug]?cor=integral</code> tem as
+duas coisas: o <code>slug</code> em <code>params</code> e a cor em <code>searchParams</code>. São props
+diferentes, com regras diferentes, e misturá-las é o erro número um de quem está começando nesta parte do
+Next.</p>
+
+<h2>8. Montando links que carregam a busca</h2>
+<p>Ler a consulta é metade do trabalho; a outra metade é produzi-la. Um filtro de verdade é um conjunto de
+links: cada opção aponta para o mesmo endereço com uma consulta diferente. Montar essa URL na mão, com
+concatenação de texto, funciona até o primeiro acento ou espaço — aí o navegador recebe um endereço
+inválido. Use <code>URLSearchParams</code> para montar:</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Você quer</th><th>Código</th><th>Resultado</th></tr></thead>
+<tbody>
+<tr><td>um filtro só</td><td><code>new URLSearchParams({ q: "pão" })</code></td><td><code>q=p%C3%A3o</code></td></tr>
+<tr><td>dois filtros</td><td><code>params.set("ordem", "preco")</code></td><td><code>q=p%C3%A3o&amp;ordem=preco</code></td></tr>
+<tr><td>repetir a chave</td><td><code>params.append("tag", "cafe")</code></td><td><code>tag=pao&amp;tag=cafe</code></td></tr>
+<tr><td>remover um filtro</td><td><code>params.delete("q")</code></td><td>a chave desaparece</td></tr>
+<tr><td>transformar em texto</td><td><code>params.toString()</code></td><td>a string pronta para o link</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Se os filtros forem links, use o componente <code>Link</code> do Next em vez da tag
+<code>&lt;a&gt;</code>. A diferença aparece na hora de clicar: com <code>Link</code>, o Next busca só a
+parte que mudou e mantém o layout, o menu e a rolagem; com <code>&lt;a&gt;</code>, o navegador recarrega a
+página inteira e o visitante perde o lugar onde estava. Como a consulta não muda a pasta, a navegação entre
+dois filtros é justamente o caso em que essa troca se nota.</p>
+<p>O <code>set</code> substitui; o <code>append</code> acrescenta. Trocar um pelo outro é o que decide se
+a segunda tag aparece ou sobrescreve a primeira — e é a origem de filtros “que só aceitam um”. Depois de
+montar, o link fica <code>{`/busca?${params.toString()}`}</code> dentro do <code>href</code>. Simples,
+previsível e sem acento quebrado.</p>
+
+<h2>9. A tela de busca e a tabela de rotas</h2>
+<p>Uma página que lê <code>searchParams</code> não pode ser inteiramente estática: o HTML depende de algo
+que só existe no pedido. Por isso ela aparece no build com o símbolo <code>ƒ</code>, de dinâmica. Isso tem
+custo e tem benefício: o servidor monta a lista já filtrada, o visitante recebe HTML pronto, e a página
+funciona mesmo sem JavaScript no navegador — coisa que uma busca feita só no cliente não faz.</p>
+
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+
+ ✓ Compiled successfully in 1659ms
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /paes
+├ ƒ /busca
+└ ƒ /paes/[slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>No servidor de desenvolvimento, cada visita aparece no terminal com a consulta junto. Isso é útil para
+conferir se o link que você montou está mesmo levando o que deveria — inclusive para descobrir acento
+codificado ou parâmetro duplicado sem querer:</p>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.1s
+
+ GET /busca?q=pao 200 in 96ms
+ GET /busca?q=cafe&amp;ordem=preco 200 in 71ms
+ GET /busca?tag=pao&amp;tag=cafe 200 in 83ms
+</pre>
+
+<p>Repare que os três pedidos respondem <code>200</code>: para o servidor, é a mesma página três vezes. O
+que muda é o conteúdo, decidido dentro do componente. Se um dia aparecer <code>500</code> numa dessas
+linhas, o problema está no código que lê a consulta — quase sempre uma desestruturação de algo que veio
+vazio.</p>
+
+<h2>10. Os tropeços de todo dia</h2>
+<p>Os três casos abaixo respondem por quase todos os “meu filtro não funciona”. Todos têm o mesmo sintoma —
+a página abre, o filtro não muda nada — e todos se resolvem olhando uma linha específica do componente.</p>
+
+<div class="cenario">
+<p class="cen-titulo">Faltou o <code>await</code></p>
+<p>O componente é <code>async</code>, mas a linha é <code>const dados = searchParams;</code>. O que ficou na
+variável foi a promessa, não o objeto: <code>dados.q</code> é <code>undefined</code> e a tela mostra vazio.
+O conserto é <code>const dados = (await searchParams) || {};</code>. Sempre que um valor de rota aparecer
+como buraco, procure o <code>await</code> antes de qualquer outra teoria.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A consulta foi procurada em <code>params</code></p>
+<p>O endereço é <code>/busca?q=pao</code> e o código lê <code>params.q</code>. <code>params</code> só tem o
+que veio no caminho, e nesta rota o caminho é só <code>busca</code>: a chave não existe. Consulta mora em
+<code>searchParams</code>; caminho mora em <code>params</code>. Quando os dois aparecem na mesma rota, os
+nomes ficam parecidos de propósito — e é aí que a confusão acontece.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O layout tentou ler a consulta e recebeu <code>undefined</code></p>
+<p>Você colocou a leitura no <code>layout.jsx</code> para mostrar o termo no cabeçalho. O layout não recebe
+<code>searchParams</code>, então o valor nunca chega. Leve a leitura para a página e passe o termo como prop
+do componente que o layout embrulha, ou transforme o cabeçalho em Client Component com
+<code>useSearchParams</code>. Não tente “consertar” com <code>await</code>: o problema não é a promessa, é o
+lugar.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a leitura da consulta</p>
+<div class="ex-code">export default async function Busca({ <input data-answer="searchParams"> }) {
+  const dados = (await <input data-answer="searchParams">) || {};
+  const termo = dados.<input data-answer="q"> || "todos os pães";
+  return &lt;h1&gt;Resultados para: {termo}&lt;/h1&gt;;
+}</div>
+<p class="ex-dica">Dica: o nome da prop é o mesmo nos dois primeiros espaços; o terceiro é a chave que veio
+depois da interrogação em <code>?q=pao</code>.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. O endereço é <code>/busca?tag=pao&amp;tag=cafe</code>.
+O que chega em <code>searchParams.tag</code>?</p>
+<label><input type="radio" name="q1"> o texto <code>"pao"</code></label>
+<label><input type="radio" name="q1"> o texto <code>"pao,cafe"</code></label>
+<label><input type="radio" name="q1"> a lista <code>["pao", "cafe"]</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. O visitante abre <code>/busca</code> sem consulta. O que
+a prop traz?</p>
+<label><input type="radio" name="q2"> um objeto vazio, e <code>dados.q</code> é <code>undefined</code></label>
+<label><input type="radio" name="q2"> um erro 404, porque falta a consulta</label>
+<label><input type="radio" name="q2"> a consulta da última visita, guardada em cache</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Você quer mostrar o termo buscado no cabeçalho, que
+mora no <code>layout.jsx</code>. Qual é o caminho?</p>
+<label><input type="radio" name="q2b"> ler <code>searchParams</code> no layout, com <code>await</code></label>
+<label><input type="radio" name="q2b"> ler na página e passar como prop, ou usar um Client Component</label>
+<label><input type="radio" name="q2b"> criar uma pasta <code>[q]</code> e ler em <code>params</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>O que vem depois da interrogação é a consulta, e ela não cria pasta: chega na mesma página pela prop
+<code>searchParams</code>, que é uma promessa e pede <code>await</code> dentro de um componente
+<code>async</code>. Todo valor é texto — inclusive número — e uma chave repetida vira lista, o que se lê
+com <code>getAll</code> em vez de <code>get</code>. Página sem consulta recebe objeto vazio, então sempre
+existe um padrão a definir e um texto a mostrar. O layout <em>não</em> recebe <code>searchParams</code>:
+leia na página e passe adiante, ou use <code>useSearchParams</code> num Client Component. Para produzir
+links, monte a consulta com <code>URLSearchParams</code> — <code>set</code> substitui,
+<code>append</code> acrescenta, <code>toString</code> entrega a string. E a página que lê consulta aparece
+como <code>ƒ</code> no build, porque o HTML depende do pedido. Na próxima aula a Ana conhece
+<code>generateStaticParams</code>, o jeito de dizer ao Next quais valores pré-gerar.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

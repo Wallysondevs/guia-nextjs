@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cache na CDN | Guia Next.js</title>
+<meta name="description" content="Cache na CDN com Next.js: os headers que o app manda, estático e dinâmico na borda, preço velho, HTML personalizado, assets com hash, purga e taxa de HIT.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Cache na CDN: servir <span class="hl">rápido</span> sem servir errado</h1>
+<p class="intro">A padaria da Ana recebeu o primeiro pico de verdade: a promoção do pão correu no grupo do
+bairro e duzentas pessoas abriram o cardápio em dez minutos. O servidor aguentou, mas cada visita custou uma
+consulta ao banco. A solução tem nome — <strong>cache na CDN</strong> — e um preço: a partir de agora existe
+uma cópia da sua página morando longe de você, e ela pode estar velha. Nesta aula a Ana aprende o que a CDN
+guarda, por quanto tempo, com que header, e como não servir o preço de ontem nem o nome do vizinho.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que uma CDN guarda de verdade e por que o primeiro visitante paga a conta de todos.</li>
+  <li>Os headers que importam — <code>Cache-Control</code>, <code>s-maxage</code>, <code>Vary</code>,
+  <code>Age</code> — e o que cada um manda a borda fazer.</li>
+  <li>Como a página estática e a dinâmica se comportam na borda, e o que o <code>revalidate</code> muda.</li>
+  <li>Por que HTML personalizado não pode ir para o cache compartilhado.</li>
+  <li>Como o hash no nome do arquivo permite cache “para sempre” nos assets.</li>
+  <li>Como medir a taxa de HIT e quando purgar o cache é a pior opção.</li>
+</ul>
+</div>
+
+<h2>1. A CDN é um cache na frente de tudo</h2>
+<p>Uma CDN é um conjunto de computadores espalhados por regiões que guardam cópias das suas respostas. Quando
+alguém em Campinas abre <code>loja.test</code>, o pedido não vai até a máquina da Ana: para no servidor da
+CDN mais próximo. Se ele tem a página, responde na hora, sem consultar o banco, sem acordar o Next, sem
+nada. Se não tem, busca na origem, entrega para o visitante e guarda uma cópia para o próximo.</p>
+<p>Esses dois casos têm nome. <strong>MISS</strong> é quando a CDN não tinha a resposta e foi buscar; é a
+visita caríssima. <strong>HIT</strong> é quando ela tinha e respondeu do próprio bolso; é a visita barata. A
+primeira visita de cada região paga a conta de todas as outras — e é por isso que um cardápio bem cacheado
+atende dez mil pessoas com o trabalho de uma.</p>
+<p>O que a CDN guarda é uma <em>resposta HTTP</em>: o HTML, os headers e o código de status, amarrados pela
+URL. Ela não sabe o que é um produto nem o que é um preço. Ela lê instruções — os headers que o Next
+escreveu — e obedece. Todo o controle que você tem sobre o comportamento da borda está nesses headers, e a
+maior parte dos incidentes de cache é um header ausente ou errado.</p>
+<p>Daí a regra que orienta a aula inteira: cache é uma promessa de <em>quanto tempo uma cópia pode ser
+servida</em>. Prometer demais entrega preço velho; prometer de menos entrega servidor sobrecarregado. O
+trabalho é escolher por tipo de conteúdo, não por página.</p>
+
+<h2>2. O que o Next manda no header</h2>
+<p>Quem escreve header à mão, na maioria dos projetos, erra. A boa notícia é que o App Router já decide por
+você na maior parte dos casos: página estática recebe instrução de cache longo, página dinâmica recebe
+instrução de não cachear. A má notícia é que, quando algo não é nem uma coisa nem outra, a decisão volta para
+a sua mão — e é aí que vale conhecer as cinco instruções abaixo.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Header</th><th>O que ele diz</th><th>Exemplo</th><th>Quem obedece</th></tr></thead>
+<tbody>
+<tr><td><code>Cache-Control: public</code></td><td>pode guardar; a resposta é igual para todos</td><td><code>public, s-maxage=3600</code></td><td>CDN, proxy e navegador</td></tr>
+<tr><td><code>s-maxage</code></td><td>validade na CDN, em segundos</td><td><code>s-maxage=3600</code></td><td>só o cache compartilhado</td></tr>
+<tr><td><code>stale-while-revalidate</code></td><td>pode servir a cópia velha enquanto busca a nova</td><td><code>stale-while-revalidate=60</code></td><td>CDN</td></tr>
+<tr><td><code>Vary</code></td><td>a resposta muda conforme este header do pedido</td><td><code>Vary: Cookie</code></td><td>CDN</td></tr>
+<tr><td><code>private, no-store</code></td><td>não guarde: a resposta é de uma pessoa só</td><td><code>private, no-store</code></td><td>CDN e navegador</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>O par <code>public</code> e <code>private</code> é o mais importante e o mais esquecido. Página de cardápio
+é <code>public</code>: qualquer visitante recebe o mesmo HTML. Página de conta, pedido e carrinho é
+<code>private</code>: aquele HTML tem nome, endereço e histórico de uma pessoa. Marcar uma página privada
+como pública é o caminho mais curto para o vazamento mais constrangedor de todos, e ele não dá erro: dá
+sorte, até o dia em que não dá.</p>
+<p><code>stale-while-revalidate</code> merece um parágrafo próprio porque resolve o dilema do cache de um
+jeito elegante. Com <code>60</code> ali, a CDN pode servir a cópia de até uma hora atrás por mais sessenta
+segundos enquanto busca a versão nova em segundo plano. O visitante não espera, e ninguém vê uma página
+branca de “gerando”. É a mesma ideia do padeiro que repõe a cesta enquanto você escolhe o pão.</p>
+
+<h2>3. Estático e dinâmico na borda</h2>
+<p>A tabela de rotas do build volta a ser o documento mais útil do projeto. Ela mostra, endereço por
+endereço, se aquela resposta é gerada uma vez ou a cada pedido — e é essa diferença que decide o que a CDN
+pode guardar.</p>
+
+<pre class="term">ana@notebook:~/padaria$ npm run build
+
+Route (app)
+┌ ○ /
+├ ○ /cardapio
+├ ƒ /conta
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand</pre>
+
+<p>Três comportamentos convivem nessa tabela, e vale conhecer cada um pelo nome.</p>
+
+<dl class="anatomy">
+<dt>estática (<code>○</code>)</dt>
+<dd>O HTML é montado no build e entregue igual para todo mundo. É o caso natural de cache longo na borda: uma
+cópia serve milhares de visitas.</dd>
+<dt>revalidada</dt>
+<dd>Estática com prazo: o <code>revalidate = 60</code> diz que a cópia vale sessenta segundos e depois é
+gerada de novo em segundo plano. O visitante nunca espera a geração.</dd>
+<dt>dinâmica (<code>ƒ</code>)</dt>
+<dd>O HTML depende de cookie, parâmetro ou de um dado que muda a cada pedido. Não deve ser guardada pela CDN,
+porque não existe “a” resposta: existe a resposta daquela pessoa.</dd>
+</dl>
+<p>No meio do caminho existe o modo mais usado em produção: a página é estática, mas regenera de tempos em
+tempos. É o <code>revalidate</code>, que dá à CDN uma validade explícita: “esta cópia vale sessenta
+segundos”. Passado o prazo, o próximo visitante recebe a cópia velha e dispara a geração da nova em segundo
+plano. Na prática, o cardápio da padaria fica com <code>revalidate = 60</code>, o preço se atualiza em até um
+minuto e o banco recebe uma consulta por minuto em vez de uma por visita.</p>
+<p>Vale saber o que a CDN guarda além do HTML: o pacote JavaScript, o CSS, as fontes e as imagens. Em volume,
+são esses arquivos que dominam o tráfego, e são eles que fazem a diferença entre um site que abre em 1,2 s e
+outro que abre em 4 s no 4G. O capítulo seguinte da aula é sobre eles, porque a regra de cache deles é
+diferente da regra do HTML.</p>
+
+<h2>4. O dia em que o pão ficou caro</h2>
+<p>Cache de HTML tem um risco específico: conteúdo que muda por decisão humana. Preço, horário, endereço,
+telefone. A Ana mudou o preço do pão de R$ 5,00 para R$ 4,00, publicou, conferiu no próprio navegador — que
+mostrava o valor novo, porque o cache do navegador dela estava vazio — e foi atender. Durante uma hora,
+metade dos clientes viu R$ 5,00 e a outra metade viu R$ 4,00, conforme a região e o momento em que a cópia
+tinha sido gerada.</p>
+<p>Não é um erro de código: é o comportamento normal de um cache com validade de uma hora. A pergunta certa
+não é “como desligo o cache”, e sim “quanto tempo este conteúdo pode ficar velho?”. Para o cardápio, um
+minuto é razoável. Para o texto da política de entrega, um dia é ótimo. Para o preço durante uma promoção,
+nem isso: a promoção precisa de invalidação ativa, e é para isso que existem as tags de cache.</p>
+<p>O padrão que funciona: cada dado recebe uma <em>tag</em> ao ser buscado — <code>cardapio</code>,
+<code>pedidos</code>, <code>cliente-7</code> — e a ação que muda o dado chama a revalidação daquela tag. O
+Next apaga as cópias marcadas e a próxima visita gera de novo, sem esperar o relógio. É a diferença entre
+esperar o pão esfriar e tirar o pão na hora certa.</p>
+
+<div class="trynext" data-goal="texto:preço: R$ 4,00" data-rota="/cardapio">
+  <p class="try-task">O cardápio está servindo a cópia de ontem: R$ 5,00, gerada às 6h do dia 27. O banco já
+  tem o preço novo. Depois da revalidação, a página precisa ler o valor atual — mostre
+  <code>preço: R$ 4,00</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/cardapio/page.jsx
+const banco = { precoCentavos: 400 };
+const copiaDaCDN = { precoCentavos: 500, geradoEm: "2026-11-27 06:00" };
+
+function reais(centavos) {
+  return "R$ " + (centavos / 100).toFixed(2).replace(".", ",");
+}
+
+export default function Cardapio() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;preço: {reais(copiaDaCDN.precoCentavos)}&lt;/p&gt;
+      &lt;p&gt;gerado em: {copiaDaCDN.geradoEm}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /cardapio
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /cardapio ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;preço: R$ 5,00&lt;/p&gt;&lt;p&gt;gerado em: 2026-11-27 06:00&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/cardapio/page.jsx
+const banco = { precoCentavos: 400 };
+const copiaDaCDN = { precoCentavos: 500, geradoEm: "2026-11-27 06:00" };
+
+function reais(centavos) {
+  return "R$ " + (centavos / 100).toFixed(2).replace(".", ",");
+}
+
+export default function Cardapio() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;preço: {reais(banco.precoCentavos)}&lt;/p&gt;
+      &lt;p&gt;gerado em: agora (revalidado)&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">Preço novo na tela e preço velho no carrinho</p>
+<p>O cardápio foi revalidado, mas o carrinho mostrava o preço que tinha sido guardado na sessão. Atualizar o
+preço no banco não atualiza o que o cliente já colocou no carrinho — e o valor cobrado tem de vir do banco na
+hora de fechar o pedido, nunca do HTML cacheado. Regra: cache serve para <em>mostrar</em>; preço cobrado se
+confere no servidor.</p>
+</div>
+
+<h2>5. O HTML personalizado no cache</h2>
+<p>Este é o incidente clássico de CDN mal configurada: a página de conta vira <code>public</code> por
+descuido e a CDN guarda o HTML de um cliente. Na visita seguinte, o segundo cliente recebe “Olá, Ana” — com
+endereço, últimos pedidos e, em alguns casos, o número do cartão mascarado. O erro não aparece no seu
+navegador, porque você é a Ana; aparece no navegador do vizinho.</p>
+<p>A causa é sempre a mesma: o HTML depende de um cookie e o cache não sabe disso. Dois consertos, e os dois
+são bons. O primeiro é o header: uma resposta que depende de sessão precisa ser <code>private</code> ou
+<code>no-store</code>, e o Next faz isso sozinho quando a página lê <code>cookies()</code> — a página vira
+dinâmica. O segundo é a arquitetura: deixar o esqueleto da página estático e cacheado, e buscar só a parte
+pessoal depois, no navegador, num pedaço que não é cacheado.</p>
+<p>O segundo caminho é o que a padaria adotou. O HTML que a CDN guarda traz a saudação para todo mundo, o
+cardápio, o rodapé e o carrinho vazio. O nome de quem está logado chega depois, numa requisição pequena e
+privada. O resultado é rápido para todos e pessoal para quem precisa — e o vazamento deixa de ser possível
+por construção.</p>
+
+<div class="trynext" data-goal="texto:Olá, visitante" data-rota="/conta">
+  <p class="try-task">Este HTML vai para o cache compartilhado da CDN, mas o nome da Ana está dentro dele.
+  Deixe a parte cacheada cumprimentando todo mundo e trate o nome como dado pessoal, numa linha separada.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/conta/page.jsx
+const sessao = { nome: "Ana", pedidos: 12 };
+
+export default function Conta() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Olá, {sessao.nome}&lt;/p&gt;
+      &lt;p&gt;pedidos: {sessao.pedidos}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /conta
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /conta ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;Olá, Ana&lt;/p&gt;&lt;p&gt;pedidos: 12&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/conta/page.jsx
+const sessao = { nome: "Ana", pedidos: 12 };
+
+export default function Conta() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Olá, visitante&lt;/p&gt;
+      &lt;p&gt;pedidos: {sessao.pedidos}&lt;/p&gt;
+      &lt;p&gt;nome de quem está logado: carregado no navegador, fora do cache&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A CDN guardou a página de um cliente e mostrou para outro</p>
+<p>Sintoma: cliente reclama que a página mostra o nome de outra pessoa. Diagnóstico: a resposta tinha
+<code>Set-Cookie</code> no corpo e <code>public</code> no header. Conserto imediato: purgar tudo. Conserto
+definitivo: marcar como <code>private</code> toda resposta que lê cookie e testar com dois navegadores
+diferentes, logados em duas contas, antes de publicar.</p>
+</div>
+
+<h2>6. Assets com hash: o cache que nunca precisa ser purgado</h2>
+<p>Existe um tipo de conteúdo que pode ser cacheado para sempre: o arquivo cujo nome muda quando o conteúdo
+muda. O Next gera os endereços de build assim — <code>/_next/static/chunks/main-9f3c1a.js</code> — e o mesmo
+vale para imagens importadas no código. Mudou o arquivo, mudou o nome, e a CDN baixa de novo porque, para
+ela, é outra URL.</p>
+<p>Com essa garantia, o header pode ser o mais agressivo que existe: <code>immutable</code>, um ano de
+validade. Não há risco de servir versão velha, porque versão velha tem outro nome. É o oposto do arquivo em
+<code>public/</code> com nome fixo, tipo <code>/images/pao.webp</code>: se você mandar cachear por um ano e
+depois trocar a foto, os clientes vão ver o pão antigo até o próximo ano — e purgar isso é caro e
+impreciso.</p>
+<p>A regra prática fica assim. Arquivo com hash no nome: cache longo, para sempre, sem medo. Arquivo com nome
+fixo em <code>public/</code>: cache curto, uma hora no máximo, ou nenhum. E HTML: cache curto com
+revalidação por tag, porque ele é o que muda com mais frequência e é o que mais dói quando está velho.</p>
+
+<div class="trynext" data-goal="texto:/_next/static/media/pao.9f3c1a.webp">
+  <p class="try-task">A foto do pão aponta para a pasta pública, com nome fixo, e a CDN vai guardá-la por um
+  ano. Use o endereço de build, que tem hash no nome: quando a foto muda, a URL muda e o cache não fica
+  velho.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/cardapio/page.jsx
+const fotoDoPao = {
+  publica: "/images/pao.webp",
+  deBuild: "/_next/static/media/pao.9f3c1a.webp"
+};
+
+export default function Cardapio() {
+  return (
+    &lt;div&gt;
+      &lt;img src={fotoDoPao.publica} alt="pão francês" /&gt;
+      &lt;p&gt;foto da vitrine&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /cardapio
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /cardapio ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;link rel="preload" as="image" href="/images/pao.webp"/&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;img src="/images/pao.webp" alt="pão francês"/&gt;&lt;p&gt;foto da vitrine&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/cardapio/page.jsx
+const fotoDoPao = {
+  publica: "/images/pao.webp",
+  deBuild: "/_next/static/media/pao.9f3c1a.webp"
+};
+
+export default function Cardapio() {
+  return (
+    &lt;div&gt;
+      &lt;img src={fotoDoPao.deBuild} alt="pão francês" /&gt;
+      &lt;p&gt;foto da vitrine&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. Cookies, <code>Vary</code> e o cache que escolhe errado</h2>
+<p><code>Vary</code> é o header que quase ninguém configura e que explica metade dos bugs de cache esquisitos.
+Ele diz à CDN que a resposta muda conforme um header do pedido. Quando o HTML tem versão em português e
+versão em inglês, a instrução correta é <code>Vary: Accept-Language</code>; sem ela, a CDN guarda a versão
+que chegou primeiro e a serve para todos.</p>
+<p>O caso do cookie é o mais perigoso. Colocar <code>Vary: Cookie</code> num site com sessão parece resolver,
+mas na prática destrói o cache: cada cliente tem um cookie diferente, então cada cliente é uma URL nova para
+a CDN, e a taxa de HIT cai a zero. É por isso que a resposta certa para conteúdo pessoal não é “cachear
+separando por cookie”, e sim “não cachear”.</p>
+<p>Outro detalhe da borda que morde: erro também é resposta, e resposta pode ser cacheada. Se a origem
+devolver um <code>500</code> com instrução de cache, a CDN entrega esse erro para todo mundo — e continua
+entregando depois que o problema foi corrigido, até alguém purgar. Nunca cacheie 5xx. Um
+<code>Cache-Control: no-store</code> nos caminhos de erro evita que trinta segundos de falha virem trinta
+minutos de prejuízo.</p>
+
+<div class="cenario">
+<p class="cen-titulo">Meia página em inglês, meia em português</p>
+<p>A CDN guardou a versão em inglês porque o primeiro visitante do dia veio de outro país, e passou a
+servi-la para os clientes do bairro. O <code>Vary</code> estava ausente. Depois do conserto, vale conferir na
+prática: dois navegadores com idiomas diferentes, mesma URL, respostas diferentes — e o header
+<code>x-cache</code> mostrando <code>MISS</code> nas duas primeiras visitas.</p>
+</div>
+
+<h2>8. Purgar: caro, lento e impreciso</h2>
+<p>O botão “limpar cache” existe e é útil, mas é a última ferramenta da caixa, não a primeira. Purgar tudo
+significa que todas as regiões jogam fora todas as cópias e voltam a buscar na origem ao mesmo tempo. Se o
+site tem movimento, o efeito é uma onda de requisições simultâneas — o cache stampede — exatamente no
+momento em que você queria aliviar o servidor.</p>
+<p>Por isso a invalidação por tag é tão importante: ela apaga um conjunto pequeno e deixa o resto em paz.
+Purgar por URL funciona quando o problema é uma página específica. Purgar tudo é para emergência, quando a
+alternativa é servir conteúdo errado, e vale avisar quem estiver de plantão, porque o tráfego da origem vai
+subir.</p>
+<p>E existe a armadilha do hábito: purgar depois de cada deploy. Se o seu processo depende de purgar tudo a
+cada publicação, o problema está nos headers — nomes de asset sem hash, HTML com validade longa demais, tag
+faltando. O deploy fica mais caro, o cache fica mais inútil, e no dia em que o botão falhar você não vai
+saber por quê.</p>
+
+<h2>9. Medindo: <code>age</code>, <code>x-cache</code> e a taxa de HIT</h2>
+<p>Cache sem medição é fé. Três números contam a verdade. A <strong>taxa de HIT</strong> diz que fração das
+requisições foi respondida pela borda: abaixo de 80%, quase tudo está indo na origem e o cache não está
+fazendo seu trabalho. O <strong><code>age</code></strong> diz há quantos segundos a cópia servida foi gerada:
+se ele costuma chegar perto do limite, sua validade está apertada. E o <strong><code>x-cache</code></strong>,
+que o provedor põe em cada resposta, é o que resolve dúvida pontual: <code>HIT</code>, <code>MISS</code>,
+<code>STALE</code>.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Medida</th><th>Como ler</th><th>Meta da padaria</th></tr></thead>
+<tbody>
+<tr><td>Taxa de HIT</td><td><code>HIT</code> dividido por todas as requisições</td><td>acima de 90% no cardápio</td></tr>
+<tr><td><code>age</code></td><td>segundos desde que a cópia foi gerada</td><td>abaixo de 60 no cardápio</td></tr>
+<tr><td><code>x-cache</code></td><td>veredito daquela resposta</td><td><code>MISS</code> só na primeira visita</td></tr>
+<tr><td>Tempo até o primeiro byte</td><td>p95 medido na borda</td><td>abaixo de 300 ms</td></tr>
+<tr><td>5xx de origem</td><td>código guardado por engano</td><td>zero: erro não entra em cache</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Repare que quatro das cinco metas são sobre o cardápio, e não sobre o site inteiro. É de propósito: cada
+tipo de conteúdo tem um alvo próprio. A home pode ter validade longa e taxa de HIT de 99%; a página de conta
+tem que ter taxa de HIT zero, porque ela não deve ser cacheada. Perseguir HIT alto em página privada é
+perseguir o incidente.</p>
+<p>Na hora de investigar, um comando resolve a dúvida mais comum — “esta resposta está vindo da borda?”:</p>
+
+<pre class="term">ana@notebook:~/padaria$ curl -sI https://loja.test/cardapio | grep -i -E "cache|age"
+cache-control: public, s-maxage=60, stale-while-revalidate=60
+age: 41
+x-cache: HIT
+ana@notebook:~/padaria$ curl -sI https://loja.test/conta | grep -i -E "cache|age"
+cache-control: private, no-store
+x-cache: MISS</pre>
+
+<p>As duas respostas contam a história inteira. O cardápio é público, tem sessenta segundos de validade, e a
+cópia servida tinha quarenta e um segundos — dentro do prazo. A conta é privada, sem cache, e por isso vem
+sempre da origem. Se o cardápio mostrasse <code>private</code> ou o <code>age</code> acima de 60, você já
+saberia onde mexer antes de abrir o código.</p>
+
+<h2>10. O checklist de cache da padaria</h2>
+<p>Antes de publicar, a Ana passou a responder estas perguntas. Elas cabem num cartão colado no monitor e
+evitam a maior parte dos incidentes.</p>
+<ul>
+  <li>Este HTML é igual para todo mundo? Se não for, ele não pode ser <code>public</code>.</li>
+  <li>Quanto tempo este conteúdo pode ficar velho sem prejudicar alguém? Esse é o <code>s-maxage</code>.</li>
+  <li>Existe uma tag para revalidar quando o dado mudar, sem esperar o relógio?</li>
+  <li>O arquivo tem hash no nome? Se tem, cache longo; se não tem, cache curto.</li>
+  <li>Erro está marcado como <code>no-store</code>?</li>
+  <li>Página que depende de idioma manda <code>Vary: Accept-Language</code>?</li>
+  <li>O preço cobrado é conferido no servidor, mesmo que a tela mostre valor cacheado?</li>
+  <li>Você sabe a taxa de HIT do cardápio ontem — e o <code>age</code> máximo do dia?</li>
+</ul>
+<p>Se algum item não tem resposta, o cache da padaria está no escuro. Não é preciso desligar nada: basta
+medir e ajustar um tipo de conteúdo por vez, começando pelo que tem mais visitas e menor risco — o cardápio.
+Depois dele vêm os assets, e só no fim as páginas pessoais, que são justamente as que não devem ser
+cacheadas.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete os dois headers</p>
+<div class="ex-code">// cardápio: todo mundo recebe o mesmo HTML, por 60 segundos na borda
+Cache-Control: <input data-answer="public">, s-maxage=60
+
+// conta do cliente: nunca guardar
+Cache-Control: <input data-answer="private">, no-store</div>
+<p class="ex-dica">Dica: a primeira palavra diz que a resposta serve para qualquer um; a segunda diz que ela
+pertence a uma pessoa.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. O que significa um <code>MISS</code> na resposta?</p>
+<label><input type="radio" name="c1"> que a resposta deu erro</label>
+<label><input type="radio" name="c1"> que o cache está desligado</label>
+<label><input type="radio" name="c1"> que a CDN não tinha a cópia e foi buscar na origem</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. Página que mostra o nome do cliente pode ir para o cache
+compartilhado?</p>
+<label><input type="radio" name="c2"> não: ela precisa ser <code>private</code> ou <code>no-store</code></label>
+<label><input type="radio" name="c2"> sim, desde que o <code>Vary</code> seja <code>Cookie</code></label>
+<label><input type="radio" name="c2"> sim, se o cache durar menos de um minuto</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Por que arquivo com hash no nome pode ser cacheado por um
+ano?</p>
+<label><input type="radio" name="c3"> porque arquivos estáticos nunca mudam</label>
+<label><input type="radio" name="c3"> porque, quando o conteúdo muda, o nome muda e a URL é outra</label>
+<label><input type="radio" name="c3"> porque a CDN ignora a validade de imagens</label>
+</div>
+
+<h2>Resumo</h2>
+<p>A CDN guarda respostas HTTP amarradas pela URL e obedece aos headers que o Next escreveu. <code>public</code>
+com <code>s-maxage</code> vale para conteúdo igual para todos; <code>private, no-store</code> vale para tudo
+que depende de quem está logado. O <code>stale-while-revalidate</code> deixa servir a cópia velha enquanto
+busca a nova, e é o que evita a página branca. Página estática aceita cache longo; página dinâmica não deve
+ser cacheada; no meio, o <code>revalidate</code> define a validade e as tags fazem a invalidação na hora da
+mudança. Preço que se cobra sempre vem do banco, nunca do HTML cacheado. Nome de cliente nunca entra no HTML
+compartilhado: a parte pessoal carrega depois. Arquivo com hash no nome pode ser cacheado para sempre; arquivo
+de nome fixo, não. E purgar é emergência, não rotina: quem mede taxa de HIT, <code>age</code> e
+<code>x-cache</code> resolve no header o que purgar não resolve. Na próxima aula, a Ana descobre o que fazer
+quando uma instância só não basta.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

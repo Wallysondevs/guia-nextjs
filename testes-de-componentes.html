@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testes de componentes | Guia Next.js</title>
+<meta name="description" content="Testes de componentes no Next.js com Vitest e Testing Library: instalar, escrever o primeiro teste, consultar por papel, testar listas e rodar no CI.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Testes de <span class="hl">componentes</span></h1>
+<p class="intro">A Ana mudou o texto do botão de “Comprar” para “Adicionar ao carrinho” e três telas
+quebraram sem ninguém perceber — só o cliente reclamou, dois dias depois. Nesta aula ela escreve o primeiro
+teste de componente no projeto da padaria: um programa curto que monta o componente num DOM de mentira,
+procura o que uma pessoa veria e falha se algo mudar de lugar. É a rede de segurança que permite mexer no
+código sem medo — e que roda em segundos, sem abrir navegador.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que um teste de componente é e o que ele não alcança.</li>
+  <li>Como instalar o Vitest e a Testing Library num projeto Next.</li>
+  <li>A anatomia de um teste: <code>describe</code>, <code>it</code>, <code>render</code>,
+  <code>screen</code> e <code>expect</code>.</li>
+  <li>Como consultar a tela do jeito que o usuário consulta: papel, rótulo e texto.</li>
+  <li>Como testar condicionais, limites e listas.</li>
+  <li>O que não vale a pena testar, e como rodar tudo no CI.</li>
+</ul>
+</div>
+
+<h2>1. O que é um teste de componente</h2>
+<p>Um <strong>teste de componente</strong> monta um pedaço da interface sozinho, num ambiente controlado, e
+verifica o que apareceu. Ele não abre o servidor do Next, não acessa o banco e não passa pela rede. Recebe
+as props que você mandar, desenha o componente num DOM simulado e faz perguntas do tipo “existe um botão
+chamado Comprar?”, “esse preço saiu como R$ 2,50?”, “com estoque zero, aparece Esgotado?”.</p>
+<p>O DOM simulado é a peça que torna isso possível fora do navegador. Ele se chama <strong>jsdom</strong>:
+uma implementação de mentira do <code>document</code>, suficiente para o React montar elementos, aplicar
+classes e disparar eventos. O teste roda em Node, em milissegundos, dentro do terminal. Não há imagem, não
+há CSS aplicado de verdade, não há rolagem — e está tudo bem, porque o que você quer verificar é
+comportamento, não beleza.</p>
+<p>Vale situar os três tipos de teste que o projeto da Ana tem, porque eles se completam e não se
+substituem. O teste de componente olha uma peça. O teste de integração olha duas ou três peças juntas
+(uma página com o formulário e a lista). O teste de ponta a ponta, assunto da próxima aula, sobe o
+servidor e clica no navegador de verdade. Quem começa pelo topo escreve testes lentos e frágeis; quem
+escreve a base primeiro usa o navegador só para o que ele faz de único.</p>
+<p>Um aviso importante antes de qualquer código: componente de servidor <em>assíncrono</em> não é
+renderizado pela Testing Library. Ela monta componentes de cliente, com estado e eventos. Se o seu
+componente de servidor busca dados com <code>await</code>, a lógica que vale testar deve sair para uma
+função comum — e essa função sim, é testável.</p>
+
+<h2>2. Instalando as ferramentas</h2>
+<p>São quatro peças, e nenhuma é opcional. O <strong>Vitest</strong> é o executor: encontra os arquivos de
+teste, roda cada um e imprime o relatório. O <strong>jsdom</strong> é o DOM de mentira. A
+<strong>Testing Library</strong> é o conjunto de consultas que imita a forma como uma pessoa encontra as
+coisas na tela. E o <strong>jest-dom</strong> acrescenta comparações legíveis, como
+<code>toBeInTheDocument</code>.</p>
+<pre class="term">$ cd /home/ana/padaria
+$ npm i -D vitest jsdom @vitejs/plugin-react \
+    @testing-library/react @testing-library/jest-dom @testing-library/user-event
+
+added 148 packages in 12s
+</pre>
+<p>Agora a configuração. O Vitest usa o mesmo formato de configuração do Vite, e é ali que você diz “os
+testes rodam no jsdom”:</p>
+<pre class="term">// vitest.config.mjs
+import { defineConfig } from "vitest/config";
+import react from "@vitejs/plugin-react";
+
+export default defineConfig({
+  plugins: [react()],
+  test: {
+    environment: "jsdom",
+    globals: true,
+    setupFiles: ["./vitest.setup.js"]
+  }
+});
+</pre>
+<p>O <code>plugins: [react()]</code> é o que transforma JSX em JavaScript antes de o teste rodar. O
+<code>environment: "jsdom"</code> troca o Node puro pelo DOM simulado. O <code>globals: true</code> deixa
+<code>describe</code> e <code>it</code> disponíveis sem import, como no Jest — se você preferir importar
+tudo, é só tirar essa linha. O <code>setupFiles</code> aponta para um arquivo que roda antes de cada teste;
+nele entra uma linha:</p>
+<pre class="term">// vitest.setup.js
+import "@testing-library/jest-dom/vitest";
+</pre>
+<p>Por fim, o script no <code>package.json</code>. Durante o desenvolvimento, o modo vigia reexecuta o
+teste a cada arquivo salvo; no CI, o comando roda uma vez e sai:</p>
+<pre class="term">{
+  "scripts": {
+    "test": "vitest",
+    "test:ci": "vitest run"
+  }
+}
+</pre>
+
+<h2>3. A anatomia do primeiro teste</h2>
+<p>Um teste tem sempre a mesma forma: prepara, age, confere. No vocabulário da Testing Library: renderiza,
+consulta, compara. O arquivo fica ao lado do componente, com a extensão <code>.test.jsx</code>. Repare que
+o teste fala de preço, não de <code>div</code> ou de cor.</p>
+<pre class="term">// app/preco.test.jsx
+import { render, screen } from "@testing-library/react";
+import { expect, test } from "vitest";
+import Preco from "./preco";
+
+test("mostra o preço com duas casas e vírgula", () => {
+  render(&lt;Preco valor={2.5} /&gt;);
+  expect(screen.getByText("R$ 2,50")).toBeInTheDocument();
+});
+</pre>
+
+<dl class="anatomy">
+<dt>test(&quot;…&quot;, () =&gt; { … })</dt>
+<dd>Um caso de teste. O primeiro argumento é o nome que aparece no relatório; o segundo é a função que
+roda. Se ela lançar um erro, o teste falha.</dd>
+<dt>render(&lt;Preco /&gt;)</dt>
+<dd>Monta o componente no DOM simulado e devolve utilidades. A partir daqui, o que o componente desenhou
+está “na tela”.</dd>
+<dt>screen</dt>
+<dd>A porta de entrada do que foi montado. Em vez de guardar variáveis, você pergunta a
+<code>screen</code> onde está cada coisa.</dd>
+<dt>getByText(&quot;R$ 2,50&quot;)</dt>
+<dd>Uma consulta. Procura um elemento cujo texto seja exatamente aquele. Se não achar, o teste falha com
+uma lista do que encontrou.</dd>
+<dt>expect(…).toBeInTheDocument()</dt>
+<dd>A comparação. Diz o que você espera daquele elemento. Vem do jest-dom e deixa a mensagem de erro em
+português claro, em vez de um objeto enorme.</dd>
+<dt>describe(&quot;Preco&quot;, () =&gt; { … })</dt>
+<dd>Agrupador. Opcional, mas útil para juntar os casos do mesmo componente e ler o relatório como um
+sumário.</dd>
+</dl>
+
+<h2>4. Consulte como uma pessoa consulta</h2>
+<p>A decisão mais importante de um teste de componente não é o que comparar, é <em>como encontrar</em>. A
+Testing Library oferece várias consultas, e elas não são equivalentes: cada uma enxerga a tela por um
+ângulo. A ordem abaixo vai da mais parecida com a experiência humana para a menos, e é a ordem que você
+deve seguir quando tiver dúvida.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Consulta</th><th>Encontra por</th><th>Use quando</th></tr></thead>
+<tbody>
+<tr><td><code>getByRole</code></td><td>o papel do elemento: botão, link, título, caixa de texto</td><td>sempre que existir papel. É a primeira tentativa</td></tr>
+<tr><td><code>getByLabelText</code></td><td>o texto do rótulo ligado ao campo</td><td>formulário: é o que a pessoa lê antes de digitar</td></tr>
+<tr><td><code>getByText</code></td><td>o texto visível</td><td>parágrafos, preços, mensagens de aviso</td></tr>
+<tr><td><code>getByPlaceholderText</code></td><td>o texto de exemplo dentro do campo</td><td>só quando não há rótulo (e é melhor criar o rótulo)</td></tr>
+<tr><td><code>getByTestId</code></td><td>um <code>data-testid</code> escrito à mão</td><td>último recurso: elemento sem texto nem papel</td></tr>
+</tbody>
+</table>
+</div>
+<p>Há três variações de cada consulta, e a diferença é o que fazer quando nada é encontrado.
+<code>getBy…</code> falha na hora. <code>queryBy…</code> devolve <code>null</code> — use quando o teste
+espera que a coisa <em>não</em> exista. <code>findBy…</code> espera, repetindo a busca por alguns segundos,
+e devolve uma promessa — use quando algo aparece depois de uma resposta assíncrona.</p>
+<p>Por que tanto cuidado com o seletor? Porque o teste conta uma história. Se ele diz
+<code>getByRole("button", { name: "Comprar" })</code>, ele está afirmando “existe um botão que uma pessoa
+identifica como Comprar”. Se ele diz <code>container.querySelector(".btn-azul")</code>, ele está afirmando
+“existe uma div com uma classe” — e ninguém no mundo usa o site por classe. O primeiro teste sobrevive a
+uma troca de CSS; o segundo quebra sem que nada tenha mudado para o cliente.</p>
+
+<div class="trynext" data-goal="texto:✓ formata o preço como R$ 2,50">
+  <p class="try-task">Este é o relatório do primeiro teste, montado com as mesmas contas que o teste faz. O
+  preço sai como <code>R$ 2.5</code> e o teste espera <code>R$ 2,50</code>. Conserte
+  <code>formatarPreco</code> para que a linha do teste apareça com <code>✓</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function formatarPreco(valor) {
+  return "R$ " + valor.toFixed(1);
+}
+
+const esperado = "R$ 2,50";
+const recebido = formatarPreco(2.5);
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;✓ mostra o nome do pão&lt;/p&gt;
+      &lt;p&gt;{recebido === esperado ? "✓" : "✗"} formata o preço como R$ 2,50&lt;/p&gt;
+      &lt;p&gt;esperado: {esperado}&lt;/p&gt;
+      &lt;p&gt;recebido: {recebido}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;✓ mostra o nome do pão&lt;/p&gt;&lt;p&gt;✗ formata o preço como R$ 2,50&lt;/p&gt;&lt;p&gt;esperado: R$ 2,50&lt;/p&gt;&lt;p&gt;recebido: R$ 2.5&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function formatarPreco(valor) {
+  return "R$ " + valor.toFixed(2).replace(".", ",");
+}
+
+const esperado = "R$ 2,50";
+const recebido = formatarPreco(2.5);
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;✓ mostra o nome do pão&lt;/p&gt;
+      &lt;p&gt;{recebido === esperado ? "✓" : "✗"} formata o preço como R$ 2,50&lt;/p&gt;
+      &lt;p&gt;esperado: {esperado}&lt;/p&gt;
+      &lt;p&gt;recebido: {recebido}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Quando um teste falha, leia a mensagem inteira. A Testing Library imprime o DOM que encontrou, em
+árvore, com os papéis de cada elemento. Na maioria das vezes a resposta está ali: o botão existe, mas o
+nome acessível é outro porque o texto mudou; o campo existe, mas está desabilitado; o preço existe, mas
+com um espaço a mais. Aprender a ler esse retrato economiza muito mais tempo do que aprender truques de
+seletor.</p>
+
+<h2>5. Rodando e lendo o relatório</h2>
+<p>O comando de desenvolvimento é <code>npm test</code>: ele entra em modo vigia, roda tudo uma vez e fica
+esperando você salvar. No CI, <code>npm run test:ci</code> roda uma vez e termina com código 0 ou 1. A
+saída é curta e vale aprender a ler cada parte.</p>
+<pre class="term">$ npm run test:ci
+
+ RUN  v3.2.4 /home/ana/padaria
+
+ ❯ app/preco.test.jsx (1 test | 1 failed) 38ms
+   × mostra o preço com duas casas e vírgula
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  09:14:22
+   Duration  812ms
+</pre>
+<p>A primeira linha diz a versão e a pasta. Depois vem um bloco por arquivo, com o número de testes e o
+tempo. O <code>×</code> marca o caso que falhou e repete o nome que você escreveu — por isso vale nomear
+bem: “mostra o preço com duas casas e vírgula” conta o que quebrou; “teste 1” não conta nada. No fim, o
+placar separa arquivos de casos, e é comum um arquivo ter cinco casos.</p>
+<p>Repare também no tempo: menos de um segundo para um arquivo. É essa velocidade que muda o hábito. Um
+teste que roda em um segundo você roda enquanto escreve; um teste que roda em dois minutos você roda antes
+de dormir — e aí já é tarde.</p>
+<div class="cenario">
+<p class="cen-titulo">O teste que passava e o bug que foi para produção</p>
+<p>O teste da Ana verificava <code>container.querySelector(".btn").textContent</code>. Um dia ela trocou a
+classe por um componente novo, o teste continuou passando (porque a classe continuava no lugar), e o botão
+parou de funcionar no celular por outro motivo. Teste que olha implementação dá essa falsa segurança: ele
+confirma que o código é o que você escreveu, não que a tela funciona para quem usa.</p>
+</div>
+
+<h2>6. Testando condições e limites</h2>
+<p>A maior parte dos bugs de interface mora na fronteira: o estoque que era 3 e virou 2, o carrinho que
+estava vazio e ganhou o primeiro item, a data que era ontem e virou hoje. Um bom teste de componente
+escolhe justamente esses números. Para o rótulo de estoque da padaria, os casos que importam são zero
+(esgotado), três (últimas unidades) e quatro (disponível) — não o dez, que é fácil.</p>
+<p>O erro clássico é o operador. Quem escreve <code>if (quantidade &lt; 3)</code> quer dizer “menos de
+três”, mas o padeiro pensa “três ou menos”. O teste pega isso na hora, porque ele não sabe o que você
+quis dizer: ele só compara o que saiu com o que foi combinado.</p>
+
+<div class="trynext" data-goal="texto:✓ estoque 3 → Últimas 3 unidades">
+  <p class="try-task">O relatório mostra dois casos do rótulo de estoque. O caso do zero passa; o do três
+  sai como “Disponível”, mas o combinado era “Últimas 3 unidades”. Acerte a comparação em
+  <code>rotuloEstoque</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function rotuloEstoque(quantidade) {
+  if (quantidade === 0) return "Esgotado";
+  if (quantidade &lt; 3) return "Últimas " + quantidade + " unidades";
+  return "Disponível";
+}
+
+const casos = [
+  { quantidade: 0, esperado: "Esgotado" },
+  { quantidade: 3, esperado: "Últimas 3 unidades" }
+];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      {casos.map((c) =&gt; {
+        const obtido = rotuloEstoque(c.quantidade);
+        return (
+          &lt;p key={c.quantidade}&gt;
+            {obtido === c.esperado ? "✓" : "✗"} estoque {c.quantidade} → {obtido}
+          &lt;/p&gt;
+        );
+      })}
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;✓ estoque 0 → Esgotado&lt;/p&gt;&lt;p&gt;✗ estoque 3 → Disponível&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function rotuloEstoque(quantidade) {
+  if (quantidade === 0) return "Esgotado";
+  if (quantidade &lt;= 3) return "Últimas " + quantidade + " unidades";
+  return "Disponível";
+}
+
+const casos = [
+  { quantidade: 0, esperado: "Esgotado" },
+  { quantidade: 3, esperado: "Últimas 3 unidades" }
+];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      {casos.map((c) =&gt; {
+        const obtido = rotuloEstoque(c.quantidade);
+        return (
+          &lt;p key={c.quantidade}&gt;
+            {obtido === c.esperado ? "✓" : "✗"} estoque {c.quantidade} → {obtido}
+          &lt;/p&gt;
+        );
+      })}
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Duas observações de método. Primeira: o mesmo teste pode verificar vários casos com um laço, mas o
+relatório fica melhor quando cada caso é um <code>it</code> separado — “com estoque zero mostra Esgotado”,
+“com estoque três avisa as últimas unidades”. Se um falhar, você sabe qual. Segunda: teste de limite só
+vale se o limite for regra de negócio. Não escreva teste para “1 + 1 = 2”; escreva para a regra que o
+padeiro combinou com a clientela.</p>
+
+<h2>7. Testando listas e filtros</h2>
+<p>Lista é onde o teste de componente paga o próprio custo. Um filtro com o operador errado tira um
+produto da vitrine, e ninguém vê até o cliente perguntar por que o bolo desapareceu. O teste certo não olha
+o array: ele olha a lista desenhada, item por item, com o texto que o cliente lê.</p>
+
+<div class="trynext" data-goal="texto:✓ lista traz os 3 produtos">
+  <p class="try-task">O teste espera os três produtos, mas o filtro está deixando o bolo de fubá de fora.
+  Corrija a comparação em <code>filter</code> para que a lista também mostre o bolo de R$ 4,00.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 0.5 },
+  { id: 2, nome: "Café", preco: 2 },
+  { id: 3, nome: "Bolo de fubá", preco: 4 }
+];
+
+const caros = produtos.filter((p) =&gt; p.preco &lt; 4);
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;{caros.length === 3 ? "✓" : "✗"} lista traz os 3 produtos&lt;/p&gt;
+      &lt;ul&gt;
+        {caros.map((p) =&gt; (&lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;✗ lista traz os 3 produtos&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Café&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 0.5 },
+  { id: 2, nome: "Café", preco: 2 },
+  { id: 3, nome: "Bolo de fubá", preco: 4 }
+];
+
+const caros = produtos.filter((p) =&gt; p.preco &lt;= 4);
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;{caros.length === 3 ? "✓" : "✗"} lista traz os 3 produtos&lt;/p&gt;
+      &lt;ul&gt;
+        {caros.map((p) =&gt; (&lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Num teste real, a verificação da lista tem duas partes: a contagem e o conteúdo. A contagem pega o item
+que sumiu; o conteúdo pega o item que apareceu errado. Uma forma legível de escrever as duas:</p>
+<pre class="term">const itens = screen.getAllByRole("listitem");
+expect(itens).toHaveLength(3);
+expect(itens[2]).toHaveTextContent("Bolo de fubá");
+</pre>
+<p><code>getAllBy…</code> é a versão que devolve todos os elementos que casam; se nenhum casar, falha. É
+diferente de <code>getBy…</code>, que exige exatamente um — e falha se houver dois, o que costuma indicar
+que a consulta está frouxa demais.</p>
+
+<h2>8. Interação: clicar, digitar e esperar</h2>
+<p>Componente com evento pede simulação de gente. Para isso entra a <code>user-event</code>, que dispara a
+sequência completa de eventos de um clique ou de uma digitação, como o navegador faria. Um clique de mouse
+não é só <code>click</code>: tem foco, tem <code>mousedown</code>, tem <code>mouseup</code>. A biblioteca
+cuida disso para você não testar um caminho que o navegador nunca faz.</p>
+<pre class="term">import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import Carrinho from "./carrinho";
+
+test("adiciona o pão ao carrinho", async () =&gt; {
+  const user = userEvent.setup();
+  render(&lt;Carrinho /&gt;);
+
+  await user.click(screen.getByRole("button", { name: /adicionar/i }));
+
+  expect(screen.getByText("1 item")).toBeInTheDocument();
+});
+</pre>
+<p>Repare no <code>async</code> e no <code>await</code>. Toda interação da <code>user-event</code> devolve
+uma promessa, porque o React atualiza a tela depois de o evento terminar. Esquecer o <code>await</code> é a
+causa número um de teste instável: você confere a tela antes de ela mudar. Se o teste precisa esperar algo
+que vem de uma promessa, a consulta certa é <code>findBy…</code>, que já espera:</p>
+<pre class="term">expect(await screen.findByText("Pedido confirmado")).toBeInTheDocument();
+</pre>
+<div class="cenario">
+<p class="cen-titulo">O aviso de <code>act(...)</code> no console</p>
+<p>O teste passa, mas o terminal cospe “An update to Carrinho inside a test was not wrapped in act(...)”.
+Quase sempre é uma atualização de estado que aconteceu depois de o teste terminar — falta de
+<code>await</code>, ou um <code>setTimeout</code> no componente. Não ignore: o aviso quer dizer que o teste
+pode passar hoje e falhar amanhã, dependendo da velocidade da máquina.</p>
+</div>
+
+<h2>9. O que não vale a pena testar</h2>
+<p>Testar tudo é uma forma cara de não testar nada. Um projeto com duzentos testes frágeis ensina o time a
+ignorar o vermelho, que é exatamente o oposto do objetivo. Há três armadilhas comuns e um jeito de escapar
+de cada uma.</p>
+<p>A primeira é testar implementação: nome de classe, nome de função interna, quantidade de renders. Isso
+quebra a cada refatoração e não protege o cliente. A segunda é o <em>snapshot</em> gigante: uma foto do HTML
+inteiro que ninguém lê. Quando ele quebra, a resposta padrão vira “atualizar o snapshot” — e o teste deixou
+de verificar qualquer coisa. A terceira é perseguir cobertura: 100% de linhas cobertas com asserções fracas
+dá uma sensação boa e nenhuma segurança.</p>
+<p>O que vale testar: regra de negócio com fronteira (o desconto que começa em R$ 50), mensagem que o
+cliente lê (o erro de formulário, o “Esgotado”), e o caminho que já quebrou uma vez. Cada bug corrigido
+merece um teste que falharia antes do conserto — é assim que a suíte cresce com sentido, e não por
+obrigação.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sinal no teste</th><th>O que costuma ser</th><th>O que fazer</th></tr></thead>
+<tbody>
+<tr><td><code>Unable to find role="button"</code></td><td>o texto do botão mudou, ou o botão virou link</td><td>conferir o nome acessível e ajustar o teste à nova tela</td></tr>
+<tr><td><code>act(...)</code> no console</td><td>atualização de estado fora do ciclo do teste</td><td>usar <code>await</code> na interação e <code>findBy…</code> para o que demora</td></tr>
+<tr><td>teste passa, app quebra</td><td>o teste olha classe ou estrutura interna</td><td>trocar por papel, rótulo e texto visível</td></tr>
+<tr><td>snapshot enorme que “só atualiza”</td><td>foto sem intenção, revisada no automático</td><td>apagar o snapshot e testar o comportamento que importa</td></tr>
+<tr><td>falha só no CI, à noite</td><td>dependência de data, fuso ou ordem de execução</td><td>fixar a data com <code>vi.setSystemTime</code> e isolar os casos</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. Testes no dia a dia e no CI</h2>
+<p>Durante o desenvolvimento, deixe o modo vigia ligado num terminal. Salve o componente, veja o teste
+passar ou falhar em um segundo, continue. No CI, o comando é o de uma rodada só, e ele entra antes do build:
+teste vermelho não precisa gerar pacote. Se quiser medir cobertura, instale o pacote
+<code>@vitest/coverage-v8</code> e rode com <code>--coverage</code>; use o número como bússola, não como
+meta.</p>
+<p>Uma rotina que funciona bem na padaria: ao corrigir um bug, primeiro escreva o teste que reproduz o
+problema e veja-o falhar. Depois conserte. Esse hábito tem um efeito colateral ótimo — você prova que o
+teste realmente pegava o bug, e não que ele passa por acidente.</p>
+<div class="cenario">
+<p class="cen-titulo">O teste que só falhava de madrugada</p>
+<p>O teste do “pão do dia” comparava a data com <code>new Date()</code>. Passava de manhã e falhava depois
+da meia-noite, quando rodava no agendador do CI. O conserto não foi aumentar o tempo limite: foi congelar o
+relógio com <code>vi.setSystemTime(new Date("2025-03-10T09:00:00"))</code> e testar a regra, não o relógio
+da máquina.</p>
+</div>
+<p>Para fechar, uma regra de bolso sobre o que testar em cada camada. Regra de cálculo e formatação: teste
+de função, rápido e direto. Componente com estado, evento e mensagem: teste de componente, no jsdom.
+Navegação entre páginas, formulário que envia, sessão que expira: teste de ponta a ponta, com navegador de
+verdade. Quando você erra a camada, o teste fica lento, instável ou inútil — e a culpa nunca é do teste.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o primeiro teste</p>
+<div class="ex-code">test("o botão de comprar aparece", () =&gt; {
+  render(&lt;Botao&gt;Comprar&lt;/Botao&gt;);
+  const botao = screen.getBy<input data-answer="Role" aria-label="consulta por papel">("button", { name: /comprar/i });
+  expect(botao).toBe<input data-answer="InTheDocument" aria-label="comparação">();
+});</div>
+<p class="ex-dica">Dica: a consulta que procura pelo papel do elemento é <code>getByRole</code>; a
+comparação do jest-dom que confirma a presença na tela é <code>toBeInTheDocument</code>. As respostas são
+sensíveis a maiúsculas — copie exatamente o que vem depois de <code>getBy</code> e de <code>toBe</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que um teste de componente monta?</p>
+<label><input type="radio" name="q1"> o servidor do Next, com banco e rotas</label>
+<label><input type="radio" name="q1"> o componente, num DOM simulado como o jsdom</label>
+<label><input type="radio" name="q1"> o navegador de verdade, em modo headless</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. Qual consulta a Testing Library recomenda tentar
+primeiro?</p>
+<label><input type="radio" name="q2"> <code>getByRole</code>, pelo papel do elemento</label>
+<label><input type="radio" name="q2"> <code>getByTestId</code>, pelo atributo escrito à mão</label>
+<label><input type="radio" name="q2"> <code>container.querySelector</code>, pela classe</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">3. O teste clica no botão e confere a mensagem, mas o
+console avisa <code>act(...)</code>. O que fazer?</p>
+<label><input type="radio" name="q3"> desligar o aviso na configuração</label>
+<label><input type="radio" name="q3"> trocar o <code>getByText</code> por <code>getByTestId</code></label>
+<label><input type="radio" name="q3"> usar <code>await</code> na interação e esperar com <code>findBy…</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Teste de componente monta um pedaço da tela num DOM simulado, em Node, e confere o que uma pessoa veria.
+A base é Vitest, jsdom, Testing Library e jest-dom, com a configuração apontando
+<code>environment: "jsdom"</code> e um arquivo de preparação que traz as comparações extras. O teste tem
+três passos: renderizar, consultar, comparar. A consulta certa é a que imita a pessoa — papel primeiro,
+rótulo, texto; <code>data-testid</code> só quando não há outra saída. <code>getBy</code> falha na hora,
+<code>queryBy</code> devolve nulo, <code>findBy</code> espera. Teste os limites da regra de negócio (zero,
+três, quatro), não o caso fácil, e teste listas pela contagem e pelo conteúdo. Interação pede
+<code>await</code>. Não teste classe, estrutura interna nem snapshot gigante; teste o que o cliente vê e o
+que já quebrou. E lembre da fronteira: componente de servidor assíncrono não é renderizado por essa
+biblioteca — o lugar dele é o teste de ponta a ponta, que é o assunto da próxima aula.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

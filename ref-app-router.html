@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App Router | Guia Next.js</title>
+<meta name="description" content="Consulta rápida do App Router: pasta vira endereço, page e layout, segmentos dinâmicos, grupos, loading, error, route handlers e params como promessa.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>App <span class="hl">Router</span></h1>
+<p class="intro">Esta é uma página de consulta: a Ana abre no meio do trabalho, quando esquece se o layout
+devolve <code>&lt;html&gt;</code> ou se o grupo muda a URL. O App Router é o roteador do Next.js moderno e a
+regra dele cabe em uma frase — <em>a pasta <code>app</code> é o mapa do site</em>. Tudo o mais são
+consequências: nomes de arquivo reservados, segmentos com colchetes, parênteses que agrupam sem aparecer na
+URL e arquivos que respondem por estados como carregando, erro e não encontrado. Leia uma vez para entender e
+volte depois para conferir.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Como cada pasta e cada arquivo da pasta <code>app</code> viram endereço e tela.</li>
+  <li>A diferença entre <code>page.jsx</code>, <code>layout.jsx</code> e <code>template.jsx</code>.</li>
+  <li>Os quatro tipos de segmento: estático, dinâmico, catch-all e grupo.</li>
+  <li>Quem responde por “carregando”, “erro” e “não encontrado”.</li>
+  <li>Como <code>params</code> e <code>searchParams</code> chegam ao componente no Next 16.</li>
+  <li>Quando um <code>route.js</code> substitui uma página.</li>
+</ul>
+</div>
+
+<h2>1. A pasta <code>app</code> é o mapa</h2>
+<p>No App Router, o roteamento é feito pelo sistema de arquivos. Você não declara rotas em um arquivo de
+configuração: você cria pastas. Uma pasta chamada <code>produtos</code> dentro de <code>app</code> abre o
+endereço <code>/produtos</code>; uma pasta <code>app/produtos/cafe</code> abre
+<code>/produtos/cafe</code>. A pasta <code>app</code> sozinha é a raiz, o <code>/</code>. Isso vale para
+sempre, em qualquer profundidade.</p>
+<p>Só que pasta abre endereço e não desenha nada. Quem desenha é um arquivo com <strong>nome reservado</strong>
+— e o mais importante deles é <code>page.jsx</code>. Uma pasta com <code>page.jsx</code> é uma rota que
+existe; uma pasta sem <code>page.jsx</code> é só um pedaço de caminho, útil para organizar layouts e rotas
+filhas.</p>
+<p>O App Router convive com o Pages Router antigo, mas não no mesmo lugar: o Pages Router mora em
+<code>pages/</code>, o App Router em <code>app/</code>. Projetos em migração têm as duas pastas, e o Next
+resolve <code>app/</code> primeiro. Para quem começa hoje, só existe <code>app/</code>.</p>
+<pre class="term">$ npm run build
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /loja
+├ ○ /produtos
+├ ƒ /produtos/[id]
+└ ƒ /blog/[...partes]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>Essa tabela é o retrato do mapa. Cada linha é uma pasta com <code>page.jsx</code>. O símbolo conta como a
+página é entregue: <code>○</code> quando o HTML pode ser montado no build, <code>ƒ</code> quando depende de
+algo que só se sabe no pedido. Os colchetes aparecem como estão no nome da pasta, porque a tabela mostra o
+molde, não um caso concreto.</p>
+
+<h2>2. Pasta, arquivo e o que cada nome faz</h2>
+<p>Existem poucos nomes reservados, e todos seguem a mesma ideia: você não configura, só usa o nome certo no
+lugar certo. Um arquivo com nome fora da lista é ignorado como rota — pode ser componente, utilitário,
+qualquer coisa. Isso é a <em>co-localização</em>: guardar o código perto de quem usa, sem virar rota sem
+querer.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Papel</th><th>Devolve tags de documento?</th></tr></thead>
+<tbody>
+<tr><td><code>page.jsx</code></td><td>a tela daquele endereço</td><td>não</td></tr>
+<tr><td><code>layout.jsx</code></td><td>o embrulho que persiste entre navegações</td><td>só o da raiz</td></tr>
+<tr><td><code>template.jsx</code></td><td>embrulho que remonta a cada navegação</td><td>não</td></tr>
+<tr><td><code>loading.jsx</code></td><td>o que aparece enquanto o segmento carrega</td><td>não</td></tr>
+<tr><td><code>error.jsx</code></td><td>o que aparece quando o segmento lança erro</td><td>não</td></tr>
+<tr><td><code>not-found.jsx</code></td><td>o que aparece quando alguém chama <code>notFound()</code></td><td>não</td></tr>
+<tr><td><code>route.js</code></td><td>uma resposta HTTP crua, sem HTML</td><td>não</td></tr>
+</tbody>
+</table>
+</div>
+<p>Repare na terceira coluna: apenas o layout da raiz devolve <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>. Todos os outros devolvem pedaços — <code>&lt;div&gt;</code>,
+<code>&lt;nav&gt;</code>, <code>&lt;section&gt;</code>. Se um layout interno devolver
+<code>&lt;html&gt;</code>, você tem dois documentos na mesma página e o navegador faz o que dá.</p>
+
+<dl class="anatomy">
+<dt>page.jsx</dt>
+<dd>Exporta por padrão um componente. Recebe <code>params</code> e <code>searchParams</code> quando a rota é
+dinâmica. É o único arquivo que faz o endereço existir.</dd>
+<dt>layout.jsx</dt>
+<dd>Recebe <code>children</code> e devolve o embrulho. Não é desmontado quando o filho muda: o menu, o
+cabeçalho e a barra lateral ficam parados enquanto o conteúdo troca.</dd>
+<dt>children</dt>
+<dd>A prop que traz o que foi montado abaixo. O layout não sabe qual página é; ele só reserva o lugar. Quem
+decide o que entra é o roteador.</dd>
+<dt>template.jsx</dt>
+<dd>Igual ao layout, com uma diferença: uma instância nova a cada navegação. Serve para animação de entrada,
+reset de estado e contagem de visita por segmento.</dd>
+<dt>loading.jsx</dt>
+<dd>Um <code>Suspense</code> com a sua cara. Enquanto o servidor busca dados, aparece isso em vez de tela
+vazia.</dd>
+</dl>
+
+<h3>Grupo de pastas: parênteses que não aparecem</h3>
+<p>Uma pasta entre parênteses, como <code>app/(loja)</code>, é um <strong>grupo</strong>: organiza arquivos
+sem entrar na URL. Tudo que está dentro dela responde como se estivesse na raiz. Serve para dar um layout
+próprio a um conjunto de páginas — o site público com um menu, o painel com outro — sem inventar um pedaço de
+endereço só para isso.</p>
+<p>O grupo também é o jeito certo de ter dois <code>layout.jsx</code> distintos no mesmo nível: um para a loja,
+outro para o painel, cada um com o seu cabeçalho, ambos na raiz da URL.</p>
+
+<div class="trynext" data-goal="texto:Loja da padaria;;texto:Catálogo de hoje">
+  <p class="try-task">Hoje a página está em <code>app/loja/page.jsx</code>, então responde em
+  <code>/loja</code> e não tem o cabeçalho da loja. Mova a pasta para um grupo: a página em
+  <code>app/(loja)/page.jsx</code> e o layout em <code>app/(loja)/layout.jsx</code>, com o cabeçalho
+  <code>Loja da padaria</code>. A URL passa a ser <code>/</code> e o cabeçalho aparece.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/loja/page.jsx
+export default function Loja() {
+  return &lt;h1&gt;Catálogo de hoje&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /loja
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /loja ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Catálogo de hoje&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/(loja)/layout.jsx
+export default function LojaLayout({ children }) {
+  return (
+    &lt;div&gt;
+      &lt;header&gt;Loja da padaria&lt;/header&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/(loja)/page.jsx
+export default function Loja() {
+  return &lt;h1&gt;Catálogo de hoje&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>3. Segmentos dinâmicos e catch-all</h2>
+<p>Colchetes no nome da pasta criam um <em>segmento dinâmico</em>. A pasta <code>[id]</code> casa com qualquer
+valor naquela posição, e o valor chega ao componente em <code>params</code>. Um par de colchetes casa um
+pedaço; três pontos dentro dos colchetes casam vários.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Tipo</th><th>Pasta</th><th>URLs que casam</th></tr></thead>
+<tbody>
+<tr><td>estático</td><td><code>app/produtos</code></td><td><code>/produtos</code></td></tr>
+<tr><td>dinâmico</td><td><code>app/produtos/[id]</code></td><td><code>/produtos/7</code>, <code>/produtos/pao</code></td></tr>
+<tr><td>catch-all</td><td><code>app/blog/[...partes]</code></td><td><code>/blog/2025</code>, <code>/blog/2025/marco</code></td></tr>
+<tr><td>catch-all opcional</td><td><code>app/blog/[[...partes]]</code></td><td><code>/blog</code> e também <code>/blog/a/b</code></td></tr>
+<tr><td>grupo</td><td><code>app/(loja)/produtos</code></td><td><code>/produtos</code> (o grupo não entra na URL)</td></tr>
+</tbody>
+</table>
+</div>
+<p>Num segmento dinâmico simples, <code>params.id</code> é texto. Num catch-all, o valor é uma
+<strong>lista</strong> de pedaços: <code>/blog/2025/marco</code> chega como
+<code>{ partes: ["2025", "marco"] }</code>. Essa diferença é a origem de metade dos bugs de rota com
+colchetes: quem espera texto e recebe array vê <code>2025marco</code> na tela, sem separador nenhum.</p>
+<p>No catch-all opcional (<code>[[...partes]]</code>), a rota casa até com a pasta vazia, e o valor vem
+<code>undefined</code> no caso vazio. É o que você quer para um blog cuja raiz lista todos os posts.</p>
+
+<div class="trynext" data-goal="texto:Post: 2025 / marco;;rota:/blog/[...partes]" data-rota="/blog/2025/marco">
+  <p class="try-task">A caixa abre em <code>/blog/2025/marco</code>. O componente imprime a lista de pedaços
+  direto e o texto sai colado (<code>2025marco</code>). Junte os pedaços com <code>" / "</code> para a tela
+  dizer <code>Post: 2025 / marco</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/blog/[...partes]/page.jsx
+export default async function Post({ params }) {
+  const { partes } = await params;
+  return &lt;h1&gt;Post: {partes}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /blog/[...partes]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /blog/[...partes] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Post: [...partes]&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/blog/[...partes]/page.jsx
+export default async function Post({ params }) {
+  const { partes } = await params;
+  return &lt;h1&gt;Post: {partes.join(" / ")}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Duas rotas não podem casar com o mesmo endereço. Se você tem <code>app/produtos/[id]</code> e
+<code>app/produtos/novo</code>, o Next prefere o estático: <code>/produtos/novo</code> abre a página
+<code>novo</code>, e o dinâmico só pega o resto. Isso é intencional e permite ter exceções sem perder a
+rota dinâmica.</p>
+
+<h2>4. Layouts aninhados de verdade</h2>
+<p>Um layout dentro de uma subpasta embrulha apenas as páginas daquela subpasta. Ele recebe
+<code>children</code> do mesmo jeito que o layout raiz, e não precisa saber qual página está embaixo. É a
+ferramenta certa para uma seção com barra lateral própria — documentação, painel, catálogo.</p>
+<p>A ordem importa: raiz primeiro, layouts internos depois, página por último, cada um dentro do anterior. Se
+o layout de <code>app/produtos</code> colocar uma moldura, essa moldura aparece em todas as páginas de produto,
+inclusive nas dinâmicas.</p>
+<p>O ganho prático é a persistência. Quando o visitante vai de <code>/produtos/7</code> para
+<code>/produtos/8</code>, o layout não é desmontado — só o miolo troca. Menos trabalho para o navegador e
+menos piscada para quem olha. Se você precisa do contrário (que tudo remonte), use
+<code>template.jsx</code>.</p>
+
+<div class="trynext" data-goal="texto:Catálogo;;texto:Pão de queijo 7" data-rota="/produtos/7">
+  <p class="try-task">A página do produto existe e mostra o <code>id</code>, mas falta a moldura do catálogo.
+  Crie <code>app/produtos/layout.jsx</code> com um <code>&lt;h2&gt;Catálogo&lt;/h2&gt;</code> e
+  <code>{children}</code> embaixo. A tabela já lista <code>/produtos/[id]</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Pão de queijo {id}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Pão de queijo [id]&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/layout.jsx
+export default function ProdutosLayout({ children }) {
+  return (
+    &lt;section&gt;
+      &lt;h2&gt;Catálogo&lt;/h2&gt;
+      {children}
+    &lt;/section&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Pão de queijo {id}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>5. Carregando, erro e não encontrado</h2>
+<p>Três estados que toda página tem e quase ninguém desenha. No App Router, cada um é um arquivo com nome
+reservado, e o Next cuida de mostrar na hora certa. Você não escreve <code>if (carregando)</code>: escreve
+<code>loading.jsx</code>.</p>
+<p>O <code>loading.jsx</code> embrulha o segmento num <code>Suspense</code>. Enquanto os dados não chegam, o
+visitante vê o esqueleto — e continua podendo clicar no menu, porque o layout em volta não foi bloqueado. Um
+detalhe importante: ele só aparece em navegação; no primeiro carregamento, o navegador mostra o que veio do
+servidor.</p>
+<p>O <code>error.jsx</code> precisa ser um componente de cliente (<code>"use client"</code>), porque o React
+precisa capturar a exceção no navegador. Ele recebe <code>error</code> e <code>reset</code>: o primeiro diz o
+que aconteceu, o segundo tenta renderizar de novo. Ele cobre o segmento em que está e os filhos, mas não o
+layout do próprio segmento — se o layout quebrar, o erro sobe.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Estado</th><th>Arquivo</th><th>Quando aparece</th></tr></thead>
+<tbody>
+<tr><td>carregando</td><td><code>loading.jsx</code></td><td>enquanto o servidor busca os dados do segmento</td></tr>
+<tr><td>erro no segmento</td><td><code>error.jsx</code></td><td>quando algo lança exceção abaixo dele</td></tr>
+<tr><td>erro no layout raiz</td><td><code>global-error.jsx</code></td><td>quando até o <code>&lt;html&gt;</code> falha</td></tr>
+<tr><td>não encontrado</td><td><code>not-found.jsx</code></td><td>quando alguém chama <code>notFound()</code></td></tr>
+<tr><td>resposta crua</td><td><code>route.js</code></td><td>quando o cliente quer JSON, XML ou texto</td></tr>
+</tbody>
+</table>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O 404 que virou 500</p>
+<p>A página busca o produto e acessa <code>produto.nome</code> sem conferir se veio alguma coisa. Quando o
+banco devolve vazio, o componente estoura, e o visitante recebe <code>error.jsx</code> com status 500. O certo
+é conferir antes: se não achou, <code>notFound()</code>. Um erro de digitação no endereço deve dar 404, não
+“o servidor quebrou”.</p>
+</div>
+
+<h2>6. <code>params</code> e <code>searchParams</code> são promessas</h2>
+<p>Esta é a mudança que mais quebra código copiado de tutorial antigo. No Next 16, tanto
+<code>params</code> quanto <code>searchParams</code> chegam ao componente como promessa. Você precisa de
+<code>await</code> antes de ler qualquer propriedade. Ler direto dá aviso no console e, dependendo do caso,
+valor indefinido.</p>
+<pre class="term">$ npm run dev
+
+ GET /produtos/7 500 in 12ms
+ ⨯ Error: Route "/produtos/[id]" used `params.id`.
+   `params` should be awaited before using its properties.
+</pre>
+<p>A mensagem é literal e aponta o arquivo. O conserto é sempre o mesmo: desestruturar depois do
+<code>await</code>. Um detalhe que confunde: quando a página é estática, o <code>await</code> resolve na hora
+e o código parece funcionar mesmo sem ele. Por isso o erro aparece só em produção, ou só quando a rota vira
+dinâmica — o pior momento possível.</p>
+<dl class="anatomy">
+<dt>params</dt>
+<dd>Os valores dos segmentos dinâmicos da URL. Em <code>/produtos/[id]</code>, chega
+<code>{ id: "7" }</code>. Em catch-all, chega uma lista. Sempre texto, nunca número.</dd>
+<dt>searchParams</dt>
+<dd>O que vem depois do <code>?</code>. Em <code>/produtos?ordem=preco</code>, chega
+<code>{ ordem: "preco" }</code>. Repetido, chega lista: <code>?cor=azul&amp;cor=verde</code> vira
+<code>["azul","verde"]</code>.</dd>
+<dt>await</dt>
+<dd>A obrigação do Next 16. O componente é <code>async</code>, e o valor só existe depois do
+<code>await</code>. Faça isso na primeira linha do componente, não no meio.</dd>
+<dt>props do componente de página</dt>
+<dd>Além de <code>params</code> e <code>searchParams</code>, a página da raiz não recebe mais nada do Next.
+Quem busca dados é ela mesma, no servidor.</dd>
+<dt>useSearchParams()</dt>
+<dd>No navegador (componente de cliente), a leitura é por hook, não por prop. Precisa de
+<code>&lt;Suspense&gt;</code> em volta, ou o build reclama.</dd>
+</dl>
+
+<p>Duas consequências práticas de <code>searchParams</code> ser promessa e ser sempre texto. A primeira: número
+vindo da URL precisa de conversão explícita, com <code>Number()</code> e uma checagem de
+<code>NaN</code> — <code>?pagina=abc</code> não pode virar <code>NaN</code> na conta de
+<code>skip</code>. A segunda: quando o parâmetro pode aparecer mais de uma vez, o valor é lista, e o código
+precisa escolher entre pegar o primeiro (<code>Array.isArray(v) ? v[0] : v</code>) ou tratar todos. Sem isso, a
+página funciona no seu teste e quebra no link que alguém colou com dois filtros.</p>
+<p>E uma armadilha de cache que vale saber agora: ler <code>searchParams</code> torna a página
+<em>dinâmica</em>, porque o HTML passa a depender do pedido. Se a listagem só muda quando alguém troca um
+filtro, tudo bem — o build mostra <code>ƒ</code> na tabela e ninguém se surpreende. O problema é descobrir isso
+depois, quando a página que você jurava estática começa a consultar o banco a cada visita.</p>
+
+<h2>7. Quando a resposta não é HTML</h2>
+<p>Um <code>page.jsx</code> devolve HTML. Um <code>route.js</code> devolve uma <code>Response</code> — JSON,
+XML, texto, imagem, o que você quiser. Os dois não podem conviver na mesma pasta: ter
+<code>page.jsx</code> e <code>route.js</code> em <code>app/produtos</code> é erro de build, porque o endereço
+não pode responder duas coisas diferentes.</p>
+<p>Route handlers são exportações nomeadas por método HTTP: <code>GET</code>, <code>POST</code>,
+<code>PUT</code>, <code>DELETE</code>. O que não estiver exportado responde 405. Recebem
+<code>request</code> e o segundo argumento com <code>params</code> — também promessa. No fim, devolvem
+<code>Response.json(...)</code> ou <code>new Response(...)</code> com o <code>content-type</code> certo.</p>
+<p>Quando usar cada um: página quando o ser humano lê; route handler quando o programa lê. Uma API interna
+para o seu próprio componente de cliente costuma ser desnecessária — nesse caso, use uma Server Action. Fique
+com <code>route.js</code> para webhook, integração de terceiro e API pública.</p>
+<p>E um detalhe que salva tempo: <code>route.js</code> herda o comportamento de cache do segmento. Para uma
+API que precisa sempre de dado fresco, declare <code>export const dynamic = "force-dynamic"</code> ou leia
+algo que torne a rota dinâmica (cabeçalho, cookie).</p>
+
+<h2>8. O que muda a URL e o que não muda</h2>
+<p>Metade dos erros de App Router é confusão sobre quem entra na URL. Pasta normal entra; pasta entre
+parênteses, não; pasta entre colchetes, entra como valor; pasta começando com <code>@</code>, não; pasta
+começando com <code>_</code>, não existe como rota.</p>
+<p>Isso dá quatro ferramentas de organização que você pode misturar: grupo para dar layout diferente, pasta
+privada (<code>_componentes</code>) para guardar código sem virar rota, e <code>@</code> para rotas paralelas
+— dois conteúdos desenhados no mesmo endereço, como a lista e o detalhe. A interceptada, com ponto
+(<code>(.)foto</code>), mostra uma página de outro endereço dentro da atual, e é o truque por trás dos modais
+que têm endereço próprio.</p>
+<p>As duas últimas merecem um exemplo, porque o nome assusta. Uma rota paralela é uma pasta com arroba,
+<code>app/@modal</code>, cujo conteúdo é desenhado no mesmo endereço que a página, lado a lado — cada slot
+recebe o seu próprio <code>children</code> no layout. A interceptada é uma pasta com ponto no começo,
+<code>app/foto/(.)nova</code>, que mostra a página de outro endereço sem sair do atual. Juntas, elas produzem
+aquele modal que abre por cima da lista e tem URL própria para compartilhar. Bonito, e completamente
+dispensável no primeiro ano do projeto: use quando o produto pedir, não porque o recurso existe.</p>
+<p>Para a padaria, o uso mais comum é simples: <code>(loja)</code> para o site público e <code>(painel)</code>
+para a área da equipe, cada um com o seu cabeçalho, ambos pendurados na raiz.</p>
+<div class="cenario">
+<p class="cen-titulo">Dois layouts raiz sem querer</p>
+<p>Você criou <code>app/(loja)/layout.jsx</code> e <code>app/(painel)/layout.jsx</code>, e cada um devolveu
+<code>&lt;html&gt;&lt;body&gt;</code>. O build passa, a página abre, e o menu aparece duas vezes. Só o layout
+de <code>app/layout.jsx</code> pode ter as tags de documento; os layouts de grupo devolvem
+<code>&lt;div&gt;</code>.</p>
+</div>
+
+<h2>9. O mapa completo em um só lugar</h2>
+<p>Quando bater dúvida, o caminho é listar os arquivos e conferir se cada um está na pasta certa. Uma listagem
+simples resolve mais casos do que qualquer documentação:</p>
+<pre class="term">$ find app -type f | sort
+
+app/(loja)/layout.jsx
+app/(loja)/page.jsx
+app/(loja)/produtos/[id]/page.jsx
+app/(painel)/layout.jsx
+app/(painel)/pedidos/page.jsx
+app/_componentes/cartao.jsx
+app/api/cartoes/route.js
+app/blog/[...partes]/page.jsx
+app/layout.jsx
+app/not-found.jsx
+</pre>
+<p>Leia a lista e responda três perguntas por arquivo: o nome é reservado? a pasta entra na URL? quem é o
+layout mais próximo? Em trinta segundos você reconstruiu o mapa inteiro:</p>
+<ul>
+  <li><code>/</code> — vem de <code>(loja)/page.jsx</code>, com o layout da loja.</li>
+  <li><code>/produtos/7</code> — dinâmico, com o mesmo layout da loja.</li>
+  <li><code>/pedidos</code> — vem de <code>(painel)/pedidos/page.jsx</code>, com o layout do painel.</li>
+  <li><code>/blog/qualquer/coisa</code> — catch-all, com o layout raiz apenas.</li>
+  <li><code>/api/cartoes</code> — resposta JSON, sem layout nenhum.</li>
+  <li><code>_componentes/cartao.jsx</code> — não é rota; é código compartilhado.</li>
+</ul>
+<p>Esse exercício é melhor que decorar tabela. O App Router não tem configuração escondida: o que existe é o
+que está no disco, com os nomes que o Next reconhece.</p>
+
+<h2>10. Consulta rápida</h2>
+<p>A tabela abaixo é a versão de bolso desta página. Quando a dúvida for “onde eu coloco isso?”, a resposta
+está na segunda coluna.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Quero…</th><th>Onde fica</th><th>Cuidado</th></tr></thead>
+<tbody>
+<tr><td>um endereço novo</td><td><code>app/&lt;pasta&gt;/page.jsx</code></td><td>sem <code>page.jsx</code> a rota não existe</td></tr>
+<tr><td>um menu em várias páginas</td><td><code>layout.jsx</code> da pasta que as contém</td><td>só a raiz devolve <code>&lt;html&gt;</code></td></tr>
+<tr><td>um pedaço variável na URL</td><td>pasta <code>[param]</code></td><td><code>params</code> é promessa</td></tr>
+<tr><td>vários pedaços na URL</td><td>pasta <code>[...param]</code></td><td>o valor é lista</td></tr>
+<tr><td>layout diferente sem mudar a URL</td><td>pasta <code>(grupo)</code></td><td>dois grupos não podem ter a mesma URL</td></tr>
+<tr><td>esqueleto enquanto carrega</td><td><code>loading.jsx</code></td><td>só em navegação, não no primeiro pedido</td></tr>
+<tr><td>tratar erro</td><td><code>error.jsx</code></td><td>precisa de <code>"use client"</code></td></tr>
+<tr><td>responder JSON</td><td><code>route.js</code></td><td>não convive com <code>page.jsx</code></td></tr>
+<tr><td>guardar código sem virar rota</td><td>pasta <code>_nome</code> ou qualquer nome fora da lista</td><td>não use nome reservado</td></tr>
+</tbody>
+</table>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A rota que funciona no dev e desaparece no build</p>
+<p>Você criou <code>app/Produtos/page.jsx</code>, com maiúscula. No seu computador (Linux) funciona; no
+servidor de build (também Linux, mas com cache diferente) o link quebra. O App Router diferencia maiúsculas, e
+endereços públicos são minúsculos por convenção. Nome de pasta de rota: minúsculas, com hífen entre
+palavras.</p>
+</div>
+<p>Um último conselho de consulta: quando o comportamento não for o esperado, rode <code>npm run build</code>
+e leia a tabela de rotas antes de mexer no código. Ela responde “essa rota existe?”, “ela é estática ou
+dinâmica?” e “qual é o formato do parâmetro?” — as três perguntas que explicam quase todo bug de App
+Router.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o componente com as duas promessas</p>
+<div class="ex-code">export default async function Produto({ params, searchParams }) {
+  const { id } = await <input data-answer="params">;
+  const { ordem } = (await <input data-answer="searchParams">) || {};
+  return (
+    &lt;article&gt;
+      &lt;h1&gt;Produto {id}&lt;/h1&gt;
+      &lt;p&gt;ordenado por: {ordem || "relevância"}&lt;/p&gt;
+    &lt;/article&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: os dois chegam como promessa no Next 16, então cada um precisa do seu
+<code>await</code> antes da desestruturação.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. A pasta <code>app/(loja)/produtos/page.jsx</code> responde em
+qual endereço?</p>
+<label><input type="radio" name="q1"> <code>/(loja)/produtos</code></label>
+<label><input type="radio" name="q1"> <code>/produtos</code> — o grupo não entra na URL</label>
+<label><input type="radio" name="q1"> <code>/loja/produtos</code>, porque o parêntese vira segmento</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Em <code>app/blog/[...partes]/page.jsx</code>, o que chega em
+<code>partes</code> para a URL <code>/blog/2025/marco</code>?</p>
+<label><input type="radio" name="q2"> o texto <code>"2025/marco"</code></label>
+<label><input type="radio" name="q2"> o objeto <code>{ ano: "2025", mes: "marco" }</code></label>
+<label><input type="radio" name="q2"> a lista <code>["2025", "marco"]</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual arquivo pode devolver <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>?</p>
+<label><input type="radio" name="q3"> apenas <code>app/layout.jsx</code>, o layout raiz</label>
+<label><input type="radio" name="q3"> qualquer <code>layout.jsx</code>, inclusive os de subpasta</label>
+<label><input type="radio" name="q3"> <code>page.jsx</code> da raiz, se não houver layout</label>
+</div>
+
+<h2>Resumo</h2>
+<p>A pasta <code>app</code> é o mapa: pasta vira segmento de URL e só <code>page.jsx</code> faz a rota existir.
+<code>layout.jsx</code> embrulha e persiste, e apenas o da raiz devolve <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>; <code>template.jsx</code> faz o mesmo, remontando a cada navegação. Colchetes criam
+segmento dinâmico (<code>[id]</code>), três pontos criam catch-all (<code>[...partes]</code>, valor em lista) e
+parênteses criam grupo, que organiza sem entrar na URL. <code>loading.jsx</code>, <code>error.jsx</code> e
+<code>not-found.jsx</code> respondem pelos estados, e <code>route.js</code> responde JSON no lugar de HTML —
+nunca na mesma pasta que uma página. No Next 16, <code>params</code> e <code>searchParams</code> são promessas
+e pedem <code>await</code>. Na dúvida, rode o build e leia a tabela de rotas: ela é o mapa impresso do seu
+site.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

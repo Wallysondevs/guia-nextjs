@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Busca de dados | Guia Next.js</title>
+<meta name="description" content="Como buscar dados no Next.js: fetch no Server Component, params e searchParams com await, Promise.all para buscar em paralelo, busca no cliente e estados vazio e de erro.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Busca de <span class="hl">dados</span></h1>
+<p class="intro">A padaria da Ana tem preço no banco, fornecedor na planilha e foto no disco. Em algum
+momento esses dados precisam virar HTML na tela, e a pergunta que decide tudo é uma só: <em>onde</em> essa
+busca acontece? Nesta página de consulta você tem o mapa completo — buscar no servidor dentro de um
+componente <code>async</code>, esperar <code>params</code>, rodar duas consultas em paralelo, buscar no
+navegador quando o dado é de quem clicou, e o que fazer quando a resposta volta vazia ou falha.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Quando buscar no servidor e quando buscar no navegador.</li>
+  <li>O componente <code>async</code> e o <code>await</code> que resolvem o dado antes do HTML.</li>
+  <li>As opções do <code>fetch</code> do Next e o que cada uma muda.</li>
+  <li>Como juntar buscas com <code>Promise.all</code> em vez de enfileirar.</li>
+  <li>O que fazer quando não vem nada ou a busca falha.</li>
+</ul>
+</div>
+
+<h2>1. A pergunta que decide tudo: onde buscar</h2>
+<p>Existem dois lugares para buscar dado em uma aplicação Next: no servidor, antes de o HTML ser montado, e
+no navegador, depois que a página já apareceu. A escolha não é de gosto. Depende de <em>quem</em> é o dono do
+dado e de <em>quando</em> ele muda.</p>
+<p>Se o dado é o mesmo para todos os visitantes — a lista de pães, o preço da vitrine, a descrição do
+produto —, busque no servidor. O cliente recebe HTML pronto, sem tela de carregando, e o seu banco nunca
+fica exposto: a consulta roda na máquina do servidor, não no notebook do cliente.</p>
+<p>Se o dado depende de quem está olhando ou do que a pessoa fez — o carrinho, o filtro que ela digitou, o
+resultado de um clique —, busque no navegador. A página aparece rápido com o esqueleto e o pedacinho
+personalizado chega depois. Buscar no servidor nesse caso obrigaria a página a esperar algo que só existe
+depois da interação.</p>
+<p>Há ainda o caso misto, que é o mais comum na padaria: a página é do servidor, mas um pedaço dela é
+interativo. Nesse caso, o pedaço vira um componente de cliente e busca o que é dele. O contrário — transformar
+a página inteira em cliente só por causa de um botão — é o erro de arquitetura que deixa o site lento.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Dado</th><th>Onde buscar</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>lista de produtos, preço da vitrine</td><td>servidor</td><td>igual para todos e já vem no HTML</td></tr>
+<tr><td>carrinho, “meus pedidos”</td><td>servidor ou cliente com sessão</td><td>depende de quem está logado</td></tr>
+<tr><td>resultado de busca digitada</td><td>cliente</td><td>muda a cada tecla, sem recarregar</td></tr>
+<tr><td>relatório enorme do painel</td><td>servidor, com cache</td><td>consulta cara, mudança rara</td></tr>
+<tr><td>notificação em tempo real</td><td>cliente</td><td>chega depois que a página abriu</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>2. O componente <code>async</code> é a sua função de busca</h2>
+<p>No App Router, o componente de página pode ser uma função <code>async</code>. Isso parece pouco e muda
+tudo: dentro dele você usa <code>await</code> como usaria em qualquer função assíncrona, e o Next espera o
+resultado antes de mandar o HTML. Não existe estado de carregamento para tratar, porque o visitante nunca vê
+a página pela metade.</p>
+<p>A forma é sempre a mesma: uma função que devolve o dado, uma chamada com <code>await</code> e o JSX que
+usa o resultado. O nome da função auxiliar fica fora do componente, para não ser recriada a cada
+renderização e para deixar claro que ela poderia estar em outro arquivo.</p>
+<p>Quem executa esse <code>await</code> é o servidor. Isso significa que a função pode acessar variável de
+ambiente, banco de dados e arquivo do disco — coisas que no navegador não existem. E significa também que
+nada de <code>useState</code> aqui dentro: componente de servidor não tem estado, não tem clique, não tem
+efeito.</p>
+<p>Há um detalhe de vocabulário que confunde. O React chama esses componentes de <em>Server Components</em>,
+e eles são o padrão no App Router. Você não escreve nada para serem assim; você escreve algo
+(<code>"use client"</code>) para deixarem de ser. O modelo mental certo é: por padrão, tudo roda no servidor
+— e o navegador recebe só o resultado.</p>
+
+<h2>3. <code>fetch</code> no servidor: a chamada e as opções</h2>
+<p>O <code>fetch</code> do Next é o mesmo <code>fetch</code> da web, com três extensões que só existem no
+servidor: <code>cache</code>, <code>next.revalidate</code> e <code>next.tags</code>. A chamada mínima é
+<code>await fetch(url)</code>, e o resultado precisa de duas conferências antes de virar tela: o
+<code>res.ok</code> e o <code>res.json()</code>.</p>
+<p>A primeira conferência é a que todo mundo esquece: se o servidor responder 404 ou 500, o
+<code>fetch</code> não lança erro — ele devolve uma resposta com <code>ok: false</code>. Se você chamar
+<code>res.json()</code> em cima de uma página de erro em HTML, o erro que aparece é de JSON inválido, e a
+causa verdadeira fica escondida. Confira <code>res.ok</code> e trate o caso ruim antes de continuar.</p>
+<pre class="term">$ curl -s https://api.loja.test/produtos | head -c 140
+[{"id":1,"nome":"Pão francês","preco":1.2},{"id":2,"nome":"Café","preco":8.5}]
+</pre>
+<p>O que o <code>fetch</code> devolve é exatamente esse texto. O <code>res.json()</code> transforma o texto
+em array de objetos; a partir daí é JavaScript comum, com <code>map</code>, <code>filter</code> e
+desestruturação. Nada de mágica, nada de API proprietária.</p>
+<div class="cenario">
+<p class="cen-titulo">A resposta 200 que era uma página de erro</p>
+<p>A API do fornecedor estava fora do ar e respondia com uma página HTML de “serviço indisponível”, mas com
+código 200. O <code>res.json()</code> da Ana estourou com “Unexpected token &lt;” e ela passou a tarde
+procurando um erro de sintaxe no próprio código. Não havia: o problema era confiar no corpo sem conferir
+<code>res.ok</code> e o tipo do conteúdo.</p>
+</div>
+
+<dl class="anatomy">
+<dt>fetch(url)</dt>
+<dd>A chamada. A URL pode ser absoluta (<code>https://api.loja.test/produtos</code>) ou relativa, quando é
+uma rota do próprio app.</dd>
+<dt>as opções</dt>
+<dd>O segundo argumento: um objeto com <code>method</code>, <code>headers</code>, <code>body</code> e as
+extensões do Next.</dd>
+<dt>cache: "no-store"</dt>
+<dd>Não guarda nada. Toda visita consulta de novo — certo para preço e estoque.</dd>
+<dt>cache: "force-cache"</dt>
+<dd>Guarda a resposta e reaproveita. Desde a versão 15 o padrão é <em>não</em> guardar, então essa opção
+precisa ser dita.</dd>
+<dt>next: { revalidate: 60 }</dt>
+<dd>Guarda por 60 segundos e revalida em segundo plano. O meio-termo entre fresco e rápido.</dd>
+<dt>next: { tags: ["produtos"] }</dt>
+<dd>Dá um nome ao dado guardado, para você derrubar o cache depois com
+<code>revalidateTag("produtos")</code>.</dd>
+<dt>res.ok</dt>
+<dd>A conferência obrigatória: <code>false</code> quando o servidor respondeu 4xx ou 5xx.</dd>
+<dt>res.json()</dt>
+<dd>Lê o corpo e transforma em objeto. Também existe <code>res.text()</code>, para conteúdo que não é
+JSON.</dd>
+</dl>
+<p>Repare que o <code>cache</code> e o <code>next</code> são a mesma decisão vista de dois jeitos: por
+quanto tempo este dado pode envelhecer? A página de cache deste guia trata disso em detalhe; aqui basta
+guardar que, sem opção nenhuma, o Next consulta sempre.</p>
+
+<h2>4. <code>Promise.all</code>: buscar em paralelo, não em fila</h2>
+<p>Quando a página precisa de duas coisas independentes, o reflexo é escrever dois <code>await</code> em
+sequência. Funciona, e é lento: o segundo pedido só começa quando o primeiro termina. Cada
+<code>await</code> é uma fila, e a página espera a soma dos tempos.</p>
+<p>A solução é criar as duas promessas primeiro e esperar as duas juntas com
+<code>Promise.all([...])</code>. O tempo passa a ser o do mais lento, não a soma. A diferença é grande
+quando cada consulta leva centenas de milissegundos — e é exatamente o caso de banco de dados e de API
+externa.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.2s
+
+[banco] select * from produtos     → 42 linhas (312 ms)
+[banco] select * from fornecedores → 3 linhas  (286 ms)
+ GET / 200 in 621ms
+
+[banco] select * from produtos     → 42 linhas (308 ms)
+[banco] select * from fornecedores → 3 linhas  (291 ms)
+ GET / 200 in 327ms
+</pre>
+<p>A segunda visita respondeu em 327 ms, praticamente o tempo da consulta mais lenta. Mesmo trabalho, mesma
+quantidade de linhas, metade do tempo: a única mudança foi disparar as duas promessas antes de esperar. Em
+uma página com quatro buscas, a diferença é ainda maior.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Jeito</th><th>Código</th><th>Tempo total</th></tr></thead>
+<tbody>
+<tr><td>em fila</td><td><code>const a = await um(); const b = await dois();</code></td><td>soma dos tempos</td></tr>
+<tr><td>em paralelo</td><td><code>const [a, b] = await Promise.all([um(), dois()]);</code></td><td>o do mais lento</td></tr>
+<tr><td>tolerante a falha</td><td><code>await Promise.allSettled([um(), dois()])</code></td><td>igual, mas uma falha não derruba tudo</td></tr>
+</tbody>
+</table>
+</div>
+<p>Use <code>Promise.all</code> quando as duas buscas são obrigatórias e uma falha deve derrubar a página
+(melhor um erro claro do que uma tela pela metade). Use <code>Promise.allSettled</code> quando os dados são
+independentes e a página faz sentido com um deles faltando — o painel com “produtos” e “fornecedores” é o
+exemplo: se os fornecedores falharem, ainda vale mostrar os produtos.</p>
+<p>E não exagere: nunca coloque em paralelo duas buscas em que a segunda depende da primeira. Se você precisa
+do <code>id</code> que veio da primeira resposta para montar a URL da segunda, ali há uma fila de verdade e
+ela não tem como ser evitada — só reduzida com cache.</p>
+
+<div class="trynext" data-goal="texto:Fornecedor: Moinho do bairro">
+  <p class="try-task">A página já busca os produtos, mas o fornecedor ficou de fora e o rodapé sai vazio.
+  Busque os dois dados juntos com <code>Promise.all</code> e mostre o nome do fornecedor. Repare que o
+  <code>await</code> é o que transforma a promessa em dado.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+async function buscarProdutos() {
+  return [
+    { id: 1, nome: "Pão francês" },
+    { id: 2, nome: "Café" }
+  ];
+}
+
+async function buscarFornecedor() {
+  return { nome: "Moinho do bairro" };
+}
+
+export default async function Home() {
+  const produtos = await buscarProdutos();
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+      &lt;p&gt;Fornecedor: &lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Café&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Fornecedor: &lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+async function buscarProdutos() {
+  return [
+    { id: 1, nome: "Pão francês" },
+    { id: 2, nome: "Café" }
+  ];
+}
+
+async function buscarFornecedor() {
+  return { nome: "Moinho do bairro" };
+}
+
+export default async function Home() {
+  const [produtos, fornecedor] = await Promise.all([buscarProdutos(), buscarFornecedor()]);
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+      &lt;p&gt;Fornecedor: {fornecedor.nome}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. <code>params</code> e <code>searchParams</code> são promessas</h2>
+<p>Nas versões atuais, os valores que vêm da URL chegam ao componente como promessas. O
+<code>params</code> traz os pedaços dinâmicos da pasta (<code>[id]</code>), e o <code>searchParams</code>
+traz a query string (<code>?q=pao&amp;ordem=preco</code>). Os dois precisam de <code>await</code>.</p>
+<p>O padrão que funciona sempre: <code>export default async function Page({ params, searchParams })</code>,
+depois <code>const { id } = await params</code> e <code>const { q } = await searchParams</code>. Se você
+esquecer o <code>await</code>, o que chega é um objeto <code>Promise</code>, e o sintoma é sempre o mesmo:
+valor <code>undefined</code>, consulta vazia, “produto não encontrado”.</p>
+<p>Ler <code>searchParams</code> tem um efeito colateral importante: a rota passa a ser dinâmica. Faz
+sentido — a resposta depende da URL que a pessoa digitou. Já <code>params</code> também deixa a rota
+dinâmica, a menos que você declare os valores possíveis com <code>generateStaticParams</code>, e aí o build
+gera uma página estática para cada um.</p>
+<p>Uma dica de legibilidade: desembrulhe logo no começo da função, em duas linhas, e dê nomes melhores.
+<code>const { id } = await params</code> seguido de <code>const produto = await buscarProduto(Number(id))</code>
+é mais fácil de ler do que <code>(await params).id</code> espalhado por quatro lugares.</p>
+
+<div class="trynext" data-goal="texto:Produto: Café" data-rota="/produtos/7">
+  <p class="try-task">A caixa abre em <code>/produtos/7</code>. A página desembrulha o <code>id</code>, mas
+  a consulta pede sempre o produto 1 — então todo endereço mostra o pão. Faça o número da URL entrar na
+  busca e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/produtos/[id]/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 7, nome: "Café" }
+];
+
+async function buscarProduto(id) {
+  return produtos.find((p) =&gt; p.id === id);
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const produto = await buscarProduto(1);
+  return &lt;h1&gt;Produto: {produto.nome}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Produto: Pão francês&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/produtos/[id]/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 7, nome: "Café" }
+];
+
+async function buscarProduto(id) {
+  return produtos.find((p) =&gt; p.id === id);
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const produto = await buscarProduto(Number(id));
+  return &lt;h1&gt;Produto: {produto.nome}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>6. Buscar no cliente: quando o dado é da pessoa</h2>
+<p>Do outro lado da fronteira, o componente de cliente busca com <code>useEffect</code> e guarda o resultado
+com <code>useState</code>. O arquivo começa com <code>"use client"</code>, a função roda no navegador e a
+tela passa por três estados: carregando, com dados e com erro. Você precisa desenhar os três.</p>
+<p>Esse caminho é obrigatório quando a informação só existe no navegador: posição de rolagem, valor digitado,
+<code>localStorage</code>, evento de clique. Também é o caminho quando a página precisa continuar viva
+enquanto o dado atualiza, como um painel de pedidos em tempo real.</p>
+<p>O custo é o que ninguém mostra nos tutoriais: o HTML chega sem o dado, o navegador baixa o JavaScript,
+executa, faz a requisição e só então mostra. Em conexão ruim, isso são segundos de tela vazia. Por isso a
+regra prática: comece no servidor e desça para o cliente só o pedaço que precisa.</p>
+<p>Para busca no cliente com filtro, um cuidado extra: cancele a requisição anterior quando o valor mudar
+(<code>AbortController</code>) ou pelo menos ignore a resposta que chegou fora de ordem. Sem isso, a resposta
+da letra “p” pode chegar depois da resposta de “pão” e sobrescrever a tela com o resultado errado.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Jeito de buscar no cliente</th><th>Quando usar</th><th>Custo</th></tr></thead>
+<tbody>
+<tr><td><code>useEffect</code> + <code>useState</code></td><td>uma busca simples, sem dependência</td><td>três estados para desenhar na mão</td></tr>
+<tr><td>biblioteca (SWR, TanStack Query)</td><td>várias telas com o mesmo dado</td><td>mais um pacote e mais um padrão</td></tr>
+<tr><td>Server Action</td><td>escrever dado a partir de um formulário</td><td>roda no servidor: valide tudo lá</td></tr>
+<tr><td>Route Handler + <code>fetch</code></td><td>o dado precisa ser público em JSON</td><td>uma API para manter</td></tr>
+</tbody>
+</table>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O filtro que mostra o resultado da letra anterior</p>
+<p>A Ana digitou “p”, depois “pã”, depois “pão”. A requisição de “pão” voltou em 80 ms e a de “p” voltou em
+400 ms, por acaso. A tela ficou com os resultados de “p” — e ela jurava que o banco estava errado. No
+cliente, cada tecla dispara uma busca; sem cancelar a anterior, a resposta atrasada ganha a corrida e
+sobrescreve a certa.</p>
+</div>
+
+<h2>7. Ler do banco direto, sem API no meio</h2>
+<p>Uma das economias do App Router é poder esquecer a camada de API quando ela só existe para servir a
+própria página. Em vez de criar <code>/api/produtos</code>, buscar o JSON no cliente e montar a lista, você
+chama a função que consulta o banco dentro do componente de servidor. Menos uma requisição de rede, menos um
+formato para manter, menos um lugar para errar permissão.</p>
+<p>A regra que não pode ser quebrada: essa função mora no servidor e não pode ser importada por componente
+de cliente. Se ela vazar para o navegador, a string de conexão vaza junto. O Next protege isso com uma
+checagem de importação, mas o desenho certo é separar: arquivos de consulta ficam fora de
+<code>components/</code> e nunca são importados por arquivo com <code>"use client"</code>.</p>
+<p>Outra boa prática é reaproveitar a conexão. Abrir uma conexão de banco por requisição funciona no começo e
+quebra no primeiro pico de acesso. Crie o pool uma vez, fora do componente, e use a mesma instância em todas
+as consultas — em desenvolvimento, com recarregamento automático, vale guardar o pool em uma variável global
+para não abrir um novo a cada save.</p>
+<p>Quando a página precisa de um dado para <em>decidir</em> o que mostrar, busque antes de desenhar: se o
+produto não existe, chame <code>notFound()</code> e o visitante vê o 404 certo, em vez de uma tela com
+“undefined”. Decidir cedo é o que separa uma página honesta de uma página que mente.</p>
+
+<h2>8. Quando não vem nada ou a busca falha</h2>
+<p>Toda busca tem quatro resultados possíveis: veio dado, veio lista vazia, veio erro e não veio nada (tempo
+esgotado). A maioria dos códigos trata só o primeiro. Os outros três aparecem no dia em que a padaria fecha
+para o feriado e o banco está vazio.</p>
+<p>Lista vazia não é erro: é um estado. A tela precisa dizer o que aconteceu e o que fazer — “nenhum produto
+encontrado hoje”, com um link para a vitrine. Erro é outra coisa: aí o certo é registrar no log do servidor,
+mostrar uma mensagem neutra e, quando a falha é da página inteira, deixar o <code>error.jsx</code> assumir.</p>
+<p>Há também o erro silencioso mais comum de todos: <code>res.ok</code> falso tratado como sucesso. O código
+chama <code>res.json()</code>, recebe um objeto de erro, e o <code>produtos.map</code> estoura lá na frente
+com “não é uma função”. Se você conferir <code>res.ok</code> antes, a mensagem do erro é a mensagem certa.</p>
+
+<div class="trynext" data-goal="texto:Nenhum produto encontrado hoje">
+  <p class="try-task">O banco está vazio — a padaria voltou do feriado sem estoque. Hoje a vitrine aparece
+  sem nada e o visitante fica sem saber o que houve. Trate a lista vazia com uma mensagem e rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+const produtos = [];
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Vitrine de hoje&lt;/h1&gt;
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Vitrine de hoje&lt;/h1&gt;&lt;ul&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+const produtos = [];
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Vitrine de hoje&lt;/h1&gt;
+      {produtos.length === 0 ? (
+        &lt;p&gt;Nenhum produto encontrado hoje&lt;/p&gt;
+      ) : (
+        &lt;ul&gt;
+          {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+        &lt;/ul&gt;
+      )}
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>9. Cache e revalidação: a mesma busca, respostas diferentes</h2>
+<p>Buscar é metade do assunto; a outra metade é decidir se a resposta pode ser reaproveitada. Desde a versão
+15, o <code>fetch</code> do Next não guarda nada por padrão, e isso foi uma mudança de mentalidade: dado que
+muda precisa ser fresco, e dado que não muda pede uma opção explícita.</p>
+<p>Para dado de vitrine, <code>next: { revalidate: 60 }</code> é o equilíbrio. O primeiro visitante paga o
+tempo da consulta; os seguintes, durante 60 segundos, recebem o HTML já montado; depois disso, o Next monta
+de novo em segundo plano enquanto serve o antigo. Para preço e estoque, <code>cache: "no-store"</code>; para
+dado que muda só quando alguém salva, <code>next: { tags: ["produtos"] }</code> mais
+<code>revalidateTag("produtos")</code> na Server Action que salvou.</p>
+<p>A escolha tem consequência visível no build. Sempre que a página lê a requisição (cookie, cabeçalho) ou
+usa <code>no-store</code>, ela aparece como <code>ƒ</code> — dinâmica. Quando tudo é estável, aparece como
+<code>○</code>. Não é o Next sendo exigente: é ele mostrando o que o seu código decidiu.</p>
+<p>Existe um porém que engana muita gente boa: cache no servidor não é cache no navegador. O
+<code>revalidate</code> controla o HTML e os dados guardados no servidor; o navegador tem o cache dele, do
+CDN e da memória do próprio Next no cliente. Quando “não atualiza de jeito nenhum”, confira os dois lados
+antes de reescrever a consulta.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O preço novo que não aparece para ninguém</p>
+<p>A Ana mudou o preço do pão no banco e salvou. O painel mostrou o valor novo; a vitrine, o antigo. A busca
+estava com <code>revalidate: 60</code> e ninguém tinha derrubado o cache ao salvar. O conserto foi dar uma
+tag ao dado (<code>tags: ["produtos"]</code>) e chamar <code>revalidateTag("produtos")</code> na ação que
+grava. Sem isso, o site continua servindo o retrato do minuto anterior.</p>
+</div>
+
+<h2>10. Checklist da busca que não mente</h2>
+<p>Antes de considerar a busca pronta, passe os olhos nesta lista. Ela cobre os problemas que voltam sempre,
+inclusive em projeto grande.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Causa provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>“Produto <code>undefined</code>”</td><td>faltou <code>await</code> em <code>params</code></td><td><code>const { id } = await params</code></td></tr>
+<tr><td>lista vazia sem aviso</td><td>estado vazio não tratado</td><td>mensagem e link no lugar da lista</td></tr>
+<tr><td>“não é uma função”</td><td><code>res.ok</code> não conferido</td><td>tratar 4xx e 5xx antes de <code>json()</code></td></tr>
+<tr><td>página lenta com 4 buscas</td><td><code>await</code> em fila</td><td><code>Promise.all</code></td></tr>
+<tr><td>dado velho no navegador</td><td>cache do cliente ou do CDN</td><td>revalidar e conferir cabeçalhos</td></tr>
+</tbody>
+</table>
+</div>
+<p>Vale também rodar <code>npm run build</code> e olhar a tabela: as rotas que você esperava estáticas
+aparecem com <code>○</code>? Se alguma virou <code>ƒ</code> sem querer, procure a leitura de cookie ou o
+<code>no-store</code> escondido no meio da consulta. O build é o único lugar que mostra isso junto.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a busca no servidor</p>
+<div class="ex-code">export default async function Page({ params }) {
+  const { id } = <input data-answer="await"> params;
+  const res = await fetch(`https://api.loja.test/produtos/${id}`);
+  if (!res.<input data-answer="ok">) return &lt;p&gt;Produto indisponível&lt;/p&gt;;
+  const produto = await res.<input data-answer="json">();
+  return &lt;h1&gt;{produto.nome}&lt;/h1&gt;;
+}</div>
+<p class="ex-dica">Dica: as três respostas são uma palavra só, em inglês: a espera, a conferência de sucesso
+da resposta e o método que transforma o corpo em objeto.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual é o jeito certo de ler os parâmetros da rota
+dinâmica?</p>
+<label><input type="radio" name="q1"> <code>params.id</code>, direto</label>
+<label><input type="radio" name="q1"> <code>const { id } = await params</code></label>
+<label><input type="radio" name="q1"> <code>useParams()</code> no componente de servidor</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Duas buscas independentes, cada uma de 300 ms. Como
+gastar 300 ms em vez de 600 ms?</p>
+<label><input type="radio" name="q2"> rodando o build depois</label>
+<label><input type="radio" name="q2"> usando <code>cache: "no-store"</code> nas duas</label>
+<label><input type="radio" name="q2"> disparando as duas e esperando com <code>Promise.all</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O <code>fetch</code> devolveu 404 e o código chamou
+<code>res.json()</code>. O que acontece?</p>
+<label><input type="radio" name="q3"> o corpo não é JSON válido e o erro aparece longe da causa</label>
+<label><input type="radio" name="q3"> o Next repete a requisição automaticamente</label>
+<label><input type="radio" name="q3"> nada: 404 é tratado como sucesso</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Buscar dado no Next começa por uma decisão: servidor para o que é igual para todos, navegador para o que
+depende de quem clicou. No servidor, o componente é <code>async</code> e o <code>await</code> resolve o dado
+antes do HTML; <code>params</code> e <code>searchParams</code> são promessas e pedem <code>await</code>;
+buscas independentes vão juntas em <code>Promise.all</code>. O <code>fetch</code> do Next acrescenta
+<code>cache</code>, <code>next.revalidate</code> e <code>next.tags</code>, e nada é guardado sem você pedir.
+Confira sempre <code>res.ok</code>, trate lista vazia como estado e erro como erro, e prefira ler o banco
+direto no servidor em vez de criar uma API só para a sua própria página.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

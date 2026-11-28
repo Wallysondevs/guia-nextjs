@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tamanho do bundle | Guia Next.js</title>
+<meta name="description" content="Tamanho do bundle no Next.js: ler a tabela do build, ligar o @next/bundle-analyzer, separar server de client, dividir por rota e vigiar o orçamento.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Tamanho do <span class="hl">bundle</span></h1>
+<p class="intro">A Ana descobriu que o site da padaria abre rápido no notebook dela e devagar no celular de
+quem espera o ônibus. O culpado quase nunca é o servidor: é o JavaScript que o navegador precisa baixar,
+interpretar e executar antes de a página ficar utilizável. Nesta aula ela aprende a ler a coluna
+<em>First Load JS</em> do <code>next build</code>, a abrir o mapa do bundle com o
+<code>@next/bundle-analyzer</code>, a separar o que roda no servidor do que vai para o bolso do cliente, a
+cortar por rota e a definir um orçamento para o número não voltar a subir sozinho.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é bundle e por que o <em>First Load JS</em> é o número que importa.</li>
+  <li>Como ler a tabela que o <code>next build</code> imprime.</li>
+  <li>Como ligar o <code>@next/bundle-analyzer</code> e interpretar o mapa.</li>
+  <li>O que um Server Component economiza e o que um Client Component custa.</li>
+  <li>Como dividir por rota e passar só os campos que a tela usa.</li>
+  <li>Como definir um orçamento de bundle e vigiar a regressão.</li>
+</ul>
+</div>
+
+<h2>1. O que é bundle e por que ele pesa</h2>
+<p>Bundle é o pacote de JavaScript que o navegador baixa para a página funcionar. O Next não manda um
+arquivo gigante: ele divide o código em pedaços por rota e carrega só o que aquela página precisa. Ainda
+assim, tudo o que você importa num componente que roda no navegador entra nesse pacote — biblioteca de
+gráfico, de data, de máscara de formulário, ícone, tudo.</p>
+<p>O número que importa tem nome: <strong>First Load JS</strong>. É quanto JavaScript o navegador precisa
+baixar e executar para a primeira tela ficar pronta. Baixar já custa: no 3G, cada 100 kB são quase um
+segundo. Executar custa mais: o celular popular é bem mais lento que o notebook da Ana, e um bundle grande
+trava a página justamente nos primeiros segundos, quando o cliente decide se espera ou volta para o
+Instagram.</p>
+<p>Repare que o problema não é o tamanho do site, é o tamanho do que é enviado ao navegador. Uma página que
+lista dez mil produtos pode ser levinha, se a lista for montada no servidor. A mesma página pode ficar
+pesada se ela levar os dez mil produtos em JavaScript para montar a lista no cliente. É essa diferença que
+as próximas seções ensinam a enxergar.</p>
+
+<dl class="anatomy">
+<dt>Route</dt>
+<dd>A rota da tabela do build. Cada linha é uma página, com o seu próprio pacote inicial.</dd>
+<dt>Size</dt>
+<dd>O tamanho do JavaScript daquela rota, sem contar o que é compartilhado por todas.</dd>
+<dt>First Load JS</dt>
+<dd>O total que o navegador baixa ao abrir aquela rota: o dela mais o compartilhado. É o número para vigiar.</dd>
+<dt>First Load JS shared by all</dt>
+<dd>O que toda página carrega: o runtime do React, o roteador, os pedaços comuns. Ele é o piso do site.</dd>
+<dt>chunks</dt>
+<dd>Os arquivos em que o build dividiu o código. Nome com resumo do conteúdo, para cache longo.</dd>
+<dt><code>○</code> e <code>ƒ</code></dt>
+<dd>Como a rota é entregue: estática, montada no build, ou dinâmica, montada a cada pedido.</dd>
+</dl>
+
+<h2>2. Lendo a tabela do build</h2>
+<p>Todo <code>npm run build</code> termina com uma tabela. Ela é o primeiro diagnóstico e não custa nada:
+se você olhar só a coluna da direita em cada build, já sabe quando engordou.</p>
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully in 2310ms
+ ✓ Generating static pages (4/4)
+
+Route (app)                              Size     First Load JS
+┌ ○ /                                    1.42 kB         112 kB
+├ ○ /_not-found                          138 B           103 kB
+├ ○ /cardapio                            2.10 kB         114 kB
+└ ƒ /pedidos/[id]                        1.05 kB         111 kB
++ First Load JS shared by all            102 kB
+  ├ chunks/1a2b3c.js                     54.1 kB
+  ├ chunks/4d5e6f.js                     31.8 kB
+  └ other shared chunks (total)          16.1 kB
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>Leia de baixo para cima. O compartilhado é 102 kB: é o que ninguém escapa, porque é o motor do React e o
+roteador. Depois, cada rota soma o seu. A home tem 1,42 kB próprios e chega a 112 kB no total. O cardápio
+tem 2,10 kB e chega a 114 kB. Ou seja: o código escrito pela Ana é uma fração pequena do que o cliente
+baixa — e é exatamente por isso que uma biblioteca importada sem pensar aparece tanto no total.</p>
+<p>Uma armadilha de leitura: a coluna <code>Size</code> engana. Uma rota com 300 bytes pode carregar 300 kB
+se importar uma biblioteca que já está em outro pedaço compartilhado. Quem responde “quanto o cliente baixa
+para abrir esta página?” é o <em>First Load JS</em>, sempre. Compare builds por essa coluna, nunca pela
+primeira.</p>
+
+<h2>3. Ligando o <code>bundle-analyzer</code></h2>
+<p>A tabela diz o quanto; o mapa diz o onde. O <code>@next/bundle-analyzer</code> gera um desenho com todos
+os módulos que entraram em cada pedaço, com o tamanho de cada um. Instala-se como dependência de
+desenvolvimento e liga-se no arquivo de configuração.</p>
+<pre class="term">$ npm install --save-dev @next/bundle-analyzer
+added 12 packages in 3s
+
+$ ANALYZE=true npm run build
+
+  ▲ Next.js 16.4.6
+ ✓ Compiled successfully in 3120ms
+ ℹ Webpack Bundle Analyzer is started at http://127.0.0.1:8888
+</pre>
+<p>Com a página aberta, procure o retângulo maior. Ele costuma ser uma biblioteca que você nem lembra de
+ter importado — um ícone que veio com o pacote inteiro, um formatador de data com todos os idiomas, um
+gráfico usado numa única tela do painel. O mapa também mostra o que está em mais de um pedaço: o mesmo
+módulo aparecendo em três rotas é sinal de que ele deveria estar num lugar comum, ou de que deveria sair do
+cliente de uma vez.</p>
+<p>Um detalhe de versão: o analisador ainda depende do build com webpack. No Next 16 o build padrão usa
+Turbopack, então rode o build com a opção correspondente — <code>ANALYZE=true npm run build -- --webpack</code>
+— ou o relatório não aparece. Vale conferir o terminal antes de concluir que “o analisador não funciona”.</p>
+
+<h2>4. Quem paga a conta: servidor e cliente</h2>
+<p>A ideia mais importante desta aula é também a mais simples: código de servidor não vai para o navegador.
+Um Server Component é executado no servidor, e o navegador recebe apenas o HTML resultante. Nenhuma linha
+daquele componente, nem as bibliotecas que ele importa, chega ao cliente. Já o Client Component é o
+contrário: ele precisa existir no navegador para reagir a clique, então o código dele e tudo o que ele
+importa entram no bundle.</p>
+<p>Isso muda a estratégia de dados. Buscar no servidor e entregar HTML pronto deixa a primeira tela
+completa, sem “carregando”. Buscar no navegador exige um pedaço de JavaScript que faça a chamada, espere a
+resposta e desenhe — e enquanto isso o visitante vê um espaço vazio ou um texto de espera. A caixa abaixo
+mostra a diferença no HTML entregue.</p>
+
+<div class="trynext" data-goal="texto:Pão francês — R$ 1,20" data-rota="/cardapio">
+  <p class="try-task">O cardápio chega ao navegador como “Carregando o cardápio…” e só é montado depois,
+  por JavaScript. Faça o componente esperar a consulta no servidor e devolver a lista pronta, sem estado e
+  sem efeito.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/page.jsx
+export default function Cardapio() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Cardápio&lt;/h1&gt;
+      &lt;p&gt;Carregando o cardápio...&lt;/p&gt;
+    &lt;/&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /cardapio
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /cardapio ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Cardápio&lt;/h1&gt;&lt;p&gt;Carregando o cardápio...&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/page.jsx
+const reais = (valor) =&gt; "R$ " + valor.toFixed(2).replace(".", ",");
+
+async function buscarProdutos() {
+  return [
+    { id: 1, nome: "Pão francês", preco: 1.2 },
+    { id: 2, nome: "Café", preco: 3.5 },
+  ];
+}
+
+export default async function Cardapio() {
+  const produtos = await buscarProdutos();
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Cardápio&lt;/h1&gt;
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; (
+          &lt;li key={p.id}&gt;{p.nome} — {reais(p.preco)}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<p>A diferença de peso é grande e vale dizer com todas as letras: na versão que espera no servidor, o
+componente não precisa de estado, não precisa de efeito, não precisa estar no bundle. Na versão que busca
+no navegador, além do componente, entra o código de busca, o tratamento de erro, o estado de carregando e a
+biblioteca que faz a chamada. Para dado que é igual para todos os visitantes — o cardápio da padaria é — a
+primeira opção ganha em tudo.</p>
+
+<h2>5. <code>"use client"</code> nas folhas, não na árvore</h2>
+<p>A diretiva <code>"use client"</code> marca uma fronteira. Tudo o que está abaixo dela, no grafo de
+importação, passa a ser cliente. Quando você coloca a diretiva no topo do arquivo da página, tudo o que a
+página importa vira cliente — inclusive o cabeçalho, o rodapé e a lista de produtos que nunca precisaram de
+interatividade.</p>
+<p>O padrão saudável é o oposto: a página fica no servidor e só as folhas interativas são cliente. O botão
+de adicionar ao carrinho é cliente; a lista que ele exibe pode vir pronta do servidor. O contador de itens
+é cliente; o layout que o posiciona não é. Assim, o bundle carrega o mínimo e o HTML chega completo.</p>
+<p>Há um efeito colateral que confunde: um componente de cliente é renderizado no servidor também, para o
+HTML inicial existir. O que ele não faz nesse momento é rodar efeitos. Por isso um componente cujo conteúdo
+depende de <code>useEffect</code> chega vazio e se enche depois da hidratação — funcionando, mas com um
+piscar que o cliente percebe.</p>
+
+<h2>6. Dividir por rota é o corte mais barato</h2>
+<p>O Next já divide o código por rota: quem abre a home não baixa o JavaScript do painel. O problema é
+quando você coloca tudo na home. Uma lista de catálogo, um formulário de busca e um gráfico de vendas na
+página inicial significam que todo visitante paga por tudo, mesmo quem só queria ver o horário de
+funcionamento.</p>
+<p>Mover cada bloco para a sua rota é a economia mais direta e a que quase ninguém faz, porque não parece
+otimização — parece organização. A regra prática: se um bloco só interessa a quem vai usar aquela função,
+ele pertence a outra página. A home fica leve, o painel carrega quando o dono da padaria abre o painel.</p>
+
+<div class="trynext" data-goal="texto:Estoque: 12;;rota:/produtos" data-rota="/produtos">
+  <p class="try-task">O catálogo inteiro está na home, e todo visitante paga por ele. Ele já tem a sua
+  rota, mas a página está vazia. Leve a lista para <code>/produtos</code>, com o estoque de cada item, e
+  rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 1.2, estoque: 12 },
+  { id: 2, nome: "Café", preco: 3.5, estoque: 8 },
+];
+
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;a href="/produtos"&gt;Ver o catálogo&lt;/a&gt;
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; (
+          &lt;li key={p.id}&gt;{p.nome} — Estoque: {p.estoque}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;a href="/produtos"&gt;Ver o catálogo&lt;/a&gt;&lt;ul&gt;&lt;li&gt;Pão francês — Estoque: 12&lt;/li&gt;&lt;li&gt;Café — Estoque: 8&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;a href="/produtos"&gt;Ver o catálogo&lt;/a&gt;
+    &lt;/&gt;
+  );
+}
+
+// app/produtos/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 1.2, estoque: 12 },
+  { id: 2, nome: "Café", preco: 3.5, estoque: 8 },
+];
+
+export default function Produtos() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Produtos&lt;/h1&gt;
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; (
+          &lt;li key={p.id}&gt;{p.nome} — Estoque: {p.estoque}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Onde cortar</th><th>Como se faz</th><th>Ganho típico</th></tr></thead>
+<tbody>
+<tr><td>rota</td><td>mover bloco pesado para a sua própria página</td><td>alto, e permanente</td></tr>
+<tr><td>fronteira de cliente</td><td><code>"use client"</code> só nas folhas</td><td>alto</td></tr>
+<tr><td>props</td><td>passar só os campos que a tela mostra</td><td>médio</td></tr>
+<tr><td>biblioteca</td><td>importar só o que usa, ou trocar por algo menor</td><td>médio a alto</td></tr>
+<tr><td>componente raro</td><td>carregar sob demanda quando o usuário pede</td><td>depende do fluxo</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>7. O que atravessa a fronteira é dado, não código</h2>
+<p>Quando um Server Component passa props para um Client Component, esses valores são serializados dentro
+do HTML. Isso significa que um objeto grande passado como prop chega ao navegador inteiro — mesmo que a tela
+use dois campos. Muitos projetos engordam sem importar nada novo, só porque a consulta devolve o registro
+completo e a página repassa o registro completo.</p>
+<p>A correção é chata e eficaz: selecione os campos no servidor. A consulta devolve id, nome e preço;
+fornecedor, estoque e validade ficam onde importam. Além de reduzir bytes, isso evita vazar dado que o
+cliente não deveria ver — preço de custo, nota interna, e-mail de contato.</p>
+
+<div class="trynext" data-goal="texto:Destaque: Pão francês" data-rota="/">
+  <p class="try-task">A home está despejando o objeto inteiro do produto no HTML, com fornecedor, estoque e
+  validade que ninguém mostra. Deixe no destaque apenas o nome e o preço, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produto = {
+  id: 1,
+  nome: "Pão francês",
+  preco: 1.2,
+  fornecedor: "Moinho da Vila",
+  estoque: 12,
+  validade: "2024-11-30",
+};
+
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;pre&gt;{JSON.stringify(produto)}&lt;/pre&gt;
+    &lt;/&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;pre&gt;{&amp;quot;id&amp;quot;:1,&amp;quot;nome&amp;quot;:&amp;quot;Pão francês&amp;quot;,&amp;quot;preco&amp;quot;:1.2,&amp;quot;fornecedor&amp;quot;:&amp;quot;Moinho da Vila&amp;quot;,&amp;quot;estoque&amp;quot;:12,&amp;quot;validade&amp;quot;:&amp;quot;2024-11-30&amp;quot;}&lt;/pre&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produto = {
+  id: 1,
+  nome: "Pão francês",
+  preco: 1.2,
+  fornecedor: "Moinho da Vila",
+  estoque: 12,
+  validade: "2024-11-30",
+};
+
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Destaque: {produto.nome} — R$ {produto.preco.toFixed(2)}&lt;/p&gt;
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. Bibliotecas pesadas</h2>
+<p>Toda biblioteca tem um preço e ele aparece no mapa. As maiores suspeitas são gráficos, editores de texto
+rico, bibliotecas de data e componentes de interface importados por inteiro. Antes de culpar o Next,
+verifique o que você mandou para o navegador.</p>
+<p>Três saídas funcionam no dia a dia. A primeira é importar só o necessário: importe a função, não o pacote
+inteiro, e evite importar tudo com <code>import * as</code>, que impede o empacotador de remover o que não
+é usado. A segunda é trocar de biblioteca: para formatar preço, o <code>Intl</code> que já vem no navegador
+resolve, sem pacote nenhum. A terceira é fazer o trabalho no servidor: se a formatação acontece uma vez, no
+build, o cliente não precisa do formatador.</p>
+<p>Existe ainda a saída que merece aula própria e vem logo depois desta: carregar o componente raro sob
+demanda, com <code>next/dynamic</code>. O gráfico do painel não precisa estar no bundle de quem nunca abre o
+painel — e, mesmo dentro do painel, pode carregar só quando a aba de relatórios é aberta.</p>
+
+<h2>9. O que não é JavaScript também conta</h2>
+<p>O bundle é a parte mais cara, mas não é a única coisa que o cliente baixa. Fontes, imagens e CSS também
+viajam, e às vezes são a maior parte do peso. Uma fonte com quatro pesos e todos os caracteres pode passar
+de 200 kB; um contrato pior é aquele em que o texto invisível espera a fonte para aparecer. Usar
+<code>next/font</code> resolve boa parte: ele baixa no build, serve do próprio domínio e gera o CSS de
+fallback.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Recurso</th><th>Entra no bundle de JS?</th><th>Onde olhar</th></tr></thead>
+<tbody>
+<tr><td>componente de servidor</td><td>não</td><td>tabela do build, coluna First Load JS</td></tr>
+<tr><td>componente de cliente</td><td>sim, com as importações</td><td>mapa do analisador</td></tr>
+<tr><td>fonte</td><td>não</td><td>aba de rede, filtro por fonte</td></tr>
+<tr><td>imagem</td><td>não</td><td>aba de rede, tamanho por arquivo</td></tr>
+<tr><td>CSS da rota</td><td>não (mas viaja)</td><td>aba de rede, filtro por CSS</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Imagem é o campeão absoluto. A foto do pão em tamanho original de câmera é 4 MB; redimensionada e em
+formato moderno, é 60 kB. O <code>next/image</code> cuida da conversão e do tamanho responsivo — quando há
+servidor. No export estático, você faz esse trabalho antes, ou serve variações prontas. Em qualquer caso,
+declarar largura e altura evita o salto de layout, que é pior para o visitante do que alguns kilobytes.</p>
+<p>O CSS do Next também é dividido por rota, o que ajuda: quem abre a home não baixa o CSS do painel. E o
+cache faz o resto — os arquivos têm o resumo do conteúdo no nome, então a segunda visita quase não baixa
+nada. Primeira visita é o que o <em>First Load JS</em> mede; a décima é grátis.</p>
+
+<h2>10. Orçamento e regressão</h2>
+<p>Número sem meta não muda comportamento. Defina um orçamento por tipo de página e escreva ao lado do
+projeto: a home não passa de 120 kB de First Load JS, o painel pode ir a 200 kB porque é ferramenta interna,
+a página de produto não passa de 110 kB. São valores redondos, escolhidos para caber no 3G — e o que importa
+não é o número exato, é ter um limite conhecido.</p>
+<p>Com o limite definido, a vigilância fica simples. Rode o build antes de cada entrega e compare a coluna
+da direita com a do build anterior. Uma subida de 30 kB numa única mudança é sinal de importação acidental
+— quase sempre uma biblioteca nova que trouxe um companheiro de peso. Se a subida for intencional, atualize
+o orçamento com justificativa; se não, desfaça.</p>
+<p>Em equipe, vale automatizar: um script que lê o First Load JS do build e falha se passar do limite. É
+barato de escrever e impede que a regressão entre sem ninguém ver, do mesmo jeito que um teste impediria um
+bug. Sem automação, o bundle só é olhado no dia em que o site fica lento — e nesse dia já é tarde.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A home com 380 kB por causa de um gráfico</p>
+<p>A Ana colocou um gráfico de vendas na home “para ela ver de manhã”. O First Load JS saltou de 112 kB
+para 380 kB — e todo cliente passou a baixar a biblioteca de gráficos para olhar o horário de
+funcionamento. O gráfico mudou para <code>/painel</code>, e a home voltou ao tamanho anterior.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O ícone que pesou 90 kB</p>
+<p>A troca de uma seta por um ícone de pacote pareceu inofensiva. O mapa mostrou o pacote inteiro dentro do
+pedaço da home, porque o import trazia todos os ícones. Importar só o ícone usado resolveu: o mesmo desenho,
+90 kB menos.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O bundle cresceu depois de uma atualização</p>
+<p>Depois de atualizar uma dependência de formulário, o build ficou 40 kB maior. Ninguém tinha mexido em
+nada. A versão nova passou a incluir um validador antes opcional. Voltar uma versão menor e fixar o número
+resolveu — e o orçamento no script passou a avisar antes do deploy, não depois.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a configuração do analisador</p>
+<div class="ex-code">// next.config.mjs
+import withBundleAnalyzer from "@next/bundle-analyzer";
+
+const comAnalise = withBundleAnalyzer({
+  enabled: process.env.<input data-answer="ANALYZE"> === "true",
+});
+
+export default comAnalise({
+  output: "export",
+});</div>
+<p class="ex-dica">Dica: é a variável que você exporta na linha de comando antes do build. Sem ela valendo
+<code>"true"</code>, o relatório não abre.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual coluna da tabela do build mostra o que o cliente baixa ao
+abrir a rota?</p>
+<label><input type="radio" name="q1"> <code>Size</code></label>
+<label><input type="radio" name="q1"> <code>First Load JS</code></label>
+<label><input type="radio" name="q1"> o número de páginas geradas</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O que acontece com o código de um Server Component?</p>
+<label><input type="radio" name="q2"> entra no bundle compartilhado de todas as rotas</label>
+<label><input type="radio" name="q2"> é enviado só quando o cliente clica em algo</label>
+<label><input type="radio" name="q2"> roda no servidor e não é enviado ao navegador</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Onde colocar <code>"use client"</code>?</p>
+<label><input type="radio" name="q3"> nas folhas interativas, não na página inteira</label>
+<label><input type="radio" name="q3"> no layout raiz, para todas as páginas reagirem</label>
+<label><input type="radio" name="q3"> em todo arquivo dentro de <code>app</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Bundle é o JavaScript que o navegador baixa e executa; o número a vigiar é o <em>First Load JS</em> da
+tabela do <code>next build</code>, que soma o da rota com o compartilhado (o piso do site fica por volta de
+100 kB). Para saber onde está o peso, ligue o <code>@next/bundle-analyzer</code> e procure o retângulo
+maior — lembrando que, no Next 16, o relatório exige o build com webpack. Server Components não são enviados
+ao navegador: buscar no servidor deixa o HTML pronto e economiza o componente e as bibliotecas dele.
+<code>"use client"</code> vai nas folhas, nunca na página inteira. O corte mais barato é por rota: bloco que
+só interessa a uma função pertence a outra página. Props que atravessam a fronteira são serializadas, então
+passe só os campos que a tela mostra. Bibliotecas pesadas se resolvem com import específico, troca por algo
+menor ou trabalho no servidor. Fontes e imagens contam no total, mesmo fora do JS. E, para não voltar a
+engordar, defina um orçamento e compare cada build — de preferência com um script que falha sozinho. Na
+próxima aula, o corte sob demanda: <code>next/dynamic</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

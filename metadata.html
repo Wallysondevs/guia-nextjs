@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>metadata e title | Guia Next.js</title>
+<meta name="description" content="metadata e title no App Router: o título da aba, a description, o title.template, o generateMetadata com params e o que o Google lê antes de o cliente abrir a página da padaria.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>metadata e title: o que vem <span class="hl">antes</span> da página</h1>
+<p class="intro">A Ana descobriu que a vitrine da padaria aparece no Google com o título “Next.js App” e
+uma descrição em inglês que ela nunca escreveu. O cliente que procura “pão de queijo na padaria da Ana”
+encontra a página, mas não reconhece o resultado e passa para o próximo. O culpado não está no
+<code>&lt;body&gt;</code>: está no <code>&lt;head&gt;</code>, na parte do documento que ninguém vê na tela e
+todo mundo vê na aba do navegador e na lista de resultados. Nesta aula a Ana aprende a exportar um objeto
+<code>metadata</code>, a montar o <code>title</code> com o nome do site e a gerar tudo isso a partir do dado
+de cada pão.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que são <code>title</code> e <code>description</code> e por que eles decidem o clique.</li>
+  <li>Como exportar <code>metadata</code> de um <code>page.jsx</code> ou de um <code>layout.jsx</code>.</li>
+  <li>Como o <code>title.template</code> põe o nome da padaria em todas as abas.</li>
+  <li>Como o <code>generateMetadata</code> monta o título a partir do <code>id</code> da rota.</li>
+  <li>O que o <code>metadata</code> herda do layout e o que a página sobrescreve.</li>
+  <li>Os erros que aparecem quando o <code>metadata</code> vai para o arquivo errado.</li>
+</ul>
+</div>
+
+<h2>1. A parte do documento que ninguém desenha</h2>
+<p>Toda página tem duas metades. O <code>&lt;body&gt;</code> é o que o cliente vê: o título grande, a lista
+de pães, o preço. O <code>&lt;head&gt;</code> é o que as máquinas leem: o título da aba, a descrição que o
+Google mostra, a imagem que aparece quando alguém compartilha o link no WhatsApp. Nenhuma dessas
+informações aparece no meio da tela, e todas decidem se alguém vai clicar.</p>
+<p>No HTML puro você escreveria essas tags à mão, uma por página. No App Router você não escreve tag
+nenhuma: você exporta um objeto chamado <code>metadata</code>, e o Next transforma esse objeto nas tags do
+<code>&lt;head&gt;</code>. É a mesma lógica das pastas: um nome reservado, um formato fixo, e o framework
+monta o resto.</p>
+<p>O ganho é que o objeto é JavaScript. Ele pode vir de uma constante, pode ser montado por uma função, pode
+depender do <code>id</code> da rota. Escrever a mesma informação duas vezes — no <code>&lt;title&gt;</code>
+e no <code>&lt;h1&gt;</code> — é o começo de toda página que fica desatualizada; com o
+<code>metadata</code>, dá para ter uma fonte só.</p>
+<p>Uma observação sobre as caixas desta aula: o motor que desenha o painel monta o <em>corpo</em> da página.
+O <code>&lt;head&gt;</code> gerado pelo <code>metadata</code> aparece no site de verdade, no navegador do
+cliente e no resultado do Google. Por isso as missões aqui conferem o texto que o <code>metadata</code>
+promete — o <code>&lt;h1&gt;</code>, o cabeçalho, o nome do pão — que é o que o cliente vê quando chega.</p>
+
+<h2>2. O objeto <code>metadata</code></h2>
+<p>A forma mais direta é <code>export const metadata = { … }</code> em um <code>page.jsx</code> ou
+<code>layout.jsx</code>. Só dois campos já mudam a vida: <code>title</code>, que vira o
+<code>&lt;title&gt;</code> da aba, e <code>description</code>, que vira a
+<code>&lt;meta name="description"&gt;</code>. O resto do objeto é opcional e cresce conforme a
+necessidade.</p>
+<p>Duas regras de convivência. Primeira: o arquivo precisa ser um componente de servidor — nada de
+<code>"use client"</code>. Segunda: o <code>metadata</code> e o <code>generateMetadata</code> não convivem
+no mesmo arquivo; escolha um dos dois, porque o Next não sabe qual vale e reclama.</p>
+<pre class="term">// app/layout.jsx
+export const metadata = {
+  title: {
+    template: "%s | Padaria da Ana",
+    default: "Padaria da Ana"
+  },
+  description: "Pães quentinhos todos os dias em São Paulo. Peça pelo site e retire no balcão."
+};
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+</pre>
+<p>Repare que o <code>title</code> aqui não é uma string: é um objeto com <code>template</code> e
+<code>default</code>. Essa é a forma que faz o nome do site aparecer em todas as abas sem repetir o nome em
+todas as páginas. A página filha declara só o pedaço dela; o layout completa com o resto.</p>
+
+<h2>3. <code>title</code>: string, <code>absolute</code> e <code>template</code></h2>
+<p>O campo <code>title</code> aceita três formatos. Uma string simples, que é usada como está. Um objeto com
+<code>absolute</code>, que ignora qualquer template acima e é usado literalmente. Um objeto com
+<code>template</code> e <code>default</code>, feito para os layouts: o <code>template</code> vale para as
+páginas <em>abaixo</em>, e o <code>default</code> vale para o próprio segmento, quando nenhuma página
+declarou título.</p>
+<p>O <code>%s</code> dentro do template é o espaço onde entra o título da página. Com
+<code>template: "%s | Padaria da Ana"</code>, a página que declara <code>title: "Sonho de creme"</code>
+aparece na aba como “Sonho de creme | Padaria da Ana”. A página inicial, que não declara nada, usa o
+<code>default</code> — “Padaria da Ana”.</p>
+<p>O template não se aplica ao próprio segmento que o declarou. Isso pega muita gente: o layout raiz com
+<code>template</code> e <code>default</code> não gera “Padaria da Ana | Padaria da Ana” na home; a home usa o
+<code>default</code>, porque template é para os filhos. Se você quer um título fixo e sem enfeite em uma
+página, use <code>absolute</code>.</p>
+
+<dl class="anatomy">
+<dt>O assunto</dt>
+<dd>O nome do que a página entrega: “Sonho de creme”. É a primeira coisa que o cliente lê na aba e na busca.</dd>
+<dt>O separador</dt>
+<dd>Uma barra ou um travessão entre o assunto e o site: “ | ” é o mais comum e o mais legível.</dd>
+<dt>O nome do site</dt>
+<dd>“Padaria da Ana”. Vem do <code>template</code> do layout, não da página — escreve-se uma vez.</dd>
+<dt>O tamanho</dt>
+<dd>Até uns 60 caracteres no total. Depois disso a aba corta e o Google também.</dd>
+<dt>A descrição</dt>
+<dd>Uma frase de até 160 caracteres, com o que a pessoa ganha ao clicar: preço, retirada, horário.</dd>
+</dl>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Campo</th><th>Vira no <code>&lt;head&gt;</code></th><th>Exemplo</th></tr></thead>
+<tbody>
+<tr><td><code>title</code></td><td><code>&lt;title&gt;</code> e <code>og:title</code></td><td>“Pão de queijo | Padaria da Ana”</td></tr>
+<tr><td><code>description</code></td><td><code>&lt;meta name="description"&gt;</code></td><td>uma frase de até 160 caracteres</td></tr>
+<tr><td><code>openGraph.images</code></td><td><code>og:image</code></td><td>o pão em foto, 1200 × 630</td></tr>
+<tr><td><code>icons</code></td><td><code>&lt;link rel="icon"&gt;</code></td><td>o “P” da padaria na aba</td></tr>
+<tr><td><code>alternates.canonical</code></td><td><code>&lt;link rel="canonical"&gt;</code></td><td>o endereço oficial daquela página</td></tr>
+<tr><td><code>robots</code></td><td><code>&lt;meta name="robots"&gt;</code></td><td><code>noindex</code> para páginas internas</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>4. <code>description</code>: a frase que decide o clique</h2>
+<p>A descrição é o texto cinza embaixo do título no resultado do Google. Ela não é obrigatória, mas é o
+argumento de venda. Um bom par tem duas características: cabe no espaço e diz o que a pessoa ganha. O
+Google costuma cortar em torno de 155 a 160 caracteres, então uma frase de 150 é o alvo seguro; abaixo de
+100, você está desperdiçando o espaço.</p>
+<p>O erro clássico é transformar a descrição em lista de palavras-chave: “pão, padaria, pão de queijo, São
+Paulo, melhor padaria”. Isso não convence ninguém e ainda pode ser lido como spam. Escreva como quem atende
+no balcão: “Pão de queijo quentinho a R$ 4,00, assado de hora em hora. Peça pelo site e retire sem fila.”</p>
+<p>A descrição do layout vale para as páginas que não declaram a sua. Quando você declara uma no
+<code>page.jsx</code>, ela substitui a do layout naquela página — não se soma. Se a página não declara nem
+título nem descrição, as duas vêm de cima, e é isso que faz uma seção inteira parecer igual no Google.</p>
+
+<h2>5. Herança: o layout fala, a página completa</h2>
+<p>O <code>metadata</code> desce pela árvore. O layout raiz declara o que vale para o site inteiro — o nome,
+a descrição padrão, a imagem de compartilhamento. Um layout de pasta pode acrescentar ou trocar. Uma página
+pode trocar de novo. Sempre vale o mais próximo do endereço pedido, campo por campo.</p>
+<p>Cuidado com a palavra “campo por campo”: a troca é rasa, não é uma junção profunda. Se o layout define
+<code>openGraph</code> com título e imagem, e a página define <code>openGraph</code> só com o título, a
+imagem do layout não é herdada automaticamente dentro daquele objeto. Na dúvida, declare o objeto inteiro
+no lugar onde ele importa.</p>
+<p>Na prática, o desenho que funciona é este: o layout raiz cuida do que é comum a todas as páginas (nome do
+site, template do título, descrição padrão) e cada página cuida do que é dela. Quem quiser conferir o que
+saiu abre o site, aperta <code>Ctrl+U</code> e olha o <code>&lt;head&gt;</code> — a prova final é ali.</p>
+
+<h2>6. O título de cada pão: <code>generateMetadata</code></h2>
+<p>Quando o título depende do endereço, o objeto fixo não serve. É aí que entra a função
+<code>generateMetadata</code>, que recebe as mesmas props do componente — inclusive <code>params</code> — e
+devolve o objeto. Ela pode ser <code>async</code> e esperar a mesma consulta que a página faz.</p>
+<p>Ela tem de esperar <code>params</code>. No Next moderno, <code>params</code> é uma promessa: você escreve
+<code>const { id } = await params</code> antes de usar. O mesmo vale para <code>searchParams</code>. Quem
+esquece o <code>await</code> recebe <code>undefined</code> e um título quebrado, sem erro nenhum no
+terminal.</p>
+<pre class="term">// app/produtos/[id]/page.jsx
+export async function generateMetadata({ params }) {
+  const { id } = await params;
+  const pao = await buscarPao(id);
+
+  if (!pao) {
+    return { title: "Pão não encontrado" };
+  }
+
+  return {
+    title: pao.nome,
+    description: `${pao.nome} por R$ ${pao.preco}. Retire no balcão da Padaria da Ana.`
+  };
+}
+</pre>
+<p>Repare que a função aproveita para tratar o caso do pão que não existe. Um título “Pão não encontrado”
+com status 404 é melhor do que “Pão de queijo | Padaria da Ana” numa página vazia: o Google entende o que
+aconteceu, e o cliente que vê o link na lista não se sente enganado.</p>
+<p>Na caixa abaixo a rota é dinâmica e o título não é: todo pão aparece como “Produto”. A página também
+não usa o <code>id</code>, então mostra sempre o mesmo texto. A missão tem duas partes na mesma direção —
+esperar o <code>params</code> e usar o valor nos dois lugares.</p>
+
+<div class="trynext" data-goal="texto:&lt;h1&gt;Pão de queijo&lt;/h1&gt;;;texto:R$ 4,00" data-rota="/produtos/7">
+  <p class="try-task">A caixa abre em <code>/produtos/7</code>, mas a página mostra sempre “Pão da vitrine”
+  e o <code>generateMetadata</code> devolve sempre “Produto”. Desembrulhe o <code>params</code> com
+  <code>await</code> e mostre o nome e o preço do pão que veio no <code>id</code>.</p>
+<pre class="jsx">// app/layout.jsx
+const SITE = "Padaria da Ana";
+
+export const metadata = {
+  title: { template: `%s | ${SITE}`, default: SITE }
+};
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;{SITE}&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+const paes = {
+  "7": { nome: "Pão de queijo", preco: "4,00" }
+};
+
+export async function generateMetadata({ params }) {
+  const { id } = await params;
+  return { title: paes[id] ? paes[id].nome : "Produto" };
+}
+
+export default async function Produto({ params }) {
+  await params;
+  return &lt;h1&gt;Pão da vitrine&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Pão da vitrine&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+const SITE = "Padaria da Ana";
+
+export const metadata = {
+  title: { template: `%s | ${SITE}`, default: SITE }
+};
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;{SITE}&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+const paes = {
+  "7": { nome: "Pão de queijo", preco: "4,00" }
+};
+
+export async function generateMetadata({ params }) {
+  const { id } = await params;
+  return { title: paes[id] ? paes[id].nome : "Produto" };
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const pao = paes[id] || { nome: "Pão da vitrine", preco: "—" };
+
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;{pao.nome}&lt;/h1&gt;
+      &lt;p&gt;R$ {pao.preco}&lt;/p&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+</div>
+
+<p>A caixa seguinte é o outro lado da mesma moeda: o dado. O título da aba já está montado no código, e o
+<code>&lt;h1&gt;</code> da página ficou para trás. Faça os dois contarem a mesma história.</p>
+
+<div class="trynext" data-goal="texto:&lt;h1&gt;Sonho de creme&lt;/h1&gt;">
+  <p class="try-task">O <code>metadata.title</code> da página diz <em>Sonho de creme</em>, mas o
+  <code>&lt;h1&gt;</code> ainda diz <em>Doces da casa</em>. Quem chega pelo Google lê uma coisa e encontra
+  outra. Alinhe o <code>&lt;h1&gt;</code> ao título declarado.</p>
+<pre class="jsx">// app/layout.jsx
+export const metadata = {
+  title: {
+    template: "%s | Padaria da Ana",
+    default: "Padaria da Ana"
+  }
+};
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/sonho/page.jsx
+export const metadata = {
+  title: "Sonho de creme"
+};
+
+export default function Sonho() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Doces da casa&lt;/h1&gt;
+      &lt;p&gt;Sonho de creme — R$ 6,00&lt;/p&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos/sonho
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/sonho ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;section&gt;&lt;h1&gt;Doces da casa&lt;/h1&gt;&lt;p&gt;Sonho de creme — R$ 6,00&lt;/p&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export const metadata = {
+  title: {
+    template: "%s | Padaria da Ana",
+    default: "Padaria da Ana"
+  }
+};
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/sonho/page.jsx
+export const metadata = {
+  title: "Sonho de creme"
+};
+
+export default function Sonho() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Sonho de creme&lt;/h1&gt;
+      &lt;p&gt;Sonho de creme — R$ 6,00&lt;/p&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. Um nome só para o site</h2>
+<p>O nome da padaria aparece em três lugares: no cabeçalho, no <code>template</code> do título e no
+<code>default</code>. Três lugares, três chances de divergir. A Ana viveu isso: mudou o nome no site e
+esqueceu o título, e a aba continuou dizendo o nome antigo por três semanas.</p>
+<p>A solução é a de sempre: uma constante. Declare <code>const SITE = "Padaria da Ana"</code> no topo do
+layout, use no <code>metadata</code> e no <code>&lt;header&gt;</code>. Quando o nome mudar, muda em um lugar
+só. Se o nome também aparece em outros arquivos, o lugar da constante é um módulo à parte, importado por
+todos.</p>
+<p>A caixa abaixo é esse caso. O cabeçalho ficou com o nome antigo e o metadata já está certo. Use uma
+constante só para os dois e veja o nome aparecer correto no painel.</p>
+
+<div class="trynext" data-goal="texto:&lt;header&gt;Padaria da Ana&lt;/header&gt;">
+  <p class="try-task">O <code>metadata</code> diz <em>Padaria da Ana</em>, mas o cabeçalho ficou com o nome
+  antigo, <em>Padaria do Zé</em>. Ponha o nome numa constante <code>SITE</code> e use a mesma nos dois
+  lugares.</p>
+<pre class="jsx">// app/layout.jsx
+export const metadata = {
+  title: {
+    template: "%s | Padaria da Ana",
+    default: "Padaria da Ana"
+  }
+};
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria do Zé&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria do Zé&lt;/header&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+const SITE = "Padaria da Ana";
+
+export const metadata = {
+  title: {
+    template: `%s | ${SITE}`,
+    default: SITE
+  }
+};
+
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;{SITE}&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>8. O endereço da imagem e as outras peças</h2>
+<p>Quando alguém compartilha a vitrine no WhatsApp, aparece um cartão com título, descrição e imagem. Quem
+monta esse cartão é o bloco <code>openGraph</code>, e a imagem precisa de um endereço completo — não de um
+caminho relativo solto. Para isso existe o <code>metadataBase</code>: você declara o endereço do site uma
+vez e o Next resolve os caminhos relativos a partir dele.</p>
+<p>Também vale configurar o ícone da aba, o endereço canônico e, quando necessário, o
+<code>robots</code>. Um aviso de versão: desde o Next 14, <code>viewport</code> e <code>themeColor</code>
+saíram do <code>metadata</code> e viraram um export próprio, <code>export const viewport</code>. Se você
+seguir um tutorial antigo e colocar essas chaves no metadata, o Next avisa no terminal.</p>
+<pre class="term">// app/layout.jsx
+export const metadata = {
+  metadataBase: new URL("https://loja.test"),
+  openGraph: {
+    title: "Padaria da Ana",
+    description: "Pães quentinhos todos os dias.",
+    images: ["/og-padaria.png"]
+  },
+  icons: { icon: "/favicon.ico" },
+  alternates: { canonical: "/" }
+};
+
+export const viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#c7401f"
+};
+</pre>
+<p>Não preencha tudo de uma vez. Comece pelo <code>title</code> e pela <code>description</code>, que são os
+dois campos que aparecem em qualquer resultado de busca. Depois, quando o site estiver no ar, olhe como ele
+aparece no Google e no WhatsApp e ajuste o que estiver feio. Metadata é a parte do projeto que se melhora
+olhando o resultado, não imaginando.</p>
+
+<h2>9. Os tropeços mais comuns</h2>
+<p>O primeiro é colocar o <code>metadata</code> num arquivo com <code>"use client"</code>. O Next reclama
+com uma mensagem comprida dizendo que você tentou exportar <code>metadata</code> de um componente de
+cliente, e a página para de compilar. O conserto é mover o export para o <code>layout.jsx</code> ou deixar o
+arquivo de servidor — o metadata é coisa de servidor, não de navegador.</p>
+<p>O segundo é esquecer o <code>await</code> em <code>params</code> dentro do
+<code>generateMetadata</code>. Nada quebra: o título sai como “undefined | Padaria da Ana”, ou pior, igual
+para todos os pães. Como não há erro, o sintoma só aparece quando alguém repara na aba.</p>
+<p>O terceiro é declarar título em todo lugar e não saber quem ganhou. Vale a regra da herança: o mais
+próximo vence. Se a página não declara, vale a do layout da pasta; se a pasta não declara, vale a raiz.
+Quando dois arquivos declaram o mesmo campo para o mesmo endereço, o de baixo ganha — e o de cima vira
+letra morta.</p>
+
+<div class="cenario">
+<p class="cen-titulo">Todas as abas com o mesmo título</p>
+<p>O layout raiz declara <code>title: "Padaria da Ana"</code> como string, e as páginas não declaram nada. O
+resultado é um site inteiro com o mesmo título, o que atrapalha quem abre três abas e o Google, que vê
+páginas diferentes com o mesmo nome. O conserto é o objeto com <code>template</code> e
+<code>default</code>, mais um título por página.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A descrição aparece cortada com “…”</p>
+<p>A Ana escreveu 240 caracteres contando a história da padaria desde 1998. O Google corta o que não cabe e
+o cliente lê uma frase pela metade. O limite prático é 160 caracteres: escreva a versão curta e deixe a
+história longa para a página “Sobre”, onde ninguém corta nada.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O título do produto é o mesmo para todos</p>
+<p>A rota <code>/produtos/[id]</code> usa um <code>metadata</code> fixo com “Produto”. Funciona, mas
+desperdiça o melhor espaço do resultado de busca. Troque por <code>generateMetadata</code>, espere o
+<code>params</code> com <code>await</code> e devolva o nome do pão. É a diferença entre dez páginas iguais e
+dez páginas encontráveis.</p>
+</div>
+
+<h2>10. Conferindo o que o robô vê</h2>
+<p>O teste é simples e quase ninguém faz: abra a página no navegador, aperte <code>Ctrl+U</code> e procure o
+<code>&lt;head&gt;</code>. O <code>&lt;title&gt;</code> está lá? A <code>description</code> está lá? O
+<code>og:image</code> aponta para um endereço que existe? Se você não vê essas tags no HTML entregue, o robô
+também não vê — e nenhum ajuste de CSS resolve.</p>
+<p>Para conferir sem abrir o navegador, use o <code>curl</code> e leia as primeiras linhas. É o mesmo HTML
+que o Google recebe, sem JavaScript no meio. Se o título aparece aqui, ele aparece na busca.</p>
+<pre class="term">$ curl -s http://loja.test/produtos/sonho | head -12
+
+&lt;!doctype html&gt;&lt;html lang="pt-BR"&gt;&lt;head&gt;
+&lt;title&gt;Sonho de creme | Padaria da Ana&lt;/title&gt;
+&lt;meta name="description" content="Sonho de creme por R$ 6,00. Retire no balcão." /&gt;
+&lt;meta property="og:title" content="Sonho de creme | Padaria da Ana" /&gt;
+&lt;link rel="icon" href="/favicon.ico" /&gt;
+&lt;/head&gt;&lt;body&gt;
+&lt;header&gt;Padaria da Ana&lt;/header&gt;
+&lt;h1&gt;Sonho de creme&lt;/h1&gt;
+</pre>
+<p>Leia as três primeiras linhas do bloco como um checklist. O <code>&lt;title&gt;</code> tem o nome do pão
+e o nome da padaria — sinal de que o <code>template</code> funcionou. A <code>description</code> tem o preço
+e a instrução de retirada — sinal de que o <code>generateMetadata</code> recebeu o dado. E o
+<code>&lt;h1&gt;</code> repete o nome do pão, o que faz o cliente reconhecer no site o que leu no Google.
+Três linhas iguais contando a mesma história: é isso que se quer.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pergunta</th><th>Onde conferir</th><th>Sinal de problema</th></tr></thead>
+<tbody>
+<tr><td>o título da aba está certo?</td><td><code>&lt;title&gt;</code> no <code>Ctrl+U</code></td><td>template ausente ou <code>await</code> faltando no <code>generateMetadata</code></td></tr>
+<tr><td>a descrição cabe no Google?</td><td><code>meta name="description"</code></td><td>passa de 160 caracteres e aparece cortada</td></tr>
+<tr><td>a imagem do cartão existe?</td><td><code>og:image</code></td><td>caminho relativo sem <code>metadataBase</code></td></tr>
+<tr><td>o título muda de página para página?</td><td>duas abas abertas ao mesmo tempo</td><td><code>metadata</code> fixo no layout, sem <code>template</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete os dois exports</p>
+<div class="ex-code">// app/layout.jsx — o que vale para o site inteiro
+export const <input data-answer="metadata"> = {
+  title: {
+    template: "%s | Padaria da Ana",
+    default: "Padaria da Ana"
+  },
+  description: "Pães quentinhos todos os dias. Retire no balcão."
+};
+
+// app/produtos/[id]/page.jsx — o título que depende do endereço
+export async function <input data-answer="generateMetadata">({ params }) {
+  const { id } = await params;
+  const pao = await buscarPao(id);
+  return { title: pao.nome };
+}</div>
+<p class="ex-dica">Dica: a primeira resposta é o objeto fixo que vale para o site inteiro; a segunda é a
+função que monta o objeto a partir do <code>params</code> — e que, por isso, precisa de
+<code>async</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Onde o <code>export const metadata</code> pode
+ficar?</p>
+<label><input type="radio" name="q1"> em qualquer arquivo do projeto, inclusive num componente de cliente</label>
+<label><input type="radio" name="q1"> num <code>page.jsx</code> ou <code>layout.jsx</code> de servidor</label>
+<label><input type="radio" name="q1"> apenas no <code>app/layout.jsx</code> da raiz</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O layout raiz declara
+<code>title: { template: "%s | Padaria da Ana", default: "Padaria da Ana" }</code> e a página do sonho
+declara <code>title: "Sonho de creme"</code>. O que aparece na aba?</p>
+<label><input type="radio" name="q2"> Sonho de creme</label>
+<label><input type="radio" name="q2"> Padaria da Ana</label>
+<label><input type="radio" name="q2"> Sonho de creme | Padaria da Ana</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Por que o <code>generateMetadata</code> costuma ser
+<code>async</code>?</p>
+<label><input type="radio" name="q3"> porque precisa esperar <code>params</code> e a consulta do dado</label>
+<label><input type="radio" name="q3"> porque só funções assíncronas podem exportar metadados</label>
+<label><input type="radio" name="q3"> porque o Google exige uma resposta com atraso</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>&lt;head&gt;</code> é a parte do documento que o cliente não vê na tela e o Google vê antes de
+tudo. No App Router você não escreve as tags: exporta <code>const metadata = { … }</code> de um
+<code>page.jsx</code> ou <code>layout.jsx</code> de servidor, e o Next monta o <code>&lt;title&gt;</code> e a
+<code>description</code>. O <code>title</code> aceita string, <code>absolute</code> ou o par
+<code>template</code>/<code>default</code>, que põe o nome do site em todas as abas sem repetição — e o
+template só vale para os filhos. A herança desce a árvore campo por campo, sempre com o mais próximo
+vencendo. Quando o título depende do endereço, entra o <code>generateMetadata</code>, uma função
+<code>async</code> que espera <code>params</code> e devolve o objeto. Não exporte metadata de um arquivo com
+<code>"use client"</code>, não declare os dois no mesmo arquivo e não deixe o nome do site escrito em três
+lugares: uma constante resolve. Confira sempre com <code>Ctrl+U</code> ou <code>curl</code>: o que não está
+no HTML entregue não está no Google. Na próxima aula começa o nível 2, com as rotas dinâmicas e o
+<code>[id]</code> que faz uma pasta atender a qualquer código de produto.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

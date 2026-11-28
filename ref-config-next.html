@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>next.config | Guia Next.js</title>
+<meta name="description" content="Consulta rápida do next.config.js: redirects, rewrites, headers, imagens, basePath, trailingSlash, env e opções experimentais, com os erros que custam mais tempo.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>next.<span class="hl">config</span></h1>
+<p class="intro">O <code>next.config.js</code> é o único arquivo do projeto que não mora dentro de
+<code>app</code> e mesmo assim muda o que o site faz. É ali que a Ana escreve os redirecionamentos dos links
+antigos da padaria, libera as imagens que vêm do servidor de fotos, decide se o endereço termina com barra e
+esconde a informação de que o site roda Next.js. Esta é a página de consulta desse arquivo: cada chave, o
+formato certo, o que ela faz de verdade e — o mais útil — o que costuma dar errado quando ela é escrita com
+boa intenção.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Onde o arquivo fica, como é escrito e por que exige reiniciar o servidor.</li>
+  <li>Como <code>redirects()</code> e <code>rewrites()</code> escolhem a regra que vale.</li>
+  <li>Como <code>headers()</code> acrescenta cabeçalho de segurança a todas as respostas.</li>
+  <li>Como liberar imagens externas em <code>images.remotePatterns</code> sem abrir o site inteiro.</li>
+  <li>O efeito de <code>basePath</code>, <code>trailingSlash</code> e <code>output: "export"</code>.</li>
+  <li>Quais opções experimentais usar e quais evitar em produção.</li>
+</ul>
+</div>
+
+<h2>1. O arquivo que configura o projeto inteiro</h2>
+<p>Todo projeto Next.js tem, na raiz, um arquivo de configuração ao lado de <code>package.json</code>:
+<code>next.config.js</code>. Ele é CommonJS por padrão — exporta um objeto com
+<code>module.exports</code> — e pode ser <code>next.config.mjs</code> (ES modules) ou
+<code>next.config.ts</code> (TypeScript), se o projeto usar. O nome importa: <code>next.config.json</code>
+não é lido, e <code>next.config.js</code> dentro de <code>app/</code> também não.</p>
+<p>A primeira coisa a saber é que o arquivo é lido <em>uma vez</em>, quando o servidor sobe. Mudou o arquivo,
+o servidor de desenvolvimento precisa ser reiniciado com <code>Ctrl+C</code> e <code>npm run dev</code>. Isso
+explica a experiência mais comum com esse arquivo: você edita, salva, recarrega a página e nada acontece. Não
+é bug — é cache de configuração.</p>
+<p>A segunda coisa é que o Next valida o que você escreveu. Uma chave com nome errado, um tipo trocado, uma
+função que devolve o formato errado: tudo isso aparece como aviso no terminal, com o caminho da chave. Leia o
+aviso antes de supor que a configuração “não funciona”.</p>
+
+<dl class="anatomy">
+<dt>next.config.js</dt>
+<dd>O arquivo, na raiz do projeto. Exporta um objeto (ou uma função assíncrona que devolve um objeto). Não
+confunda com <code>package.json</code>: um é configuração do Next, o outro do npm.</dd>
+<dt>module.exports</dt>
+<dd>A forma CommonJS. Em <code>.mjs</code> usa-se <code>export default</code>; em <code>.ts</code>, o mesmo,
+com tipos. Escolha uma e mantenha — misturar dá erro de carregamento.</dd>
+<dt>async function</dt>
+<dd>Aceito no lugar do objeto. Serve quando a configuração depende de algo que só se sabe na hora, como um
+valor lido do ambiente.</dd>
+<dt>reactStrictMode</dt>
+<dd>Liga as checagens extras do React em desenvolvimento. Fica <code>true</code> em projeto novo; em projeto
+antigo, ligue e conserte o que aparecer.</dd>
+<dt>eslint e typescript</dt>
+<dd>Chaves próprias para o build: <code>ignoreDuringBuilds</code> e <code>ignoreBuildErrors</code>. Servem para
+destravar uma emergência, nunca para viver ligadas.</dd>
+</dl>
+
+<pre class="term">$ cat next.config.js
+
+/** @type {import("next").NextConfig} */
+const nextConfig = {
+  reactStrictMode: true,
+  poweredByHeader: false,
+  trailingSlash: false,
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "cdn.loja.test" }
+    ]
+  }
+};
+
+module.exports = nextConfig;
+</pre>
+<p>Esse arquivo mínimo já muda quatro coisas do site: as checagens do React, o cabeçalho
+<code>X-Powered-By</code>, a barra no fim das URLs e as imagens que podem ser otimizadas. Nenhuma delas exige
+mexer em <code>app/</code>. É por isso que o <code>next.config.js</code> é o lugar onde o projeto ganha regras
+que valem para tudo.</p>
+
+<h2>2. As chaves que existem</h2>
+<p>A lista é longa, mas o dia a dia usa um punhado. As cinco primeiras chaves abaixo aparecem em quase todo
+projeto; as demais entram quando o projeto cresce. Quando a dúvida for “existe uma opção para isso?”, comece
+por esta tabela e só depois procure na documentação oficial — metade das gambiarras que se vê por aí é
+configuração que já existe.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Chave</th><th>Tipo</th><th>Para que serve</th></tr></thead>
+<tbody>
+<tr><td><code>redirects()</code></td><td>função async</td><td>manda um endereço velho para um novo, com status</td></tr>
+<tr><td><code>rewrites()</code></td><td>função async</td><td>serve outro caminho sem mudar a URL do navegador</td></tr>
+<tr><td><code>headers()</code></td><td>função async</td><td>acrescenta cabeçalhos às respostas</td></tr>
+<tr><td><code>images</code></td><td>objeto</td><td>domínios permitidos, tamanhos e formatos da otimização</td></tr>
+<tr><td><code>basePath</code></td><td>texto</td><td>prefixo em todas as rotas, para site em subpasta</td></tr>
+<tr><td><code>trailingSlash</code></td><td>booleano</td><td>decide se a URL termina com <code>/</code></td></tr>
+<tr><td><code>output</code></td><td>texto</td><td><code>"export"</code> para HTML estático, <code>"standalone"</code> para container</td></tr>
+<tr><td><code>env</code></td><td>objeto</td><td>valores fixos embutidos no build</td></tr>
+<tr><td><code>experimental</code></td><td>objeto</td><td>recursos ainda em teste; mudam entre versões</td></tr>
+</tbody>
+</table>
+</div>
+<p>Duas delas são funções assíncronas porque podem depender de dados: <code>redirects</code>,
+<code>rewrites</code> e <code>headers</code> devolvem uma lista (ou um objeto com listas por fase). Se você
+escrever a lista direto, sem a função, o Next reclama do tipo — é o primeiro erro de quem copia um exemplo
+antigo.</p>
+<pre class="term">$ npm run dev
+
+ ⚠ Invalid next.config.js options detected:
+ ⚠   Expected function, received array at "redirects"
+ ⚠ See more info here: https://nextjs.org/docs/messages/invalid-next-config
+
+ ✓ Ready in 1.4s
+</pre>
+<p>O aviso não impede o servidor de subir, e é justamente por isso que ele é perigoso: a configuração inválida
+é ignorada em silêncio e você perde uma tarde. A regra é simples — todo aviso de
+<code>Invalid next.config.js options</code> é para ser resolvido antes de qualquer outra coisa.</p>
+
+<h2>3. <code>redirects()</code>: ordem, prefixo e permanência</h2>
+<p>Redirecionar é responder “isso mudou de lugar” com um status 308 (permanente) ou 307 (temporário). Cada
+regra tem <code>source</code> (o caminho de entrada), <code>destination</code> (para onde vai) e
+<code>permanent</code>. O <code>source</code> aceita parâmetros com dois-pontos, como
+<code>/produto/:id</code>, e o <code>destination</code> reusa o valor com <code>:id</code>.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Campo</th><th>Exemplo</th><th>Efeito</th></tr></thead>
+<tbody>
+<tr><td><code>source</code></td><td><code>/loja/promo</code></td><td>o caminho que o visitante pediu</td></tr>
+<tr><td><code>destination</code></td><td><code>/ofertas-do-dia</code></td><td>para onde a resposta aponta</td></tr>
+<tr><td><code>permanent</code></td><td><code>true</code></td><td>308, guardado pelo navegador para sempre</td></tr>
+<tr><td><code>has</code></td><td><code>cookie: sessao</code></td><td>só redireciona se a condição existir</td></tr>
+<tr><td><code>missing</code></td><td><code>cookie: sessao</code></td><td>só redireciona se a condição faltar</td></tr>
+<tr><td><code>basePath: false</code></td><td>—</td><td>a regra ignora o prefixo global</td></tr>
+</tbody>
+</table>
+</div>
+<p>A armadilha número um é a ordem combinada com prefixo. O Next aplica a primeira regra que casar, e
+<code>/loja</code> casa com <code>/loja/promo</code> se a comparação for por começo de texto. Resultado: a
+regra genérica vem antes, engole a específica e o visitante vai parar no lugar errado — sem erro nenhum no
+terminal.</p>
+
+<div class="trynext" data-goal="texto:/loja/promo → /ofertas-do-dia">
+  <p class="try-task">A função <code>destino</code> procura a primeira regra que casa por prefixo, e
+  <code>/loja/promo</code> acaba indo para <code>/promocoes</code>. Faça a regra exata vencer: procure primeiro
+  um <code>de</code> idêntico ao caminho e só depois um prefixo de verdade. A linha
+  <code>/loja/promo → /ofertas-do-dia</code> tem de aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const regras = [
+  { de: "/loja", para: "/promocoes" },
+  { de: "/loja/promo", para: "/ofertas-do-dia" }
+];
+
+const pedidos = ["/loja", "/loja/promo", "/sobre"];
+
+function destino(caminho) {
+  const regra = regras.find((r) =&gt; caminho.indexOf(r.de) === 0);
+  return regra ? regra.para : caminho;
+}
+
+export default function Rotas() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Redirecionamentos da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {pedidos.map((p) =&gt; (
+          &lt;li key={p}&gt;{p} → {destino(p)}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Redirecionamentos da padaria&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;/loja → /promocoes&lt;/li&gt;&lt;li&gt;/loja/promo → /promocoes&lt;/li&gt;&lt;li&gt;/sobre → /sobre&lt;/li&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const regras = [
+  { de: "/loja", para: "/promocoes" },
+  { de: "/loja/promo", para: "/ofertas-do-dia" }
+];
+
+const pedidos = ["/loja", "/loja/promo", "/sobre"];
+
+function destino(caminho) {
+  const exata = regras.find((r) =&gt; r.de === caminho);
+  if (exata) return exata.para;
+  const prefixo = regras.find((r) =&gt; caminho.indexOf(r.de + "/") === 0);
+  return prefixo ? prefixo.para : caminho;
+}
+
+export default function Rotas() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Redirecionamentos da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {pedidos.map((p) =&gt; (
+          &lt;li key={p}&gt;{p} → {destino(p)}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>A correção tem duas ideias que valem para qualquer lista de regras: <em>exato antes de prefixo</em> e
+<em>prefixo só casa com barra</em>. Sem a barra, <code>/loja</code> casaria com <code>/lojinha</code> — e a
+padaria tem uma página chamada exatamente assim. Se você escrever as regras no <code>next.config.js</code> em
+ordem do mais específico para o mais genérico, o comportamento é o mesmo da solução acima, e a leitura fica
+mais fácil.</p>
+<p>Uma decisão de produto: <code>permanent: true</code> é para mudança definitiva, e o navegador guarda para
+sempre. Enquanto você testa, use <code>false</code>. Depois de gravar um 308 errado, nem reiniciar o servidor
+resolve — o navegador de quem já visitou não pergunta de novo.</p>
+
+<h2>4. <code>rewrites()</code>: a URL não muda</h2>
+<p>Reescrever é servir outro conteúdo sem mudar o endereço. O visitante pede <code>/cardapio</code> e o Next
+entrega a página de <code>/produtos</code>; a barra de endereços continua dizendo <code>/cardapio</code>. Isso
+serve para endereço bonito em cima de uma rota existente, para migração gradual e para encaminhar uma API
+externa para debaixo do seu domínio.</p>
+<p>A diferença em relação ao redirecionamento é o que o visitante percebe. No redirect, há uma segunda
+requisição: o endereço muda. No rewrite, há uma só: o endereço fica e o conteúdo é outro. Se você quer que o
+Google indexe o endereço novo, redirecione; se quer manter o endereço e trocar o miolo, reescreva.</p>
+<p>Efeito colateral comum: os links internos. Com rewrite, <code>/cardapio</code> e <code>/produtos</code>
+mostram a mesma coisa, e o leitor pode acabar em qualquer um dos dois. Escolha um como canônico e use
+<code>redirects()</code> para o outro — rewrite sozinho não resolve duplicidade de conteúdo.</p>
+<p>Nas duas funções, o valor de retorno é uma lista de objetos. É tentador transformar essa lista num
+emaranhado de condições; resista. Regra que precisa de três <code>has</code> costuma ser melhor resolvida
+dentro do middleware, onde você tem código de verdade e pode testar.</p>
+
+<h2>5. <code>headers()</code>: segurança em toda resposta</h2>
+<p>Os cabeçalhos são a parte silenciosa da configuração. Eles não aparecem na tela e mudam o comportamento do
+navegador: quem pode embutir o site num iframe, de onde podem vir scripts, se o navegador pode adivinhar tipo
+de arquivo. Um site sem eles funciona — e fica exposto.</p>
+<p>A lista mínima para a padaria: <code>X-Content-Type-Options: nosniff</code> (não adivinhe tipo),
+<code>Referrer-Policy: strict-origin-when-cross-origin</code> (não vaze a URL inteira para terceiros) e uma
+<code>Content-Security-Policy</code> — esta última com cuidado, porque ela quebra o que você esquecer de
+listar. Comece em modo de observação e só depois restrinja.</p>
+<pre class="term">$ curl -I https://loja.test/produtos
+
+HTTP/2 200
+content-type: text/html; charset=utf-8
+x-content-type-options: nosniff
+referrer-policy: strict-origin-when-cross-origin
+x-powered-by: Next.js
+</pre>
+<p>A última linha é o que o <code>poweredByHeader: false</code> remove. Não é segurança de verdade — é
+economia de pista para quem procura alvo fácil. Vale a linha, desde que ninguém do time dependa dela para
+diagnóstico.</p>
+<p>Um detalhe prático: <code>headers()</code> vale para as rotas que casarem com o padrão, inclusive as de
+arquivo estático, se você usar <code>/:path*</code>. Cabeçalho aplicado a tudo é bom para segurança e ruim
+para cache — não misture política de segurança com política de cache na mesma regra.</p>
+
+<h2>6. Imagens: <code>remotePatterns</code> e o perigo do curinga</h2>
+<p>O componente <code>next/image</code> otimiza imagem: converte para WebP, gera tamanhos, adia o carregamento.
+Para isso, ele precisa buscar a imagem original — e, por segurança, só busca de endereços que você autorizou.
+É o que a chave <code>images.remotePatterns</code> faz.</p>
+<p>Cada padrão aceita <code>protocol</code>, <code>hostname</code>, <code>port</code> e
+<code>pathname</code>. Quanto mais específico, melhor. Um <code>hostname: "**"</code> autoriza qualquer
+servidor do mundo a servir imagem através do seu domínio: vira proxy aberto e, no limite, um jeito de usar sua
+banda para hospedar conteúdo alheio.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Campo</th><th>Valor seguro</th><th>Efeito</th></tr></thead>
+<tbody>
+<tr><td><code>protocol</code></td><td><code>"https"</code></td><td>só busca por conexão segura</td></tr>
+<tr><td><code>hostname</code></td><td><code>"cdn.loja.test"</code></td><td>autoriza exatamente esse servidor</td></tr>
+<tr><td><code>port</code></td><td><code>""</code></td><td>porta padrão do protocolo</td></tr>
+<tr><td><code>pathname</code></td><td><code>"/fotos/**"</code></td><td>restringe a uma pasta do servidor</td></tr>
+<tr><td><code>domains</code></td><td>—</td><td>forma antiga, sem protocolo nem caminho; prefira <code>remotePatterns</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="trynext" data-goal="texto:loja.test.malicioso.com/pao.jpg → recusado;;texto:cdn.loja.test/pao.jpg → liberado">
+  <p class="try-task">A função <code>pode</code> confere se o domínio permitido aparece em qualquer lugar do
+  texto da URL — e por isso aceita <code>loja.test.malicioso.com</code>. Compare o
+  <code>hostname</code> de verdade, com <code>new URL(src).hostname</code>, e deixe passar só
+  <code>cdn.loja.test</code> e <code>loja.test</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const permitidos = ["cdn.loja.test", "loja.test"];
+
+const pedidos = [
+  "https://cdn.loja.test/pao.jpg",
+  "https://loja.test.malicioso.com/pao.jpg"
+];
+
+function pode(src) {
+  return permitidos.some((h) =&gt; src.indexOf(h) !== -1);
+}
+
+export default function Imagens() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Imagens permitidas&lt;/h1&gt;
+      &lt;ul&gt;
+        {pedidos.map((p) =&gt; (
+          &lt;li key={p}&gt;{p} → {pode(p) ? "liberado" : "recusado"}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Imagens permitidas&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;https://cdn.loja.test/pao.jpg → liberado&lt;/li&gt;&lt;li&gt;https://loja.test.malicioso.com/pao.jpg → liberado&lt;/li&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const permitidos = ["cdn.loja.test", "loja.test"];
+
+const pedidos = [
+  "https://cdn.loja.test/pao.jpg",
+  "https://loja.test.malicioso.com/pao.jpg"
+];
+
+function pode(src) {
+  return permitidos.some((h) =&gt; new URL(src).hostname === h);
+}
+
+export default function Imagens() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Imagens permitidas&lt;/h1&gt;
+      &lt;ul&gt;
+        {pedidos.map((p) =&gt; (
+          &lt;li key={p}&gt;{p} → {pode(p) ? "liberado" : "recusado"}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>O mesmo raciocínio vale para qualquer verificação de domínio em código: comparar texto com
+<code>includes</code> é frágil, porque <code>loja.test.malicioso.com</code> contém <code>loja.test</code>.
+Extraia o <code>hostname</code>, compare por igualdade, e nunca aceite o que o navegador mandou sem conferir.
+É a mesma diferença entre “parece” e “é”.</p>
+
+<h2>7. <code>basePath</code> e <code>trailingSlash</code></h2>
+<p><code>basePath</code> coloca o site inteiro debaixo de um prefixo: com <code>"/padaria"</code>, a raiz passa
+a ser <code>/padaria</code> e todas as rotas ganham o prefixo. Serve para publicar em subpasta — no GitHub
+Pages, por exemplo. O detalhe que quebra sites: o Next não reescreve os endereços que você escreveu na mão.
+<code>&lt;a href="/produtos"&gt;</code> e <code>&lt;img src="/logo.png"&gt;</code> continuam apontando para a
+raiz do domínio.</p>
+<p>Para conviver com <code>basePath</code> há duas ferramentas: o componente <code>Link</code> do Next, que
+aplica o prefixo sozinho, e a constante <code>process.env.NEXT_PUBLIC_BASE_PATH</code>, quando você precisa
+montar o caminho em código. Arquivos de <code>public/</code> também precisam do prefixo, inclusive em CSS.</p>
+
+<div class="trynext" data-goal="texto:/padaria/produtos;;texto:/padaria/carrinho">
+  <p class="try-task">O site vai ser publicado em <code>/padaria</code>. A função <code>comBase</code> devolve
+  o caminho como veio, e os três links apontam para a raiz do domínio. Prefixe cada caminho com
+  <code>"/padaria"</code> e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const links = ["/produtos", "/carrinho", "/sobre"];
+
+function comBase(caminho) {
+  return caminho;
+}
+
+export default function Menu() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Menu da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {links.map((l) =&gt; (
+          &lt;li key={l}&gt;&lt;a href={comBase(l)}&gt;{comBase(l)}&lt;/a&gt;&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Menu da padaria&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;&lt;a href="/produtos"&gt;/produtos&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="/carrinho"&gt;/carrinho&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="/sobre"&gt;/sobre&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const links = ["/produtos", "/carrinho", "/sobre"];
+
+function comBase(caminho) {
+  return "/padaria" + caminho;
+}
+
+export default function Menu() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Menu da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {links.map((l) =&gt; (
+          &lt;li key={l}&gt;&lt;a href={comBase(l)}&gt;{comBase(l)}&lt;/a&gt;&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A imagem do logo sumiu quando o site foi para a subpasta</p>
+<p>O site funcionava em <code>localhost:3000</code>. Publicado em <code>/padaria</code>, o CSS passou a pedir
+<code>/logo.png</code> em vez de <code>/padaria/logo.png</code> e o logo virou quadrado vazio. O
+<code>basePath</code> não reescreve o que está escrito à mão dentro do CSS nem do
+<code>&lt;img&gt;</code> — só o <code>Link</code> e o <code>Image</code> do Next aplicam o prefixo
+sozinhos.</p>
+</div>
+<p><code>trailingSlash</code> é a outra ponta: com <code>true</code>, o Next responde
+<code>/produtos/</code> e redireciona <code>/produtos</code> para lá; com <code>false</code>, o contrário. A
+escolha afeta links, sitemap e analytics, porque a URL passa a ter duas formas. Escolha uma e mantenha — e, se
+mudar depois de publicado, escreva redirecionamentos para não perder os endereços antigos.</p>
+<p>As duas opções combinadas com <code>output: "export"</code> exigem atenção: no modo estático não existem
+redirecionamentos de servidor. O arquivo exportado é HTML e nada mais; as regras de <code>redirects()</code> e
+<code>headers()</code> só valem quando há um servidor Next rodando (ou um proxy na frente, configurado à
+mão).</p>
+
+<h2>8. <code>env</code>, <code>env.local</code> e o que chega ao navegador</h2>
+<p>A chave <code>env</code> do <code>next.config.js</code> embute valores no build. Todo valor ali entra no
+pacote do navegador — inclusive o que parece segredo. É o oposto de <code>.env.local</code>, que fica fora do
+repositório e serve para o servidor. A regra que evita vazamento: <code>env</code> no config é para valor
+público e fixo; segredo mora em variável de ambiente lida só no servidor.</p>
+<dl class="anatomy">
+<dt>process.env.NOME</dt>
+<dd>Lê a variável. No servidor, funciona para qualquer nome. No navegador, só existe se o nome começar com
+<code>NEXT_PUBLIC_</code>.</dd>
+<dt>NEXT_PUBLIC_</dt>
+<dd>O prefixo que autoriza a variável no pacote do cliente. Tudo com esse prefixo é público: nunca coloque
+chave de API secreta.</dd>
+<dt>.env.local</dt>
+<dd>O arquivo local, fora do git. Vale para desenvolvimento e não vai para o repositório. Em produção, as
+variáveis vêm do painel da hospedagem.</dd>
+<dt>.env</dt>
+<dd>O padrão do projeto, versionado, com valores que não são segredo (URL pública, porta). É o que dá para
+outra pessoa clonar e rodar.</dd>
+<dt>build versus runtime</dt>
+<dd>Variável usada no navegador é congelada no build. Se ela muda no servidor e o site já está compilado, o
+valor antigo continua lá até o próximo build.</dd>
+</dl>
+<p>Esse último item é a fonte de uma confusão clássica: você troca a variável no painel, reinicia o serviço e
+o site continua com o valor velho. Não é cache do navegador — é que o valor entrou no HTML durante o build.
+Para dado que muda, busque no servidor em tempo de execução.</p>
+
+<h2>9. <code>output</code> e as opções experimentais</h2>
+<p><code>output</code> decide a forma do resultado. O padrão serve para servidor Node. <code>"standalone"</code>
+monta uma pasta com o mínimo necessário para rodar em container — ótimo para imagem Docker pequena.
+<code>"export"</code> gera HTML estático puro, para hospedagem que só serve arquivo; nesse modo não há Server
+Action, cookies de sessão nem página dinâmica.</p>
+<p>A chave <code>experimental</code> é onde o Next coloca o que ainda está em teste. Ela muda entre versões
+menores, e recurso que hoje está lá pode virar estável (e sair de lá) amanhã. Usar experimental em produção é
+decisão consciente: ganha-se a funcionalidade, aceita-se a chance de um upgrade quebrar.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Opção</th><th>Quando mexer</th><th>Risco</th></tr></thead>
+<tbody>
+<tr><td><code>output: "standalone"</code></td><td>deploy em container</td><td>precisa copiar a pasta certa no Dockerfile</td></tr>
+<tr><td><code>output: "export"</code></td><td>hospedagem só de arquivos</td><td>sem action, sem cookie, sem rota dinâmica</td></tr>
+<tr><td><code>experimental.*</code></td><td>quando o recurso é indispensável</td><td>pode mudar ou desaparecer no upgrade</td></tr>
+<tr><td><code>typescript.ignoreBuildErrors</code></td><td>nunca; só emergência</td><td>erro de tipo vira erro em produção</td></tr>
+<tr><td><code>eslint.ignoreDuringBuilds</code></td><td>nunca; só emergência</td><td>o lint deixa de ser porteiro</td></tr>
+</tbody>
+</table>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O build passou, o site quebrou</p>
+<p>O time ligou <code>ignoreBuildErrors</code> para “destravar a entrega de sexta”. O build passou, o deploy
+subiu, e a página do carrinho ficou branca porque uma função recebia número onde esperava texto. O erro estava
+no código desde segunda; o portão é que tinha sido aberto. Configuração que ignora erro só se usa com prazo
+para desligar — e anotado no calendário.</p>
+</div>
+
+<h2>10. Consulta rápida</h2>
+<p>O resumo de bolso, na ordem em que os problemas aparecem. Se o comportamento não muda depois de editar o
+arquivo, a resposta costuma ser a primeira linha da tabela.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Causa provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>mudei o config e nada aconteceu</td><td>servidor não foi reiniciado</td><td><code>Ctrl+C</code> e <code>npm run dev</code></td></tr>
+<tr><td>aviso “Invalid next.config.js options”</td><td>tipo errado na chave</td><td>ler o aviso e corrigir o tipo</td></tr>
+<tr><td>o redirect certo nunca dispara</td><td>regra genérica vem antes</td><td>ordem do específico para o genérico</td></tr>
+<tr><td>imagem externa dá erro de domínio</td><td>host fora de <code>remotePatterns</code></td><td>autorizar o host exato</td></tr>
+<tr><td>link quebra em subpasta</td><td><code>basePath</code> sem prefixo no <code>href</code></td><td>usar <code>Link</code> ou prefixar</td></tr>
+<tr><td>valor antigo depois do deploy</td><td>variável pública congelada no build</td><td>rebuild ou buscar no servidor</td></tr>
+</tbody>
+</table>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A lista de regras que cresceu sem dono</p>
+<p>Três anos depois, o <code>next.config.js</code> da padaria tinha 78 redirecionamentos, alguns apontando para
+páginas que não existem mais. Cada linha funcionava; o conjunto era um labirinto. O hábito que evita isso:
+comentário com data em cada regra e uma revisão por trimestre. Configuração sem manutenção vira
+arqueologia.</p>
+</div>
+<p>Duas recomendações finais para o arquivo. A primeira: mantenha-o curto e legível, com as regras em listas
+separadas por assunto. A segunda: versione-o junto do código e revise em pull request como qualquer outro
+arquivo — é a peça que mais afeta o site inteiro e a que menos gente lê antes de aprovar.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a regra de redirecionamento</p>
+<div class="ex-code">module.exports = {
+  async redirects() {
+    return [
+      {
+        <input data-answer="source">: "/loja/promo",
+        <input data-answer="destination">: "/ofertas-do-dia",
+        permanent: true
+      }
+    ];
+  }
+};</div>
+<p class="ex-dica">Dica: o caminho de entrada se chama <code>source</code> e o de saída
+<code>destination</code>. Com <code>permanent: true</code>, a resposta é 308 e o navegador guarda.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual é a diferença entre <code>redirects()</code> e
+<code>rewrites()</code>?</p>
+<label><input type="radio" name="q1"> nenhuma; os dois mudam o conteúdo e a URL</label>
+<label><input type="radio" name="q1"> o redirect muda a URL; o rewrite serve outro conteúdo no mesmo endereço</label>
+<label><input type="radio" name="q1"> o rewrite só funciona com <code>basePath</code> definido</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Você alterou <code>next.config.js</code> e o site continua
+igual. O que fazer primeiro?</p>
+<label><input type="radio" name="q2"> apagar a pasta <code>.next</code> e o <code>node_modules</code></label>
+<label><input type="radio" name="q2"> trocar o arquivo para <code>.json</code></label>
+<label><input type="radio" name="q2"> parar o servidor e subir de novo, porque a config é lida na subida</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Uma imagem de <code>loja.test.malicioso.com</code> foi aceita
+pelo seu filtro de domínios. Qual é o erro?</p>
+<label><input type="radio" name="q3"> comparar com <code>includes</code> em vez de comparar o
+<code>hostname</code> exato</label>
+<label><input type="radio" name="q3"> faltou <code>protocol: "https"</code> na comparação</label>
+<label><input type="radio" name="q3"> o <code>next/image</code> aceita qualquer domínio por padrão</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>next.config.js</code> mora na raiz, é lido quando o servidor sobe e vale para o projeto inteiro:
+mudou, reinicie. <code>redirects()</code> muda o endereço com 307 ou 308 e aplica a primeira regra que casar —
+escreva do específico para o genérico. <code>rewrites()</code> serve outro conteúdo sem mudar a URL.
+<code>headers()</code> acrescenta segurança a toda resposta. <code>images.remotePatterns</code> autoriza host
+por host, com protocolo e caminho, e nunca com curinga. <code>basePath</code> prefixa tudo e obriga a revisar
+os links escritos à mão; <code>trailingSlash</code> escolhe a forma da URL e não se muda sem redirecionar.
+<code>output: "export"</code> gera HTML puro e desliga o que depende de servidor. Variável com
+<code>NEXT_PUBLIC_</code> é pública e congela no build; segredo fica no servidor. E opção experimental, quando
+usada, é dívida anotada — não configuração esquecida.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

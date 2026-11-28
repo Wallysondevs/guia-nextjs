@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotas aninhadas | Guia Next.js</title>
+<meta name="description" content="Rotas aninhadas no App Router na padaria da Ana: pasta dentro de pasta vira endereço, layout que embrulha o que está embaixo, composição em três níveis e os erros do primeiro dia.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Rotas <span class="hl">aninhadas</span></h1>
+<p class="intro">A Ana já separou a loja do painel, e agora precisa de um degrau a mais: o catálogo tem
+categorias e cada categoria tem produtos, então o endereço do pão precisa ser
+<code>/catalogo/pao</code>, e não mais um item solto na raiz. Nesta aula ela descobre como a pasta dentro
+de pasta vira endereço, como cada nível pode ter o seu <code>layout.jsx</code> embrulhando o que está
+embaixo, em que ordem o Next compõe tudo isso e por que o layout de cima não se remonta quando o cliente
+desce um nível.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Como uma pasta dentro de outra vira <code>/catalogo/pao</code>.</li>
+  <li>O que um <code>layout.jsx</code> de nível intermediário embrulha.</li>
+  <li>A ordem de composição: raiz, seção, página.</li>
+  <li>O que é o <code>children</code> de cada nível.</li>
+  <li>Por que o layout não se remonta ao navegar dentro da seção.</li>
+  <li>Como ler os erros de documento duplicado e de página no lugar errado.</li>
+</ul>
+</div>
+
+<h2>1. Endereço dentro de endereço</h2>
+<p>No começo a padaria tinha uma pasta por assunto, todas no mesmo nível: <code>app/pao</code>,
+<code>app/cafe</code>, <code>app/catalogo</code>. Funciona até o catálogo crescer. Quando a Ana quer
+pães, bolos e cafés dentro do catálogo, a árvore ganha profundidade: <code>app/catalogo/pao</code>,
+<code>app/catalogo/bolos</code>, <code>app/catalogo/cafes</code>. Cada pasta a mais é um pedaço a mais na
+URL, separado por barra.</p>
+<p>A regra não muda: pasta vira segmento. <code>app/catalogo/pao/page.jsx</code> responde em
+<code>/catalogo/pao</code>. O que muda é a leitura do conjunto — agora existe uma hierarquia, e a URL
+conta essa hierarquia para o cliente. <code>/catalogo/pao</code> diz mais do que <code>/pao</code>: diz
+onde o pão está dentro da loja. Para quem navega, é orientação; para o Google, é contexto.</p>
+<p>Essa profundidade é a estrutura de quase todo site de verdade. A vitrine fica na raiz, as seções
+ficam em um nível, os itens em outro. Aprender a montar essa árvore é aprender a desenhar o mapa do
+site antes de escrever a primeira tela.</p>
+<p>Tem também a ver com o que o cliente faz fora do site. A Ana manda o link do pão no grupo do bairro:
+<code>loja.test/catalogo/pao</code>. Quem recebe, clica e cai exatamente na lista de pães, com o cabeçalho
+da padaria e o menu da seção em volta — porque o endereço carrega o caminho inteiro e o Next monta a
+árvore de cima até embaixo. Se o endereço fosse um código sem sentido, ou uma única página com tudo
+dentro, esse link não existiria.</p>
+
+<h2>2. O layout que embrulha o que está embaixo</h2>
+<p>Aqui está a parte que faz o App Router valer a pena. Um <code>layout.jsx</code> colocado em uma pasta
+não embrulha só a página daquela pasta: embrulha <em>tudo o que está abaixo</em>. O layout da raiz
+embrulha o site inteiro. O layout de <code>app/catalogo</code> embrulha <code>/catalogo</code>,
+<code>/catalogo/pao</code>, <code>/catalogo/bolos</code> e o que mais você criar ali dentro.</p>
+<p>É composição, como caixas dentro de caixas. A caixa de fora é o documento HTML com
+<code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>. Dentro dela, a caixa da seção, com o cabeçalho do
+catálogo. Dentro dessa, a caixa do pão, com o subtítulo da categoria. No fundo, a página. Cada nível
+recebe o de baixo pela prop <code>children</code> e decide onde encaixar.</p>
+<p>O ganho aparece no dia a dia: escrever o menu do catálogo uma vez e tê-lo em todas as categorias.
+Mudar a cor do cabeçalho em um arquivo só. Nenhuma página precisa saber que o menu existe.</p>
+<p>Vale ver como isso sai no HTML, porque a leitura do resultado explica tudo. Abrindo
+<code>/catalogo/pao</code>, a saída é uma boneca russa: o <code>&lt;html&gt;</code> do layout raiz, dentro
+dele o <code>&lt;body&gt;</code>, dentro dele a <code>&lt;section&gt;</code> do catálogo, dentro dela a
+faixa de pães, e no centro o <code>&lt;h1&gt;</code> da página. Nenhum nível sabe o que o outro escreveu;
+cada um só reserva o lugar do próximo. Quem repara nisso entende por que o layout nunca “perde” o
+cabeçalho ao navegar: ele nem chega a ser desmontado.</p>
+
+<dl class="anatomy">
+<dt>app/layout.jsx</dt>
+<dd>O documento. Devolve <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code> e recebe a seção inteira
+em <code>children</code>.</dd>
+<dt>app/catalogo/layout.jsx</dt>
+<dd>O embrulho da seção. Devolve um <code>&lt;section&gt;</code> ou <code>&lt;div&gt;</code> com o
+cabeçalho do catálogo e o <code>children</code> no lugar do conteúdo.</dd>
+<dt>app/catalogo/pao/layout.jsx</dt>
+<dd>Opcional: mais um nível, para o que só vale dentro de “pães”. Devolve outro embrulho, com o
+<code>children</code> dentro.</dd>
+<dt>app/catalogo/pao/page.jsx</dt>
+<dd>A página do endereço <code>/catalogo/pao</code>. É o miolo de todas as caixas.</dd>
+<dt>children</dt>
+<dd>A prop que cada layout recebe com o próximo nível já montado. O layout não escolhe o que entra: só
+reserva o lugar.</dd>
+</dl>
+
+<h2>3. A árvore que o Next lê</h2>
+<p>Antes de escrever código, vale ver a árvore como o Next vê. O comando abaixo lista as pastas do
+projeto da Ana depois da reorganização, e a tabela de rotas logo em seguida mostra o resultado do
+<code>build</code>.</p>
+<pre class="term">ana@notebook:~/padaria$ find app -name "*.jsx" | sort
+app/layout.jsx
+app/catalogo/layout.jsx
+app/catalogo/page.jsx
+app/catalogo/pao/page.jsx
+app/catalogo/bolos/page.jsx
+app/painel/page.jsx
+
+ana@notebook:~/padaria$ npm run build
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /catalogo
+├ ○ /catalogo/bolos
+├ ○ /catalogo/pao
+└ ○ /painel
+</pre>
+<p>Leia a lista de arquivos e a lista de rotas lado a lado. Cada <code>page.jsx</code> virou uma linha.
+Cada <code>layout.jsx</code> não virou linha nenhuma — layout não é endereço, é embrulho. O
+<code>app/layout.jsx</code> é o único que ninguém vê na tabela e que aparece em todas as páginas.</p>
+<p>Repare também no que não está escrito em lugar nenhum: a relação entre <code>/catalogo</code> e
+<code>/catalogo/pao</code>. Ela não é declarada em configuração; é consequência de uma pasta estar dentro
+da outra. Mover a pasta move a rota inteira, com os filhos.</p>
+
+<h2>4. Uma página em cada nível</h2>
+<p>Ter um layout de seção não obriga a ter uma página de seção. Mas, na prática, você quase sempre quer:
+<code>/catalogo</code> precisa responder com a lista de categorias, e <code>/catalogo/pao</code> com os
+pães. São dois arquivos no mesmo galho, um no nível da seção e outro no nível da categoria.</p>
+<p>Quando falta o do meio, o cliente tem um endereço quebrado no caminho — o clássico “a página do
+produto abre, mas a do catálogo dá 404”. A tabela de rotas mostra isso na hora: existe
+<code>/catalogo/pao</code> e não existe <code>/catalogo</code>. É um bom hábito conferir.</p>
+
+<div class="trynext" data-goal="texto:○ /catalogo/pao">
+  <p class="try-task">O catálogo já responde em <code>/catalogo</code>, mas a categoria de pães ainda não
+  tem página. Crie o arquivo que responde em <code>/catalogo/pao</code> e rode até a rota aparecer na
+  tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/catalogo/layout.jsx
+export default function CatalogoLayout({ children }) {
+  return &lt;section className="catalogo"&gt;{children}&lt;/section&gt;;
+}
+
+// app/catalogo/page.jsx
+export default function Catalogo() {
+  return &lt;h1&gt;Catálogo da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /catalogo
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /catalogo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;section class="catalogo"&gt;&lt;h1&gt;Catálogo da Ana&lt;/h1&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/catalogo/layout.jsx
+export default function CatalogoLayout({ children }) {
+  return &lt;section className="catalogo"&gt;{children}&lt;/section&gt;;
+}
+
+// app/catalogo/page.jsx
+export default function Catalogo() {
+  return &lt;h1&gt;Catálogo da Ana&lt;/h1&gt;;
+}
+
+// app/catalogo/pao/page.jsx
+export default function Paes() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Note que a solução não escreveu um <code>layout.jsx</code> novo: a página de
+<code>/catalogo/pao</code> herda o layout da seção automaticamente. É o comportamento padrão, e é o
+motivo de o layout existir — escrever uma vez, valer em todos os filhos.</p>
+
+<h2>5. Composição: raiz, seção, página</h2>
+<p>Quando o cliente abre <code>/catalogo</code>, o Next monta a cadeia inteira: primeiro o layout raiz,
+depois o layout do catálogo, depois a página. Cada um recebe o anterior já resolvido. No HTML final, a
+ordem das tags conta essa história: o <code>body</code> vem do layout raiz, a <code>section</code> vem do
+layout da seção e o <code>h1</code> vem da página.</p>
+<p>A caixa abaixo tira o cabeçalho do lugar. A seção existe, o embrulho existe, mas ninguém escreveu o
+nome do catálogo — e é dentro do layout da seção que ele deve ficar, para aparecer em todas as
+categorias de uma vez.</p>
+
+<div class="trynext" data-goal="texto:Catálogo da Ana">
+  <p class="try-task">O embrulho da seção está vazio: falta o cabeçalho do catálogo. Escreva-o dentro do
+  <code>layout.jsx</code> da seção, antes do <code>children</code>, e rode até o nome aparecer no
+  HTML.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/catalogo/layout.jsx
+export default function CatalogoLayout({ children }) {
+  return &lt;section className="catalogo"&gt;{children}&lt;/section&gt;;
+}
+
+// app/catalogo/page.jsx
+export default function Catalogo() {
+  return &lt;h1&gt;Nossos produtos&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /catalogo
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /catalogo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;section class="catalogo"&gt;&lt;h1&gt;Nossos produtos&lt;/h1&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/catalogo/layout.jsx
+export default function CatalogoLayout({ children }) {
+  return (
+    &lt;section className="catalogo"&gt;
+      &lt;header&gt;Catálogo da Ana&lt;/header&gt;
+      {children}
+    &lt;/section&gt;
+  );
+}
+
+// app/catalogo/page.jsx
+export default function Catalogo() {
+  return &lt;h1&gt;Nossos produtos&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>6. Três níveis e o <code>children</code> de cada um</h2>
+<p>Nada impede um quarto nível, e é assim que o Next monta sites grandes: cada pasta pode contribuir com
+um embrulho. O limite é o bom senso — a partir de três layouts aninhados, você já precisa de um mapa para
+saber onde uma tag nasce.</p>
+<p>O ponto que confunde é que o layout da seção não sabe qual filho está sendo mostrado. Ele recebe
+<code>children</code> e pronto: pode ser a página do catálogo, a de pães ou a de bolos. Quem decide é a
+URL. Isso é intencional: o layout é estável, o miolo muda. Por isso ele não tem acesso ao caminho — se
+precisar saber onde está, é o <code>usePathname</code> da aula anterior.</p>
+<p>No exemplo abaixo, o nível dos pães tem um embrulho próprio, com o subtítulo da categoria. O cliente
+que entra em <code>/catalogo/pao</code> vê os três níveis: o documento com o cabeçalho da padaria, a
+seção do catálogo com o título, e a faixa de pães em volta do conteúdo.</p>
+
+<div class="trynext" data-goal="texto:Pães da Ana">
+  <p class="try-task">A categoria de pães não tem embrulho próprio. Crie o <code>layout.jsx</code> do
+  nível <code>pao</code>, com a faixa “Pães da Ana” em volta do conteúdo, e rode até o texto aparecer no
+  HTML de <code>/catalogo/pao</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/catalogo/layout.jsx
+export default function CatalogoLayout({ children }) {
+  return (
+    &lt;section className="catalogo"&gt;
+      &lt;header&gt;Catálogo da Ana&lt;/header&gt;
+      {children}
+    &lt;/section&gt;
+  );
+}
+
+// app/catalogo/pao/page.jsx
+export default function Paes() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /catalogo/pao
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /catalogo/pao ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;section class="catalogo"&gt;&lt;header&gt;Catálogo da Ana&lt;/header&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/catalogo/layout.jsx
+export default function CatalogoLayout({ children }) {
+  return (
+    &lt;section className="catalogo"&gt;
+      &lt;header&gt;Catálogo da Ana&lt;/header&gt;
+      {children}
+    &lt;/section&gt;
+  );
+}
+
+// app/catalogo/pao/layout.jsx
+export default function PaoLayout({ children }) {
+  return (
+    &lt;div className="categoria"&gt;
+      &lt;h2&gt;Pães da Ana&lt;/h2&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/catalogo/pao/page.jsx
+export default function Paes() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>7. O que muda ao navegar dentro da mesma seção</h2>
+<p>Esta é a diferença prática entre <code>layout.jsx</code> e <code>page.jsx</code>, e ela aparece no
+navegador, não no HTML. Quando o cliente vai de <code>/catalogo/pao</code> para
+<code>/catalogo/bolos</code>, o layout raiz e o layout do catálogo não são remontados: eles continuam na
+tela, com o mesmo estado, o mesmo scroll interno, a mesma seleção. Só o miolo troca.</p>
+<p>É por isso que um campo de busca escrito no layout da seção não perde o que foi digitado quando o
+cliente muda de categoria — se o componente for de cliente e guardar o texto em estado. Se o mesmo campo
+estivesse dentro de cada página, ele nasceria vazio a cada clique.</p>
+<p>Existe uma exceção que vale conhecer: o arquivo <code>template.jsx</code>. Ele ocupa o mesmo lugar do
+layout, mas é remontado a cada navegação. Serve para quando você quer justamente o contrário — animação
+de entrada repetida, por exemplo. Layout é estável; template é descartável. Há uma aula só para
+ele.</p>
+<p>Um efeito colateral disso é o scroll. Ao trocar de categoria, o Next volta ao topo da página nova,
+porque o conteúdo mudou; o layout em volta permanece. Se o seu layout tem uma barra lateral com scroll
+próprio, ela fica onde estava. É o comportamento que o cliente espera: a moldura não se mexe, o papel
+dentro dela vira a página.</p>
+<p>Outro efeito é o custo. Se o layout da seção busca dados no servidor, essa busca pode ser reaproveitada
+entre as rotas filhas — o Next não remonta o que não mudou. Numa seção visitada muitas vezes, isso é a
+diferença entre uma navegação instantânea e uma espera a cada clique.</p>
+
+<h2>8. Rotas dinâmicas aninhadas</h2>
+<p>O aninhamento combina com parâmetros. <code>app/catalogo/[categoria]/page.jsx</code> responde a
+qualquer categoria: <code>/catalogo/pao</code>, <code>/catalogo/bolos</code>,
+<code>/catalogo/cafes</code>. Para o item específico, mais um nível:
+<code>app/catalogo/[categoria]/[id]/page.jsx</code> responde em <code>/catalogo/pao/12</code>.</p>
+<p>Cada nível tem o seu <code>params</code>. A página do item recebe os dois valores, porque o objeto
+carrega os parâmetros do topo até ali. No App Router moderno, <code>params</code> chega como promessa e
+se desembrulha com <code>await</code>; no servidor isso é natural, e a aula de rotas dinâmicas mostra o
+passo a passo.</p>
+<p>O layout da categoria também pode ler o parâmetro para escrever o título certo. É a forma de ter um
+“Pães da Ana” sem duplicar arquivo para cada categoria — e sem recorrer a gancho de cliente.</p>
+
+<h2>9. <code>loading</code>, <code>error</code> e <code>not-found</code> aninhados</h2>
+<p>O aninhamento não vale só para layout e página. Os arquivos especiais seguem a mesma lógica e valem
+para o que está abaixo. Um <code>app/catalogo/loading.jsx</code> mostra o esqueleto de carregamento nas
+páginas do catálogo, sem afetar a loja. Um <code>app/catalogo/error.jsx</code> trata os erros daquela
+seção, com o botão “tentar de novo” referente ao pedaço que falhou.</p>
+<p>O <code>not-found.jsx</code> aninhado é o mais útil dos três. O 404 da raiz é o genérico do Next; um
+<code>app/catalogo/not-found.jsx</code> pode dizer “essa categoria não existe” e oferecer o caminho de
+volta ao catálogo. O cliente que erra o endereço de um produto recebe uma página que faz sentido, dentro
+do layout da seção, com o menu em volta.</p>
+<p>O detalhe é o escopo: o arquivo vale para o segmento em que está e para baixo. Não é global. Para o
+site inteiro, ele mora em <code>app/</code>.</p>
+<p>Vale pensar no porquê dessa regra. Um erro no catálogo não deveria derrubar a loja: se a consulta aos
+pães falhar, o cliente ainda consegue navegar pela vitrine, e o botão “tentar de novo” refaz só aquele
+pedaço. Quanto mais específico o <code>error.jsx</code>, menor o estrago de uma falha. A mesma lógica vale
+para o carregamento: o esqueleto certo é o do pedaço que está esperando, não o da página inteira.</p>
+<p>Já o <code>not-found.jsx</code> tem uma sutileza de escopo: ele captura também os endereços que não
+existem <em>dentro</em> da seção. Um cliente que digita <code>/catalogo/inexistente</code> recebe a página
+do catálogo, com o menu da seção em volta. É bem melhor do que o 404 genérico do Next — e é o tipo de
+detalhe que separa um site artesanal de um site montado às pressas.</p>
+
+<h2>10. Os erros do primeiro dia</h2>
+<p>O primeiro é pôr <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code> no layout de uma seção. O Next
+reclama de documento duplicado, porque só o layout raiz escreve o documento. O segundo é esperar que o
+layout receba o caminho: ele recebe <code>children</code>, e só. O terceiro é a página no nível errado —
+<code>app/catalogo/pao.jsx</code> em vez de <code>app/catalogo/pao/page.jsx</code> —, e aí a rota
+simplesmente não existe.</p>
+<pre class="term">$ npm run dev
+
+⨯ Error: The root layout must contain &lt;html&gt; and &lt;body&gt; tags.
+  Check app/catalogo/layout.jsx: it is not the root layout, so it must
+  not render the document.
+</pre>
+<p>A mensagem fala do layout raiz porque foi lá que o Next procurou o documento e não achou. O conserto
+é mover as tags de volta para <code>app/layout.jsx</code> e deixar o layout da seção com um
+<code>&lt;div&gt;</code> ou <code>&lt;section&gt;</code>.</p>
+<div class="cenario">
+<p class="cen-titulo">A página do produto abre, mas o catálogo dá 404</p>
+<p>Existe <code>app/catalogo/pao/page.jsx</code> e não existe <code>app/catalogo/page.jsx</code>. O Next
+não cria a página do meio por conta própria. Crie o arquivo que faltar e o caminho fica completo — o
+layout do catálogo já está lá, esperando os dois.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O cabeçalho da seção aparece duas vezes</p>
+<p>O cabeçalho foi escrito no <code>layout.jsx</code> da seção e também no layout da raiz, ou em cada
+página. Como os níveis se compõem, você vê dois. A regra é: escreva cada pedaço em um nível só — o que é
+do site no layout raiz, o que é da seção no layout da seção, o que é da página na página.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O layout da categoria não aparece</p>
+<p>Confira o lugar do arquivo: <code>app/catalogo/pao/layout.jsx</code> embrulha
+<code>/catalogo/pao</code> e o que estiver abaixo. Se você o colocou em
+<code>app/catalogo/layout.jsx</code> por engano, ele passa a embrulhar o catálogo inteiro. A árvore
+manda, não a intenção.</p>
+</div>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Endereço que ele atende</th><th>Papel</th></tr></thead>
+<tbody>
+<tr><td><code>app/layout.jsx</code></td><td>todas as rotas</td><td>documento com <code>&lt;html&gt;</code></td></tr>
+<tr><td><code>app/catalogo/layout.jsx</code></td><td><code>/catalogo</code> e abaixo</td><td>cabeçalho da seção</td></tr>
+<tr><td><code>app/catalogo/page.jsx</code></td><td><code>/catalogo</code></td><td>lista de categorias</td></tr>
+<tr><td><code>app/catalogo/pao/layout.jsx</code></td><td><code>/catalogo/pao</code> e abaixo</td><td>faixa da categoria</td></tr>
+<tr><td><code>app/catalogo/pao/page.jsx</code></td><td><code>/catalogo/pao</code></td><td>lista de pães</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Causa provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>o catálogo dá 404 e o produto abre</td><td>falta o <code>page.jsx</code> do meio</td><td>criar a página da seção</td></tr>
+<tr><td>documento duplicado no build</td><td><code>&lt;html&gt;</code> em layout de seção</td><td>só o layout raiz tem o documento</td></tr>
+<tr><td>cabeçalho repetido na tela</td><td>mesmo trecho em dois níveis</td><td>escrever cada pedaço em um nível só</td></tr>
+<tr><td>o embrulho da categoria não aparece</td><td><code>layout.jsx</code> na pasta errada</td><td>mover para a pasta da categoria</td></tr>
+<tr><td>a rota não existe</td><td>arquivo chamado <code>pao.jsx</code></td><td>renomear para <code>page.jsx</code> dentro da pasta</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a árvore da categoria</p>
+<div class="ex-code">Para a página de pães morar em /catalogo/pao e herdar o embrulho da seção:
+
+app/catalogo/<input data-answer="layout">.jsx      (cabeçalho da seção)
+app/catalogo/<input data-answer="page">.jsx        (lista de categorias)
+app/catalogo/pao/<input data-answer="page">.jsx    (lista de pães)</div>
+<p class="ex-dica">Dica: o arquivo que embrulha é o mesmo nome reservado em qualquer nível, e o que
+responde pelo endereço também. Nenhum dos dois muda de nome quando desce de pasta.</p>
+</div>
+
+<div class="mc" data-answer="1"><p class="mc-q">1. Qual endereço <code>app/catalogo/pao/page.jsx</code>
+atende?</p>
+<label><input type="radio" name="q1"> <code>/catalogo/pao</code></label>
+<label><input type="radio" name="q1"> <code>/pao</code></label>
+<label><input type="radio" name="q1"> <code>/catalogo/pao/page</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O que o <code>layout.jsx</code> de
+<code>app/catalogo</code> embrulha?</p>
+<label><input type="radio" name="q2"> apenas a página <code>/catalogo</code></label>
+<label><input type="radio" name="q2"> apenas as páginas de categorias, não a do catálogo</label>
+<label><input type="radio" name="q2"> <code>/catalogo</code> e tudo o que estiver abaixo dela</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. O cliente sai de <code>/catalogo/pao</code> para
+<code>/catalogo/bolos</code>. O que acontece com o layout da seção?</p>
+<label><input type="radio" name="q3"> é remontado do zero, junto com o estado</label>
+<label><input type="radio" name="q3"> continua montado; só o miolo da página troca</label>
+<label><input type="radio" name="q3"> desaparece até a próxima requisição</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Pasta dentro de pasta vira endereço dentro de endereço: <code>app/catalogo/pao/page.jsx</code>
+responde em <code>/catalogo/pao</code>. Um <code>layout.jsx</code> em qualquer nível embrulha tudo o que
+está abaixo dele e recebe o próximo nível pela prop <code>children</code>; por isso o cabeçalho da seção
+se escreve uma vez e vale em todas as categorias. A composição é sempre de fora para dentro — layout
+raiz, layout da seção, layout da categoria, página —, e só o layout raiz devolve
+<code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>. Ao navegar dentro da mesma seção, os layouts não
+são remontados: o estado e o scroll sobrevivem, e só o miolo troca (o <code>template.jsx</code> é a
+exceção que se remonta). Parâmetros se aninham do mesmo jeito, e <code>loading</code>,
+<code>error</code> e <code>not-found</code> também valem por segmento. Na próxima aula, o CSS que pinta
+tudo isso: o arquivo global importado pelo layout.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

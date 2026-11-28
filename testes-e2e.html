@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testes de ponta a ponta | Guia Next.js</title>
+<meta name="description" content="Testes de ponta a ponta no Next.js com Playwright: instalar, escrever o primeiro fluxo, escolher seletores estáveis, rodar no CI e evitar testes instáveis.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Testes de <span class="hl">ponta a ponta</span></h1>
+<p class="intro">A Ana quer saber se o cliente consegue mesmo comprar. O teste de componente já garante que
+o botão aparece e que o preço sai certo, mas ninguém ainda provou que o botão leva ao carrinho, que o
+carrinho abre no endereço certo e que a página do produto mostra o produto que foi clicado. Nesta aula ela
+sobe o app de verdade, abre um Chromium de verdade e deixa um robô percorrer o caminho inteiro — o mesmo
+que o cliente faz com o dedo, do primeiro clique ao “pedido confirmado”.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que um teste de ponta a ponta faz que nenhum outro teste faz.</li>
+  <li>Como instalar e configurar o Playwright no projeto da padaria.</li>
+  <li>A anatomia de um teste: <code>test</code>, <code>page</code>, <code>goto</code>,
+  <code>getByRole</code> e <code>expect</code>.</li>
+  <li>Como escolher seletores que não quebram no primeiro redesign.</li>
+  <li>Como esperar sem <code>sleep</code> e sem teste instável.</li>
+  <li>Como rodar a suíte no CI, com vídeo, trace e novas tentativas.</li>
+</ul>
+</div>
+
+<h2>1. O que só o teste de ponta a ponta vê</h2>
+<p>Teste de <strong>ponta a ponta</strong> (ou <em>e2e</em>, de <em>end to end</em>) é o único que olha o
+sistema inteiro montado: o servidor do Next rodando, o roteador resolvendo endereços, o banco respondendo,
+o navegador desenhando. Ele não simula nada — ele usa. Se o link do carrinho aponta para
+<code>/carrinho</code> e essa rota não existe, o teste de componente não tem como saber: ele nunca clica no
+link. O e2e sabe, porque clica.</p>
+<p>A diferença de custo é grande. Um teste de componente roda em milissegundos; um e2e abre navegador, sobe
+servidor, espera rede e leva segundos. Por isso a estratégia não é “testar tudo no navegador”, e sim usar o
+navegador para os poucos caminhos que valem o preço: comprar, entrar, pagar, cadastrar. Regra de cálculo
+fica no teste de unidade; peça de interface fica no teste de componente; jornada do cliente fica no e2e.</p>
+<p>Há uma armadilha de expectativa aqui. Teste e2e não encontra todo bug, e uma suíte verde não significa
+“site perfeito”. Ele responde a uma pergunta específica: o caminho que eu descrevi continua funcionando de
+ponta a ponta? Quando a resposta é sim, você pode mexer no resto com mais tranquilidade.</p>
+
+<h2>2. Instalando o Playwright</h2>
+<p>O Playwright é a ferramenta que conversa com o navegador por fora, como um usuário muito rápido e muito
+organizado. Ele baixa uma versão do Chromium feita para automação, com as bibliotecas do sistema que ela
+precisa. São dois comandos: um instala o pacote de teste, o outro baixa o navegador.</p>
+<pre class="term">$ cd /home/ana/padaria
+$ npm i -D @playwright/test
+$ npx playwright install chromium
+
+Downloading Chromium 141.0.7390.37 (playwright build v1200)
+|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 138.4 MiB
+Chromium downloaded to /home/ana/.cache/ms-playwright/chromium-1200
+</pre>
+<p>O <code>npx playwright install</code> aceita <code>--with-deps</code> quando o sistema é limpo (é o caso
+do CI em Linux): ele instala também as bibliotecas de sistema que o navegador exige. Sem isso, o navegador
+baixa e não abre, com uma mensagem sobre biblioteca compartilhada faltando. É o tropeço número um de quem
+configura e2e pela primeira vez.</p>
+<p>Agora a configuração, na raiz do projeto. Ela diz onde o app roda, como subir o servidor antes do teste
+e o que fazer quando algo falha:</p>
+<pre class="term">// playwright.config.js
+import { defineConfig, devices } from "@playwright/test";
+
+export default defineConfig({
+  testDir: "./e2e",
+  fullyParallel: true,
+  retries: process.env.CI ? 2 : 0,
+  use: {
+    baseURL: "http://localhost:3000",
+    trace: "on-first-retry",
+    screenshot: "only-on-failure"
+  },
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  webServer: {
+    command: "npm run dev",
+    url: "http://localhost:3000",
+    reuseExistingServer: !process.env.CI
+  }
+});
+</pre>
+<p>Três linhas merecem atenção. O <code>baseURL</code> permite escrever <code>page.goto("/carrinho")</code>
+em vez do endereço completo. O <code>webServer</code> sobe o app sozinho antes da suíte e derruba no fim —
+você não precisa deixar um terminal aberto com <code>npm run dev</code>. E o <code>trace</code> grava um
+filme do que aconteceu, com o DOM de cada passo, sempre que um teste falha e é repetido: é o equivalente ao
+“pause e olhe” do navegador.</p>
+
+<h2>3. A anatomia de um teste de fluxo</h2>
+<p>Um teste e2e se lê como uma receita: abra esta página, procure este botão, clique, confira este texto.
+Não há nada de mágico, e a ordem importa. Veja o caminho mais simples da padaria.</p>
+<pre class="term">// e2e/home.spec.js
+import { test, expect } from "@playwright/test";
+
+test("a home mostra o nome da padaria", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Padaria da Ana" })).toBeVisible();
+});
+</pre>
+
+<dl class="anatomy">
+<dt>test(&quot;…&quot;, async ({ page }) =&gt; { … })</dt>
+<dd>Um caso de teste. O <code>page</code> é a aba do navegador que o Playwright abriu para este caso, e
+cada caso ganha uma aba limpa.</dd>
+<dt>page.goto(&quot;/&quot;)</dt>
+<dd>Navega até o endereço, somado ao <code>baseURL</code> da configuração. Espera o carregamento terminar
+antes de seguir.</dd>
+<dt>page.getByRole(…)</dt>
+<dd>Um localizador: uma descrição do elemento, não uma foto dele. Ele é resolvido na hora do uso, então
+continua valendo se a página redesenhar.</dd>
+<dt>await expect(…).toBeVisible()</dt>
+<dd>A verificação. O <code>expect</code> do Playwright espera de verdade: repete a checagem por alguns
+segundos até dar certo ou estourar o tempo.</dd>
+<dt>await expect(page).toHaveURL(/\/carrinho/)</dt>
+<dd>Confere o endereço atual. É a forma de provar que a navegação aconteceu, e não só que o texto mudou.</dd>
+<dt>test.beforeEach(async ({ page }) =&gt; { … })</dt>
+<dd>Preparação repetida antes de cada caso: entrar, aceitar cookie, encher o carrinho. Evita copiar as
+mesmas cinco linhas em todo teste.</dd>
+</dl>
+
+<h2>4. Seletores que sobrevivem ao redesign</h2>
+<p>O seletor é o ponto mais frágil de um teste e2e. Um teste preso a classe CSS quebra quando o designer
+muda a cor; um teste preso a texto quebra quando o redator melhora a frase. Não há seletor perfeito, mas há
+uma ordem de preferência que reduz o estrago: procure pelo que a pessoa percebe.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Localizador</th><th>Encontra por</th><th>Bom para</th></tr></thead>
+<tbody>
+<tr><td><code>getByRole</code></td><td>papel e nome acessível</td><td>botões, links, títulos: a primeira escolha</td></tr>
+<tr><td><code>getByLabel</code></td><td>rótulo do campo</td><td>formulário: o que a pessoa lê antes de digitar</td></tr>
+<tr><td><code>getByText</code></td><td>texto visível</td><td>mensagens e confirmações</td></tr>
+<tr><td><code>getByPlaceholder</code></td><td>texto de exemplo do campo</td><td>só quando não há rótulo</td></tr>
+<tr><td><code>getByTestId</code></td><td><code>data-testid</code> escrito à mão</td><td>elemento sem texto nem papel, como um gráfico</td></tr>
+</tbody>
+</table>
+</div>
+<p>Há um detalhe que muda tudo: o localizador é uma <em>descrição</em>, não um ponteiro. Você escreve
+<code>page.getByRole("button", { name: "Adicionar ao carrinho" })</code> e o Playwright resolve isso na hora
+de clicar. Se a página tem dois botões com o mesmo nome, ele reclama com “strict mode violation” em vez de
+escolher um no chute — e essa reclamação é um presente, porque o teste acabou de descobrir uma ambiguidade
+que confunde leitor de tela também.</p>
+<p>Quando precisar de <code>getByTestId</code>, use um nome que descreva a intenção, não a aparência:
+<code>data-testid="resumo-do-pedido"</code> envelhece bem; <code>data-testid="div-verde-2"</code> não.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana">
+  <p class="try-task">O teste abre <code>/</code> e procura um título chamado “Padaria da Ana”. A página
+  imprime só “Padaria”, então o teste falha. Corrija o título da home e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+(saída)
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O teste passou na máquina da Ana e falhou no CI</p>
+<p>Mesmo código, resultado diferente. As causas mais comuns: o CI não tem a fonte que a máquina local tem
+(e o texto quebra em duas linhas), o fuso é UTC em vez de São Paulo (a data do pedido muda), ou a tela é
+menor (o botão fica fora da área visível). Configure <code>timezoneId</code>, <code>viewport</code> e
+<code>locale</code> no <code>use</code> do Playwright para que o teste rode no mesmo mundo em qualquer
+lugar.</p>
+</div>
+
+<h2>5. Rodando a suíte e lendo a falha</h2>
+<p>O comando é <code>npx playwright test</code>. Sem argumentos, ele roda tudo o que está em
+<code>e2e/</code>, em paralelo, e imprime um relatório enxuto. Com <code>--ui</code>, abre uma janela em que
+você vê cada passo, viaja no tempo e inspeciona o DOM de cada momento — é o melhor lugar para escrever um
+teste novo. Com <code>--headed</code>, você assiste ao navegador trabalhar, o que ajuda a entender o
+primeiro fluxo.</p>
+<pre class="term">$ npx playwright test
+
+Running 3 tests using 3 workers
+
+  1) [chromium] › e2e/home.spec.js:4:6 › a home mostra o nome da padaria
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: getByRole('heading', { name: 'Padaria da Ana' })
+    Expected: visible
+    Received: <h1>Padaria</h1>
+
+  1 failed
+  1 passed
+  1 skipped
+</pre>
+<p>Leia a mensagem de baixo para cima. O <code>Received</code> mostra o que o navegador encontrou de
+verdade: aqui, um <code>h1</code> com o texto “Padaria”. O <code>Locator</code> mostra o que o teste
+procurava. A diferença entre os dois é o bug — ou o teste está errado, ou a página está. Quando o
+<code>Received</code> diz <code>&lt;element is not attached to the DOM&gt;</code>, o elemento sumiu entre a
+busca e a checagem, e quase sempre é sinal de que falta esperar uma atualização.</p>
+<p>Para rodar um arquivo só, passe o caminho. Para rodar um caso cujo nome casa com uma palavra, use
+<code>-g</code>. Para ver o trace de uma falha, <code>npx playwright show-trace</code> com o arquivo que ele
+gravou. Esses três atalhos resolvem quase todo o dia a dia.</p>
+
+<h2>6. O teste que prova a rota dinâmica</h2>
+<p>A página de produto é o melhor exemplo de teste e2e que ganha o próprio custo. Ela depende de um
+parâmetro da URL, de uma consulta e de um layout. Nenhum teste de componente cobre essa combinação, porque
+o componente nem sabe qual é o endereço. O e2e sabe: ele abre <code>/produtos/7</code> e confere que o
+título mostra 7.</p>
+<p>Na caixa abaixo a página ignora o parâmetro: o teste abre <code>/produtos/7</code>, encontra o texto
+“Produto” e falha na comparação com “Produto 7”. O conserto é ler o parâmetro com <code>await</code> —
+lembre que no App Router do Next 16 o <code>params</code> é uma promessa.</p>
+
+<div class="trynext" data-goal="rota:/produtos/[id];;texto:Produto 7" data-rota="/produtos/7">
+  <p class="try-task">A caixa abre em <code>/produtos/7</code>. Hoje o componente escreve só “Produto”.
+  Desembrulhe o <code>params</code> com <code>await</code> e mostre o número na tela, para o teste que
+  procura “Produto 7” passar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  return &lt;h1&gt;Produto&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+(saída)
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Produto {id}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Repare que a meta da caixa pede duas coisas: a rota <code>/produtos/[id]</code> na tabela e o texto
+“Produto 7” no HTML. É assim que um e2e pensa. Primeiro, o endereço existe e o roteador o reconhece;
+segundo, o conteúdo daquele endereço é o esperado. Se a rota existe mas o texto está errado, o teste falha;
+se o texto aparece na home mas a rota não existe, também falha.</p>
+
+<h2>7. O fluxo que precisa de uma página nova</h2>
+<p>Chegou a hora do caminho completo: a home tem o link “Ver carrinho”, o cliente clica, e o carrinho abre.
+O teste e2e escreve exatamente isso, em três linhas. Se a rota <code>/carrinho</code> não existir, o teste
+falha com 404 — e o mais interessante é que ele falha no lugar certo, no clique, e não três telas depois.</p>
+<pre class="term">test("o link leva ao carrinho vazio", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Ver carrinho" }).click();
+
+  await expect(page).toHaveURL(/\/carrinho$/);
+  await expect(page.getByText("Seu carrinho está vazio")).toBeVisible();
+});
+</pre>
+
+<div class="trynext" data-goal="rota:/carrinho;;texto:Seu carrinho está vazio" data-rota="/carrinho">
+  <p class="try-task">A caixa abre em <code>/carrinho</code>, mas essa rota ainda não existe: o Next cai na
+  home e o teste não encontra o texto. Crie <code>app/carrinho/page.jsx</code> com um título e a frase
+  “Seu carrinho está vazio”.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;a href="/carrinho"&gt;Ver carrinho&lt;/a&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+(saída)
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;a href="/carrinho"&gt;Ver carrinho&lt;/a&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/carrinho/page.jsx
+export default function Carrinho() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Carrinho&lt;/h1&gt;
+      &lt;p&gt;Seu carrinho está vazio&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Numa aplicação real, esse link seria um <code>&lt;Link&gt;</code> do Next, para a navegação ser instantânea
+e sem recarregar. O e2e não liga: para ele, link é link. Mas o teste de componente e o lint ligam, e cada um
+cobra no seu tempo. Essa é a vantagem de ter camadas: o problema aparece na camada mais barata que consegue
+enxergá-lo.</p>
+
+<h2>8. Esperar sem <code>sleep</code></h2>
+<p>A tentação do iniciante é <code>await page.waitForTimeout(3000)</code> sempre que algo demora. Isso
+transforma o teste numa aposta: três segundos bastam na sua máquina e não bastam no CI com a máquina
+carregada. A suíte fica lenta e instável ao mesmo tempo, que é o pior dos mundos.</p>
+<p>O Playwright já espera. Todo <code>expect</code> de elemento tem tempo limite e repete a checagem; todo
+clique espera o elemento estar visível e habilitado. O que você precisa fazer é usar as verificações certas
+em vez de dormir. Se quer esperar um texto aparecer, use <code>expect(...).toBeVisible()</code>; se quer
+esperar o endereço mudar, <code>expect(page).toHaveURL(...)</code>; se quer esperar uma resposta de rede,
+<code>page.waitForResponse(...)</code> antes do clique que a dispara.</p>
+<pre class="term">// frágil: aposta no relógio
+await page.getByRole("button", { name: "Finalizar" }).click();
+await page.waitForTimeout(3000);
+await expect(page.getByText("Pedido confirmado")).toBeVisible();
+
+// estável: espera o fato, não o tempo
+await page.getByRole("button", { name: "Finalizar" }).click();
+await expect(page.getByText("Pedido confirmado")).toBeVisible({ timeout: 10000 });
+</pre>
+<p>Quando um teste falha de forma intermitente, a resposta não é aumentar o tempo limite para um minuto. É
+descobrir o que está acontecendo de verdade: uma requisição que às vezes demora, um dado que não existe no
+banco de teste, um teste que depende da ordem do outro. Teste instável é sintoma, não doença.</p>
+<div class="cenario">
+<p class="cen-titulo">A suíte que levava quarenta minutos</p>
+<p>Trinta testes, cada um com três <code>waitForTimeout</code> de dois segundos. Nada falhava, mas o
+pipeline demorava uma eternidade e ninguém rodava e2e antes de commitar. Trocando as esperas por
+verificações com tempo limite, a suíte caiu para quatro minutos — e passou a ser usada.</p>
+</div>
+
+<h2>9. O que deixar no CI</h2>
+<p>No CI, o e2e roda depois do teste de componente e depois do build. Ele precisa do app no ar, e o
+<code>webServer</code> cuida disso, mas em servidor de verdade: rode <code>npm run build</code> e
+<code>npm start</code> em vez de <code>npm run dev</code>, porque o modo de desenvolvimento compila a cada
+requisição e às vezes esconde erro de produção. Duas variáveis controlam o resto: <code>CI=true</code> para
+o Playwright não reaproveitar servidor e ligar as novas tentativas, e <code>--workers=1</code> quando os
+testes compartilham o mesmo banco.</p>
+<p>Sempre guarde os artefatos das falhas: trace, captura de tela e vídeo. Um trace de dez segundos resolve
+o que meia hora de conversa no chat não resolve. E não trate nova tentativa como conserto: duas tentativas
+são uma rede de segurança para infraestrutura, não uma desculpa para teste mal escrito. Se o mesmo caso
+falha na primeira e passa na segunda com frequência, ele está pedindo conserto.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>A falha diz</th><th>Causa provável</th><th>O que fazer</th></tr></thead>
+<tbody>
+<tr><td><code>expect(locator).toBeVisible() failed</code></td><td>texto mudou, ou elemento não renderizou</td><td>comparar com o <code>Received</code> e ajustar página ou teste</td></tr>
+<tr><td><code>404</code> ao navegar</td><td>a rota não existe, ou o link aponta para o lugar errado</td><td>criar a página, ou corrigir o <code>href</code></td></tr>
+<tr><td><code>strict mode violation</code></td><td>o localizador casou com dois elementos</td><td>restringir por papel, texto ou escopo</td></tr>
+<tr><td>passa local, falha no CI</td><td>fonte, fuso, tamanho de tela ou dado diferente</td><td>fixar <code>timezoneId</code>, <code>viewport</code> e <code>locale</code></td></tr>
+<tr><td>passa na segunda tentativa</td><td>espera frágil ou dado compartilhado</td><td>trocar <code>waitForTimeout</code> por verificação e isolar o dado</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. E2E, componente e unidade juntos</h2>
+<p>As três camadas não competem: elas se dividem. Unidade responde “esse cálculo está certo?”. Componente
+responde “essa peça mostra e faz o que promete?”. Ponta a ponta responde “o cliente consegue terminar o que
+veio fazer?”. Um projeto saudável tem muitas unidades, algumas dezenas de componentes e um punhado de
+fluxos e2e — não porque e2e é ruim, mas porque ele é caro e lento.</p>
+<p>Na padaria da Ana, a divisão ficou assim: o cálculo do frete e a formatação de preço têm testes de
+unidade; o botão de adicionar e o rótulo de estoque têm testes de componente; e quatro fluxos têm e2e —
+abrir a home, ver um produto, encher o carrinho e finalizar o pedido. Quatro. Se um dia doer para manter,
+o problema é o número, não a ferramenta.</p>
+<div class="cenario">
+<p class="cen-titulo">O teste que dependia do pedido do vizinho</p>
+<p>Os testes rodavam em paralelo contra o mesmo banco de teste. Um criava o pedido 7, outro apagava todos os
+pedidos. Resultado: falhas aleatórias que ninguém conseguia reproduzir. A solução foi dar a cada worker um
+banco próprio (ou <code>--workers=1</code>, quando não há tempo para isso) e criar os dados dentro do
+próprio teste, com um identificador único.</p>
+</div>
+<p>Por fim, uma recomendação de ordem de leitura quando um e2e falha: primeiro o trace, depois o
+<code>Received</code>, depois o código da página, e só então o teste. Quase sempre a página está errada — o
+teste só foi o primeiro a perceber.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o teste do carrinho</p>
+<div class="ex-code">test("o link leva ao carrinho", async ({ page }) =&gt; {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Ver carrinho" }).click();
+
+  await expect(page).to<input data-answer="HaveURL" aria-label="verificação de endereço">(/\/carrinho$/);
+  await expect(page.getByText("Seu carrinho está vazio")).toBeVisible();
+});</div>
+<p class="ex-dica">Dica: para conferir o endereço atual da aba, o Playwright oferece
+<code>toHaveURL</code>. O que vai dentro do campo é só a parte que vem depois de <code>to</code>, com a
+maiúscula no lugar — e o endereço é uma expressão regular, entre barras.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. O que o teste de ponta a ponta tem que os outros não
+têm?</p>
+<label><input type="radio" name="q1"> velocidade: roda em milissegundos, sem navegador</label>
+<label><input type="radio" name="q1"> acesso ao código interno do componente</label>
+<label><input type="radio" name="q1"> o sistema inteiro montado: servidor, rotas e navegador</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. O teste falha às vezes ao esperar um texto aparecer.
+Qual é o conserto?</p>
+<label><input type="radio" name="q2"> trocar o <code>waitForTimeout</code> por uma verificação que espera o fato</label>
+<label><input type="radio" name="q2"> aumentar o <code>waitForTimeout</code> para dez segundos</label>
+<label><input type="radio" name="q2"> desligar as novas tentativas no CI</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. O relatório diz <code>strict mode violation</code>. O que
+aconteceu?</p>
+<label><input type="radio" name="q3"> o navegador não abriu</label>
+<label><input type="radio" name="q3"> o localizador encontrou mais de um elemento</label>
+<label><input type="radio" name="q3"> a meta description da página está curta</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Teste de ponta a ponta sobe o app de verdade e percorre o caminho do cliente num navegador de verdade;
+por isso ele pega o que nenhum outro pega — link quebrado, rota que não existe, navegação que não acontece.
+O Playwright é a ferramenta: <code>@playwright/test</code>, o navegador baixado com
+<code>npx playwright install</code> e um <code>playwright.config.js</code> com <code>baseURL</code>,
+<code>webServer</code>, <code>trace</code> e <code>retries</code>. O teste se lê como receita:
+<code>goto</code>, localizador, clique, <code>expect</code>. Escolha localizador por papel, rótulo e texto;
+<code>data-testid</code> é o último recurso. Nunca espere pelo relógio: espere pelo fato, porque
+<code>expect</code> já repete a checagem. No CI, rode contra o build de produção, guarde trace das falhas,
+limite os workers quando o banco é compartilhado e trate nova tentativa como rede de segurança, não como
+conserto. E mantenha a proporção: muitas unidades, alguns componentes, poucos fluxos e2e.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

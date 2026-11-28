@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>template.jsx | Guia Next.js</title>
+<meta name="description" content="template.jsx no App Router: a diferença para o layout, o que remonta a cada navegação, export default, por que não substitui o layout nem cria rota, na padaria da Ana.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>O arquivo <span class="hl">template.jsx</span></h1>
+<p class="intro">A padaria da Ana já tem fachada e vitrine: layout e página. Falta o terceiro arquivo
+reservado, o <code>template.jsx</code>, que embrulha a página como um layout, mas com uma diferença que muda
+tudo: ele é <em>remontado</em> a cada navegação, enquanto o layout permanece. Nesta aula a Ana descobre para
+que serve essa diferença — animação de entrada, limpeza de estado, contagem de visitas —, aprende por que o
+template não substitui o layout, por que não cria rota e termina o trio de arquivos que governa o App
+Router.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um template e no que ele se parece com o layout.</li>
+  <li>A diferença central: layout permanece, template remonta a cada navegação.</li>
+  <li>A exigência de <code>export default</code> e o erro que aparece quando falta.</li>
+  <li>Por que um template não substitui o <code>layout.jsx</code> raiz.</li>
+  <li>Por que uma pasta com template e sem <code>page.jsx</code> continua sem endereço.</li>
+  <li>Quando vale usar template — e quando o layout já resolve.</li>
+</ul>
+</div>
+
+<h2>1. O terceiro arquivo reservado</h2>
+<p>O App Router tem um punhado de nomes com poderes especiais: <code>page</code>,
+<code>layout</code>, <code>template</code>, <code>loading</code>, <code>error</code>,
+<code>not-found</code>. Cada um deles, quando aparece numa pasta, muda o comportamento daquele endereço. O
+<code>template</code> é o menos usado e o mais mal-entendido, porque o desenho dele é idêntico ao do
+layout.</p>
+<p>Um template recebe <code>children</code> e devolve essas crianças embrulhadas em algo comum. Até aí, é o
+layout. A diferença aparece no ciclo de vida: o layout é criado uma vez e reaproveitado enquanto o visitante
+navega dentro da mesma área; o template é recriado a cada navegação. Ele nasce do zero, monta os elementos
+do zero e perde qualquer estado que estivesse dentro dele.</p>
+<p>Falando em linguagem de padaria: o layout é o balcão de sempre, que continua no mesmo lugar; o template é
+a bandeja que a Ana monta para cada cliente. A bandeja nova não herda nada da anterior — o papel, o
+guardanapo e o pão são postos outra vez. Isso é bom quando você quer começar do zero e ruim quando você
+queria continuar de onde parou.</p>
+<p>É um arquivo opcional. A maioria dos sites do guia não tem template nenhum e funciona perfeitamente. Ele
+entra quando a <em>transição</em> precisa de um comportamento de montagem, e é isso que veremos na seção 7.</p>
+
+<h2>2. A anatomia do template</h2>
+<p>A estrutura é a mesma do layout, e é por isso que a confusão acontece. Você exporta por padrão uma função,
+recebe <code>children</code> e devolve as crianças dentro de um embrulho. O embrulho costuma ser uma
+<code>&lt;div&gt;</code> com uma classe, porque a função dele é servir de âncora para animação, para
+contagem ou para uma moldura visual.</p>
+
+<dl class="anatomy">
+<dt>app/template.jsx</dt>
+<dd>O template do primeiro nível: vale para o endereço <code>/</code> e para tudo o que estiver dentro de
+<code>app</code>, do mesmo jeito que o layout raiz.</dd>
+<dt>app/painel/template.jsx</dt>
+<dd>O template da área do painel. Embrulha só o que está naquela pasta, e remonta quando o visitante navega
+entre as telas dessa área.</dd>
+<dt>export default</dt>
+<dd>Obrigatório, como no layout e na página. Sem ele, a validação do Next para e a página nem chega a ser
+desenhada.</dd>
+<dt>{ children }</dt>
+<dd>A página — ou o layout de dentro — que o template está embrulhando. É o mesmo contrato do layout.</dd>
+<dt>className="transicao"</dt>
+<dd>O embrulho. É a marca no HTML que permite animar a entrada de cada navegação, porque a cada navegação há
+um elemento novo.</dd>
+</dl>
+
+<p>Existe uma diferença técnica de assinatura que vale registrar: o template também pode receber
+<code>params</code>, como o layout, quando está numa rota dinâmica. O que ele não tem é endereço próprio. Um
+template nunca aparece na tabela de rotas do <code>next build</code>, porque não é uma rota: é um embrulho de
+rota.</p>
+
+<h2>3. A regra do <code>export default</code></h2>
+<p>Todo arquivo reservado do App Router precisa de um componente exportado como padrão, e o template não é
+exceção. O detalhe é que ele não aceita o componente exportado com nome — <code>export function Template</code>
+não serve. O Next precisa saber qual é o componente daquele arquivo sem depender do nome que você escolheu, e
+<code>export default</code> é a forma de dizer “é este”.</p>
+<p>Quando você esquece, a mensagem fala em <em>default React component</em> e cita o caminho do arquivo. É uma
+das mensagens mais claras do Next: ela diz qual arquivo está com problema. A página que existia dentro do
+template continua esperando; nada aparece até o conserto.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria">
+  <p class="try-task">O <code>app/template.jsx</code> exporta a função com nome, sem <code>default</code>, e o
+  Next recusa o projeto. Leia a mensagem no painel e conserte o export para a página voltar a aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/template.jsx
+export function Template({ children }) {
+  return &lt;div className="transicao"&gt;{children}&lt;/div&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The template file must export a default React component: app/template.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/template.jsx
+export default function Template({ children }) {
+  return &lt;div className="transicao"&gt;{children}&lt;/div&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Repare que o conserto é de uma palavra e que o HTML final não muda. O erro não era de conteúdo: era de
+contrato. Isso acontece porque as convenções do App Router são verificadas antes de qualquer renderização —
+vale para <code>page</code>, <code>layout</code>, <code>template</code>, <code>loading</code> e
+<code>error</code>.</p>
+<p>Um bom hábito: quando criar um arquivo reservado, comece com <code>export default function</code> e escreva
+o corpo depois. Assim você nunca esquece a metade que o Next cobra primeiro.</p>
+
+<h2>4. Template não substitui o layout</h2>
+<p>Como o template embrulha a página, é tentador achar que ele pode fazer o papel do layout. Não pode. O
+layout raiz é quem escreve o documento — <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code> — e essa
+responsabilidade é exclusiva dele. Um projeto com template e sem layout raiz para com a mensagem
+<em>page.jsx doesn't have a root layout</em>.</p>
+<p>Há duas razões para essa separação. A primeira é técnica: o documento precisa existir antes de qualquer
+coisa, e o Next procura o layout raiz para saber onde colocar o resultado. A segunda é conceitual: o layout é
+a parte estável, o template é a parte descartável. Misturar os dois transformaria a fachada da padaria numa
+bandeja que muda a cada cliente.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria">
+  <p class="try-task">O projeto tem <code>app/template.jsx</code> e <code>app/page.jsx</code>, e o Next para
+  reclamando de layout raiz. Crie o <code>app/layout.jsx</code> com <code>&lt;html&gt;</code> e
+  <code>&lt;body&gt;</code> em volta de <code>{children}</code>.</p>
+<pre class="jsx">// app/template.jsx
+export default function Template({ children }) {
+  return &lt;div className="transicao"&gt;{children}&lt;/div&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ page.jsx doesn't have a root layout. To fix this error, make sure every page has a root layout.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/template.jsx
+export default function Template({ children }) {
+  return &lt;div className="transicao"&gt;{children}&lt;/div&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Agora o HTML sai com as duas camadas: o documento do layout e, dentro do <code>&lt;body&gt;</code>, a
+<code>&lt;div class="transicao"&gt;</code> do template com o título dentro. Se amanhã a Ana criar mais páginas
+nessa pasta, todas ganham a mesma camada — mas cada uma com uma <code>div</code> nova, remontada na
+navegação.</p>
+<p>Vale a pena decorar a divisão de trabalho: layout cuida do que é permanente (documento, cabeçalho,
+rodapé); template cuida do que acontece na <em>entrada</em> de cada tela (animação, medição, reinício);
+página cuida do conteúdo daquele endereço. Três perguntas diferentes, três arquivos diferentes.</p>
+
+<h2>5. Template não cria rota</h2>
+<p>A outra confusão frequente é achar que criar <code>app/painel/template.jsx</code> cria o endereço
+<code>/painel</code>. Não cria. Quem cria rota é o <code>page.jsx</code> — e, para um endereço que devolve dados e não
+tela, o <code>route.js</code>, que é outra história.</p>
+<p>O motivo é simples: o template precisa de algo para embrulhar. Sem página, não há filho; sem filho, o
+template não tem o que envolver e o Next nem o considera para aquela rota. Uma pasta com template e sem
+página é uma pasta decorada e vazia.</p>
+
+<div class="trynext" data-goal="rota:/painel;;texto:Padaria da Ana">
+  <p class="try-task">Existe <code>app/painel/template.jsx</code>, mas a tabela de rotas não lista
+  <code>/painel</code>. Crie o <code>app/painel/page.jsx</code> com o painel do dia e rode de novo: a rota
+  precisa aparecer na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;p&gt;Escolha uma seção no menu.&lt;/p&gt;;
+}
+
+// app/painel/template.jsx
+export default function Template({ children }) {
+  return &lt;div className="transicao"&gt;{children}&lt;/div&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;p&gt;Escolha uma seção no menu.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;p&gt;Escolha uma seção no menu.&lt;/p&gt;;
+}
+
+// app/painel/template.jsx
+export default function Template({ children }) {
+  return &lt;div className="transicao"&gt;{children}&lt;/div&gt;;
+}
+
+// app/painel/page.jsx
+export default function Painel() {
+  return &lt;h1&gt;Painel do dia&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>A tabela do painel inicial lista <code>/</code> e <code>/_not-found</code>, e nada mais. Depois da solução,
+aparece <code>/painel</code>. Nenhuma linha do template foi alterada — a rota nasceu do
+<code>page.jsx</code>, e o template, que já estava lá, passou a ter o que embrulhar.</p>
+<p>Esse é outro ponto que a tabela de rotas ensina: ela lista <code>page.jsx</code> e <code>route.js</code>,
+nunca <code>layout</code> ou <code>template</code>. Se você procura o seu template na tabela e não o encontra,
+está tudo certo — ele não é uma rota.</p>
+
+<h2>6. Onde o template entra na árvore</h2>
+<p>A ordem de montagem é de fora para dentro: o layout raiz embrulha o layout da pasta, que embrulha o
+template, que embrulha a página. O template fica entre o layout e a página, e é por isso que ele é recriado
+quando a página muda: o React vê um template novo em volta de um conteúdo novo.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Cria rota?</th><th>Permanece na navegação?</th><th>Devolve o documento?</th></tr></thead>
+<tbody>
+<tr><td><code>page.jsx</code></td><td>sim</td><td>não: é o que muda</td><td>não</td></tr>
+<tr><td><code>layout.jsx</code></td><td>não</td><td>sim</td><td>só o raiz</td></tr>
+<tr><td><code>template.jsx</code></td><td>não</td><td>não: é remontado</td><td>não</td></tr>
+<tr><td><code>loading.jsx</code></td><td>não</td><td>apenas enquanto carrega</td><td>não</td></tr>
+</tbody>
+</table>
+</div>
+<p>Na prática, você quase nunca precisa dos três arquivos ao mesmo tempo numa mesma pasta. O normal é layout
+mais página. O template entra quando a <em>transição</em> é o assunto — e aí ele fica sozinho entre os dois,
+sem tirar nem pôr nada do que os outros fazem.</p>
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully in 1810ms
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /painel
+└ ○ /cardapio
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>Compare a tabela com a árvore de arquivos: dois templates podem existir no projeto e a tabela não muda em
+nada. O que ela mostra é o mapa dos endereços, e endereço é assunto de <code>page.jsx</code>.</p>
+
+<h2>7. Quando usar template</h2>
+<p>O template brilha em três situações. A primeira é animação de entrada: como a <code>div</code> é nova a
+cada navegação, uma animação de CSS ligada a ela roda todas as vezes, sem nenhum truque de JavaScript. Com
+layout, a animação rodaria só na primeira entrada da área.</p>
+<p>A segunda é medição de navegação: se você precisa registrar cada visita — qual página, quantas vezes —, o
+ponto de montagem do template é o lugar certo, porque ele monta exatamente quando a página nova aparece. Com
+layout, você mediria só a entrada na área.</p>
+<p>A terceira é reinício de estado. Quando a Ana quer que o formulário de busca comece vazio a cada nova tela,
+o template garante que o componente de dentro seja remontado e o estado volte ao inicial. É um efeito
+colateral útil, mas cuidado: ele também apaga o que o cliente digitou, e às vezes isso não é o que se
+quer.</p>
+
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que a tela precisa</th><th>Use</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>cabeçalho igual em todas as páginas</td><td><code>layout.jsx</code></td><td>não muda, não precisa renascer</td></tr>
+<tr><td>animação de entrada em cada tela</td><td><code>template.jsx</code></td><td>o elemento é novo a cada navegação</td></tr>
+<tr><td>registrar cada visita</td><td><code>template.jsx</code></td><td>monta exatamente quando a tela entra</td></tr>
+<tr><td>formulário que não pode perder o texto</td><td><code>layout.jsx</code></td><td>permanece, e o estado sobrevive</td></tr>
+<tr><td>conteúdo daquele endereço</td><td><code>page.jsx</code></td><td>é o miolo da rota</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. Estado, teclado e o preço da remontagem</h2>
+<p>Como o template é remontado, tudo o que vive dentro dele perde a memória. Um campo de texto controlado por
+<code>useState</code> volta ao valor inicial; um acordeão aberto fecha; uma lista rolada volta ao topo. Para
+o React, o template novo é outro componente — a identidade mudou, e junto com ela a memória.</p>
+<pre class="term">$ cat chave.js
+const antes = { tipo: "template", key: "painel-1" };
+const depois = { tipo: "template", key: "painel-2" };
+
+console.log(antes.key === depois.key ? "reaproveita" : "remonta do zero");
+$ node chave.js
+remonta do zero
+</pre>
+<p>Essa comparação é a mesma que o React faz por dentro: mesma identidade, reaproveita; identidade nova,
+remonta. O layout mantém a identidade entre navegações; o template troca a identidade a cada uma. Guarde a
+imagem — é o suficiente para decidir qual dos dois arquivos usar.</p>
+<p>O preço da remontagem é esse: você ganha um começo limpo e perde a continuidade. Se a sua tela tem um
+formulário longo e o visitante navega para conferir um preço, um template na pasta vai apagar o que ele
+digitou. Nesse caso, layout é a escolha certa — ou nenhum dos dois, guardando o estado em outro lugar.</p>
+<p>Há também um efeito na acessibilidade que quase ninguém nota: ao remontar, o foco do teclado se perde. Quem
+navega com <code>Tab</code> volta ao início do documento a cada troca de tela. Isso é aceitável em páginas
+que mudam de assunto, e irritante em abas de uma mesma tarefa.</p>
+
+<p>Um cuidado de arquitetura: o template também é um componente de servidor por padrão. Se você precisar de
+estado nele — para uma animação controlada por JavaScript, por exemplo —, o arquivo precisa de
+<code>"use client"</code>, e aí ele passa a ser baixado pelo navegador. Como ele remonta a cada navegação,
+esse custo se repete; vale medir antes de optar pelo template em páginas muito visitadas.</p>
+<p>Quando o template é de cliente, o filho pode continuar de servidor: o Next monta o HTML no servidor e o
+template só embrulha o resultado no navegador. Essa mistura é comum e é o que permite animar uma página cheia
+de dados sem transformar a página inteira em código de navegador.</p>
+<p>Por isso, antes de criar o arquivo, responda duas perguntas: o efeito precisa acontecer a cada navegação?
+O conteúdo pode ser remontado sem prejuízo? Duas respostas “sim” e o template é o lugar certo. Qualquer
+“não”, volte para o layout.</p>
+
+<h2>9. Os tropeços do template</h2>
+<p>Três sintomas, todos ligados à confusão com o layout.</p>
+<div class="cenario">
+<p class="cen-titulo">“Criei o template e a página não existe”</p>
+<p>O arquivo estava lá, bonito, com <code>children</code> e classe de transição, e o endereço respondia 404. O
+motivo: não havia <code>page.jsx</code> na pasta. Template embrulha rota; não é rota. O conserto é criar a
+página.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“O formulário apaga quando eu navego”</p>
+<p>A Ana criou um template para animar a entrada e descobriu que o campo de busca se esvaziava a cada
+navegação. Era o comportamento esperado: o template remonta, e com ele o estado. Se o campo precisa
+sobreviver, o embrulho tem que ser um layout.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“Pus &lt;html&gt; no template e o Next reclamou”</p>
+<p>O documento é do layout raiz, e só dele. Um template (ou um layout de pasta interna) devolve uma
+<code>&lt;div&gt;</code> ou outro elemento comum. Se o erro fala em <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>, o arquivo errado recebeu o documento.</p>
+</div>
+
+<h2>10. O trio completo</h2>
+<p>Com esta aula, o App Router fica completo no essencial. O <code>layout.jsx</code> é a moldura que
+permanece; o <code>template.jsx</code> é a camada que se refaz a cada navegação; o <code>page.jsx</code> é o
+conteúdo daquele endereço. Todos exportam <code>default</code>, todos recebem <code>children</code> (menos a
+página), e só a página cria rota.</p>
+<p>O checklist do dia a dia é curto. O que é igual em todas as telas? Layout. O que precisa acontecer de novo
+a cada entrada? Template. O que muda com o endereço? Página. Se a resposta for “nada precisa acontecer de
+novo”, você não precisa de template — e a maioria dos projetos vive bem sem nenhum.</p>
+<p>Daqui para a frente o guia volta a construir: navegação com <code>Link</code>, leitura da URL com
+<code>usePathname</code>, grupos de rotas e rotas aninhadas. Todos esses assuntos se apoiam no trio desta
+aula. Quando bater dúvida sobre onde colocar um pedaço de tela, volte às três perguntas desta seção: isso muda com
+o endereço, precisa se refazer, ou é para sempre?</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o template</p>
+<div class="ex-code">export default function <input data-answer="Template">({ children }) {
+  return (
+    &lt;div className="<input data-answer="transicao">"&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: o nome da função é livre, mas a convenção é <code>Template</code>, com maiúscula; a
+classe do embrulho aparece no HTML e é o gancho da animação de entrada.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual é a diferença central entre layout e template?</p>
+<label><input type="radio" name="q1"> o layout aceita <code>children</code> e o template não</label>
+<label><input type="radio" name="q1"> o layout permanece entre navegações e o template é remontado a cada
+uma</label>
+<label><input type="radio" name="q1"> o template cria rota e o layout não</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Um projeto tem <code>app/template.jsx</code> e
+<code>app/page.jsx</code>, mas não tem layout raiz. O que acontece?</p>
+<label><input type="radio" name="q2"> funciona: o template faz o papel do layout</label>
+<label><input type="radio" name="q2"> funciona, mas só na primeira navegação</label>
+<label><input type="radio" name="q2"> o Next para: a página não tem layout raiz</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Uma pasta tem <code>template.jsx</code> e nenhum
+<code>page.jsx</code>. Qual é o resultado na tabela de rotas?</p>
+<label><input type="radio" name="q3"> nenhuma rota nova: template embrulha, não cria endereço</label>
+<label><input type="radio" name="q3"> a rota aparece com o símbolo <code>ƒ</code></label>
+<label><input type="radio" name="q3"> a rota aparece com o símbolo <code>○</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>template.jsx</code> é o embrulho que se refaz: recebe <code>children</code> como o layout, precisa
+de <code>export default</code> como todos os arquivos reservados, e é remontado a cada navegação — por isso
+perde estado, reinicia animação e é útil para medir visitas. Ele não substitui o layout raiz, que é o único
+que escreve <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>, e não cria rota: quem cria é o
+<code>page.jsx</code>. Na árvore, fica entre o layout e a página; na tabela do build, não aparece. Use quando
+a entrada da tela precisa de comportamento novo; nos outros casos, o layout já resolve — e a maioria dos
+projetos vive sem template nenhum.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+<script src="assets/site.js"></script>
+</body>
+</html>

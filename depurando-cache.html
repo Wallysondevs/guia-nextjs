@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Depurando o cache | Guia Next.js</title>
+<meta name="description" content="Depurando o cache no Next.js 16: carimbo, chave que muda sempre, erro guardado no cache e camadas empilhadas — o roteiro para achar o valor velho da padaria da Ana.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Depurando o <span class="hl">cache</span></h1>
+<p class="intro">A página da Ana mostra o pão a R$ 1,20 e o banco diz R$ 1,50. Ela já conferiu a consulta,
+já reiniciou o servidor, já limpou a pasta <code>.next</code> — e o valor continua velho. Depurar cache é
+diferente de depurar código: não existe mensagem de erro, porque nada está errado; o programa está fazendo
+exatamente o que mandaram, só que guardando o resultado por mais tempo do que devia. Nesta aula a Ana aprende
+a <strong>instrumentar</strong>, a desconfiar da chave antes de desconfiar do framework e a descer camada por
+camada até achar onde o valor ficou preso.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que cache quebrado não dá erro — e o que olhar no lugar da mensagem.</li>
+  <li>Como colocar um carimbo no valor guardado para saber se ele veio do cache.</li>
+  <li>Como reconhecer uma chave que muda a cada pedido (e derruba todo o cache).</li>
+  <li>Por que guardar um erro é pior do que não guardar nada.</li>
+  <li>O que fazer quando existem duas camadas de cache empilhadas.</li>
+  <li>Um roteiro de dez minutos para achar o culpado sem tentativa e erro.</li>
+</ul>
+</div>
+
+<h2>1. O sintoma antes do diagnóstico</h2>
+<p>Cache não “quebra”: ele <em>guarda</em>. Por isso não há exceção, não há linha vermelha no terminal e não
+há stack trace. O que existe é uma divergência entre o que você sabe que está no banco e o que a tela
+mostra. E essa divergência aparece de quatro formas, que valem ser reconhecidas de longe.</p>
+<p>A primeira é <strong>valor velho</strong>: o preço antigo, o nome antigo, a lista de ontem. A segunda é
+<strong>valor errado</strong>: o produto 2 aparece com o nome do produto 1, porque a chave não separou os
+dois. A terceira é <strong>cache que nunca acerta</strong>: a página está sempre lenta, como se não houvesse
+cache — e você jura que configurou. A quarta é a mais confusa: <strong>funciona em um lugar e não em
+outro</strong>, porque o ambiente de desenvolvimento tem um cache e o de produção tem outro.</p>
+<p>Cada sintoma tem um suspeito principal. Valor velho quase sempre é validade ou invalidação. Valor errado
+quase sempre é chave. Cache que nunca acerta é chave que muda sempre, ou diretiva que não pegou. E “funciona
+aqui e não ali” é ambiente: um servidor contra três, memória contra cache remoto, dev contra produção.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Suspeito principal</th><th>Primeira pergunta a fazer</th></tr></thead>
+<tbody>
+<tr><td>valor velho na tela</td><td>validade ou invalidação</td><td>a tag declarada é a mesma que eu invalidei?</td></tr>
+<tr><td>valor errado (item trocado)</td><td>chave incompleta</td><td>o <code>id</code> entra nos argumentos?</td></tr>
+<tr><td>sempre lento, nunca acerta</td><td>chave que muda sempre</td><td>o que na chave muda a cada pedido?</td></tr>
+<tr><td>“sem dados” que não sai</td><td>falha guardada no cache</td><td>eu guardei o resultado do erro?</td></tr>
+<tr><td>alterna entre uma visita e outra</td><td>várias instâncias</td><td>quantos servidores estão respondendo?</td></tr>
+</tbody>
+</table>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O reinício que resolve e não resolve</p>
+<p>Reiniciar o <code>npm run dev</code> “conserta” o cache por alguns minutos, porque apaga o cache em
+memória. A Ana fez isso três vezes e concluiu que o problema era intermitente. Não era: era um cache que
+nunca era invalidado. Reiniciar é um jeito de confirmar que o cache é o culpado — o valor novo aparece —
+mas nunca é o conserto. Se reiniciar resolve, o caminho está claro: falta invalidação.</p>
+</div>
+
+<h2>2. Onde o cache pode estar</h2>
+<p>Antes de mexer em qualquer coisa, vale saber que existem várias camadas possíveis entre o banco e a tela
+da Ana. Uma leitura pode ser guardada pelo <code>fetch</code>, pela função que a chamou, pelo componente, pela
+renderização inteira da rota e até pela CDN na frente do servidor. Se você consertar uma camada e o valor
+continuar velho, é porque havia outra embaixo.</p>
+<p>A ordem de investigação é sempre de fora para dentro. Primeiro o que está na tela: o HTML veio velho?
+Depois a resposta do servidor: o HTML foi montado agora? Depois a função cacheada: ela rodou? Depois a
+consulta: ela foi ao banco? Cada pergunta elimina um andar. Quem tenta adivinhar o andar perde a tarde.</p>
+
+<dl class="anatomy">
+<dt>hit</dt>
+<dd>O valor estava guardado e foi usado. Nada de novo aconteceu no banco — e é isso que você quer na maioria
+das visitas.</dd>
+<dt>miss</dt>
+<dd>Não havia valor guardado (ou ele venceu) e o corpo da função rodou. Um <em>miss</em> em toda visita é o
+sinal de cache que nunca acerta.</dd>
+<dt>carimbo</dt>
+<dd>Uma marca única colada no valor guardado — um contador, um identificador de leitura. É o instrumento mais
+útil para saber de onde veio o que está na tela.</dd>
+<dt>chave</dt>
+<dd>O que identifica o valor guardado: argumentos da função, props do componente. Chave errada devolve valor
+errado; chave que muda sempre devolve <em>miss</em> sempre.</dd>
+<dt>camada</dt>
+<dd>Cada lugar que guarda uma cópia: fetch, função, componente, rota, CDN. Invalidar a de cima não limpa a de
+baixo.</dd>
+</dl>
+
+<h2>3. Instrumentar: o carimbo no valor guardado</h2>
+<p>O primeiro movimento de quem depura cache é tornar o invisível visível. Você faz isso colando um carimbo
+no valor guardado: um contador que só aumenta quando a função realmente roda. Se dois pedidos mostram o mesmo
+carimbo, o segundo veio do cache. Se mostram carimbos diferentes, o cache não está guardando — e aí o
+problema é outro.</p>
+<p>O carimbo pode ser um número, um texto curto ou o nome da função. O importante é que ele só mude quando o
+corpo da função rodar. <code>new Date()</code> serve em desenvolvimento e é uma péssima ideia em produção,
+porque muda a cada execução e engana a leitura; prefira um contador.</p>
+<p>Depois de instrumentar, olhe a tela e responda três perguntas: o carimbo é o mesmo nos dois pedidos? Ele
+muda quando você grava e recarrega? Ele muda se você esperar a validade vencer? As respostas mapeiam
+exatamente qual das camadas está agindo. Quando terminar de depurar, tire o carimbo — ou deixe-o atrás de um
+parâmetro de depuração.</p>
+
+<div class="trynext" data-goal="texto:Pedido 2: R$ 1.20 (carimbo: leitura-1)">
+  <p class="try-task">A página mostra dois pedidos e não dá para saber se o segundo veio do cache. Acrescente
+  o carimbo do valor guardado ao texto dos dois pedidos, no formato
+  <code>(carimbo: leitura-1)</code>, e prove que o segundo pedido usou a mesma leitura.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+let leituras = 0;
+let guardado = null;
+
+async function lerCatalogo() {
+  if (guardado) return guardado;
+  leituras = leituras + 1;
+  guardado = { carimbo: "leitura-" + leituras, preco: 1.2 };
+  return guardado;
+}
+
+async function Pedido({ n }) {
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Pedido {n}: R$ {dados.preco.toFixed(2)}&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Pedido n={1} /&gt;
+      &lt;Pedido n={2} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Catálogo&lt;/h1&gt;&lt;p&gt;Pedido 1: R$ 1.20&lt;/p&gt;&lt;p&gt;Pedido 2: R$ 1.20&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+let leituras = 0;
+let guardado = null;
+
+async function lerCatalogo() {
+  if (guardado) return guardado;
+  leituras = leituras + 1;
+  guardado = { carimbo: "leitura-" + leituras, preco: 1.2 };
+  return guardado;
+}
+
+async function Pedido({ n }) {
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Pedido {n}: R$ {dados.preco.toFixed(2)} (carimbo: {dados.carimbo})&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Pedido n={1} /&gt;
+      &lt;Pedido n={2} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Com o carimbo na tela, a conversa muda de qualidade. “O preço está velho” não ajuda ninguém; “os dois
+pedidos mostram <code>leitura-1</code> depois do reajuste” prova que o valor guardado não foi descartado. E
+“o segundo pedido mostra <code>leitura-2</code>” prova o contrário: o cache não estava sendo usado, e o
+problema é de chave ou de configuração.</p>
+
+<h2>4. A chave é o primeiro suspeito</h2>
+<p>Quando o valor é <em>errado</em> (não velho), o problema é a chave. A regra é dura: se duas requisições
+podem produzir resultados diferentes, elas precisam de chaves diferentes. Produto 1 e produto 2 são chaves
+diferentes se o <code>id</code> entra na chave; se ele fica de fora, o segundo recebe o primeiro.</p>
+<p>O sintoma clássico é a lista em que todos os itens mostram o mesmo nome, ou o detalhe do produto 7
+mostrando o preço do produto 1. A causa é sempre a mesma: a função cacheada leu um dado que não estava nos
+argumentos — de uma variável de fora, de uma variável global, de uma consulta anterior. O cache não tem como
+saber que aquilo mudou, porque aquilo não faz parte do endereço do valor.</p>
+<p>O conserto é disciplinar: toda informação que muda o resultado entra como argumento. Se a função precisa do
+nome do cliente, receba o nome. Se precisa do tamanho, receba o tamanho. O que sobra de fora é só o que é
+igual para todo mundo — o endereço do banco, o nome da tabela, constantes.</p>
+
+<h2>5. A chave que muda sempre (e o cache que nunca acerta)</h2>
+<p>O oposto do valor errado é o cache que nunca é usado. A página está sempre lenta, o banco recebe uma
+consulta por visita e o carimbo muda a cada pedido. Existe uma causa campeã: a chave carrega algo que muda
+sempre. Um carimbo de pedido, um <code>Math.random()</code>, a hora exata, um objeto novo criado no lugar da
+chamada — cada pedido gera uma chave nova e o cache nunca encontra o que procura.</p>
+<p>Objetos merecem um parágrafo à parte. Se a função recebe um objeto, a chave nasce do conteúdo dele; dois
+objetos com os mesmos campos são a mesma chave. Mas se você passar uma instância de classe, uma função ou
+uma conexão, o cache não consegue nem serializar, e o resultado é <em>miss</em> ou erro. Passe valores
+simples: números, textos, booleanos, listas de valores simples.</p>
+<p>Há ainda uma causa silenciosa: a diretiva que não pegou. A função não é <code>async</code>, a diretiva não
+é a primeira linha, ou está escrita dentro de um <code>if</code>. Nos três casos o Next não cacheia nada e
+não avisa. Se o carimbo muda em todo pedido, comece conferindo a primeira linha do corpo da função.</p>
+
+<div class="trynext" data-goal="texto:Pedido 3: catálogo versão 1 · leituras no banco: 1">
+  <p class="try-task">A função cacheada recebe um carimbo do pedido como argumento, então cada pedido cria uma
+  chave nova e o banco é lido três vezes. Tire o carimbo da chave: a função não deve receber nada que mude a
+  cada pedido.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const memoria = new Map();
+let leituras = 0;
+
+async function lerCatalogo(carimboDoPedido) {
+  if (memoria.has(carimboDoPedido)) return memoria.get(carimboDoPedido);
+  leituras = leituras + 1;
+  const valor = { versao: leituras, itens: ["Pão francês", "Café"] };
+  memoria.set(carimboDoPedido, valor);
+  return valor;
+}
+
+async function Pedido({ n, carimbo }) {
+  const dados = await lerCatalogo(carimbo);
+  return &lt;p&gt;Pedido {n}: catálogo versão {dados.versao} · leituras no banco: {leituras}&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Pedido n={1} carimbo="pedido-1" /&gt;
+      &lt;Pedido n={2} carimbo="pedido-2" /&gt;
+      &lt;Pedido n={3} carimbo="pedido-3" /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Catálogo&lt;/h1&gt;&lt;p&gt;Pedido 1: catálogo versão 1 · leituras no banco: 1&lt;/p&gt;&lt;p&gt;Pedido 2: catálogo versão 2 · leituras no banco: 2&lt;/p&gt;&lt;p&gt;Pedido 3: catálogo versão 3 · leituras no banco: 3&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const memoria = new Map();
+let leituras = 0;
+
+async function lerCatalogo() {
+  const chave = "catalogo";
+  if (memoria.has(chave)) return memoria.get(chave);
+  leituras = leituras + 1;
+  const valor = { versao: leituras, itens: ["Pão francês", "Café"] };
+  memoria.set(chave, valor);
+  return valor;
+}
+
+async function Pedido({ n }) {
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Pedido {n}: catálogo versão {dados.versao} · leituras no banco: {leituras}&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Pedido n={1} /&gt;
+      &lt;Pedido n={2} /&gt;
+      &lt;Pedido n={3} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Aqui vale uma pausa para a lição de fundo: o cache não estava com defeito, estava sendo consultado com
+três endereços diferentes. A pergunta certa nunca é “por que o cache não funciona?”, e sim “qual é a chave
+que eu estou pedindo?”. Quando você escreve a chave no papel, o bug costuma aparecer sozinho.</p>
+
+<h2>6. O cache que guardou o erro</h2>
+<p>Existe um caso em que o cache não devolve dado velho nem dado errado: ele devolve a <em>falha</em>. O
+banco ficou fora do ar por dez segundos, a consulta estourou, e a função guardou o resultado daquela
+tentativa — “sem dados”. O banco voltou, mas a página continua dizendo “sem dados” até a validade vencer.
+Para o cliente, a padaria está fechada.</p>
+<p>A regra é: só guarde resultado bom. Se a consulta falhou, devolva o erro <em>sem</em> gravar nada, para a
+próxima visita tentar de novo. Alguns caches têm um tempo curto separado para falhas; se o seu não tiver,
+trate no código. E lembre que <code>throw</code> dentro de uma função cacheada é diferente de devolver um
+objeto de erro: o <code>throw</code> normalmente não é guardado, enquanto um objeto
+<code>{ erro: true }</code> é guardado como qualquer outro valor.</p>
+<p>Esse é um dos poucos bugs de cache que pioram com o tempo: quanto maior a validade, mais tempo a padaria
+fica “fechada” por causa de um tropeço de dez segundos.</p>
+
+<div class="trynext" data-goal="texto:Pedido 2: 2 produtos">
+  <p class="try-task">O banco estava fora do ar no primeiro pedido e a resposta ruim ficou guardada. Faça a
+  falha <em>não</em> ser cacheada, para o segundo pedido — depois que o banco voltou — mostrar os
+  <strong>2 produtos</strong>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const itens = ["Pão francês", "Café"];
+let bancoForaDoAr = true;
+let guardado = null;
+
+async function lerCatalogo() {
+  if (guardado) return guardado;
+  if (bancoForaDoAr) {
+    guardado = { erro: true, itens: [] };
+    return guardado;
+  }
+  guardado = { erro: false, itens: itens };
+  return guardado;
+}
+
+function VoltarAoAr() {
+  bancoForaDoAr = false;
+  return &lt;p&gt;O banco voltou ao ar.&lt;/p&gt;;
+}
+
+async function Catalogo({ n }) {
+  const dados = await lerCatalogo();
+  if (dados.erro) return &lt;p&gt;Pedido {n}: sem dados (a falha ficou no cache)&lt;/p&gt;;
+  return &lt;p&gt;Pedido {n}: {dados.itens.length} produtos&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Catalogo n={1} /&gt;
+      &lt;VoltarAoAr /&gt;
+      &lt;Catalogo n={2} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Catálogo&lt;/h1&gt;&lt;p&gt;Pedido 1: sem dados (a falha ficou no cache)&lt;/p&gt;&lt;p&gt;O banco voltou ao ar.&lt;/p&gt;&lt;p&gt;Pedido 2: sem dados (a falha ficou no cache)&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const itens = ["Pão francês", "Café"];
+let bancoForaDoAr = true;
+let guardado = null;
+
+async function lerCatalogo() {
+  if (guardado) return guardado;
+  if (bancoForaDoAr) {
+    return { erro: true, itens: [] };
+  }
+  guardado = { erro: false, itens: itens };
+  return guardado;
+}
+
+function VoltarAoAr() {
+  bancoForaDoAr = false;
+  return &lt;p&gt;O banco voltou ao ar.&lt;/p&gt;;
+}
+
+async function Catalogo({ n }) {
+  const dados = await lerCatalogo();
+  if (dados.erro) return &lt;p&gt;Pedido {n}: sem dados (a falha ficou no cache)&lt;/p&gt;;
+  return &lt;p&gt;Pedido {n}: {dados.itens.length} produtos&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Catalogo n={1} /&gt;
+      &lt;VoltarAoAr /&gt;
+      &lt;Catalogo n={2} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. Duas camadas de cache empilhadas</h2>
+<p>O caso que mais consome tempo é o do valor que não muda <em>mesmo depois</em> de você invalidar. Quase
+sempre há duas camadas: a função cacheada guardou o resultado e, dentro dela, o <code>fetch</code> (ou outra
+função cacheada) também guardou. Você invalidou a etiqueta da camada de cima; a de baixo continua com o valor
+antigo e devolve o mesmo resultado na próxima consulta.</p>
+<p>O raciocínio para achar isso é o de camadas: cada uma tem a sua própria validade e a sua própria chave.
+Invalidar <code>precos</code> na camada de cima não avisa a camada de baixo. O conserto é invalidar a
+etiqueta de cada camada que guarda aquele dado — ou, melhor, não empilhar: uma camada só, com a etiqueta
+certa.</p>
+<p>Uma pista forte de cache empilhado é o carimbo: ele muda (a camada de cima rodou de novo), mas o valor
+continua velho. Quando isso acontece, a resposta está sempre um andar abaixo.</p>
+
+<div class="trynext" data-goal="texto:Pedido 2: R$ 1.50">
+  <p class="try-task">A ação invalida a etiqueta <code>preco</code>, mas o resultado continua R$ 1.20: há uma
+  segunda camada dentro da função, o cache da consulta. Limpe também a camada de baixo ao invalidar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = { preco: 1.2 };
+let cacheDaConsulta = { preco: 1.2 };
+let cacheDaFuncao = null;
+
+async function buscarNoBanco() {
+  if (cacheDaConsulta) return cacheDaConsulta;
+  cacheDaConsulta = { preco: banco.preco };
+  return cacheDaConsulta;
+}
+
+async function lerPreco() {
+  if (cacheDaFuncao) return cacheDaFuncao;
+  cacheDaFuncao = await buscarNoBanco();
+  return cacheDaFuncao;
+}
+
+function atualizarTag(tag) {
+  cacheDaFuncao = null;
+}
+
+async function Preco({ n }) {
+  const dados = await lerPreco();
+  return &lt;p&gt;Pedido {n}: R$ {dados.preco.toFixed(2)}&lt;/p&gt;;
+}
+
+function Reajuste() {
+  banco.preco = 1.5;
+  atualizarTag("preco");
+  return &lt;p&gt;A ação gravou R$ 1.50 e atualizou a etiqueta preco&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Preço do pão&lt;/h1&gt;
+      &lt;Preco n={1} /&gt;
+      &lt;Reajuste /&gt;
+      &lt;Preco n={2} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Preço do pão&lt;/h1&gt;&lt;p&gt;Pedido 1: R$ 1.20&lt;/p&gt;&lt;p&gt;A ação gravou R$ 1.50 e atualizou a etiqueta preco&lt;/p&gt;&lt;p&gt;Pedido 2: R$ 1.20&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = { preco: 1.2 };
+let cacheDaConsulta = { preco: 1.2 };
+let cacheDaFuncao = null;
+
+async function buscarNoBanco() {
+  if (cacheDaConsulta) return cacheDaConsulta;
+  cacheDaConsulta = { preco: banco.preco };
+  return cacheDaConsulta;
+}
+
+async function lerPreco() {
+  if (cacheDaFuncao) return cacheDaFuncao;
+  cacheDaFuncao = await buscarNoBanco();
+  return cacheDaFuncao;
+}
+
+function atualizarTag(tag) {
+  cacheDaFuncao = null;
+  cacheDaConsulta = null;
+}
+
+async function Preco({ n }) {
+  const dados = await lerPreco();
+  return &lt;p&gt;Pedido {n}: R$ {dados.preco.toFixed(2)}&lt;/p&gt;;
+}
+
+function Reajuste() {
+  banco.preco = 1.5;
+  atualizarTag("preco");
+  return &lt;p&gt;A ação gravou R$ 1.50 e atualizou a etiqueta preco&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Preço do pão&lt;/h1&gt;
+      &lt;Preco n={1} /&gt;
+      &lt;Reajuste /&gt;
+      &lt;Preco n={2} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. As ferramentas que o Next oferece</h2>
+<p>Além do carimbo, o Next dá três sinais baratos. O primeiro é o build: a tabela de rotas diz se a página
+ficou <code>○</code>, <code>◐</code> ou <code>ƒ</code>, e uma rota que mudou de símbolo sem você mexer é
+pista de cache. O segundo é o log do servidor: um <code>console.log</code> dentro da função cacheada
+aparece quando ela roda e desaparece quando o valor vem do cache. O terceiro é o tempo de resposta, medido
+com <code>curl</code> ou na aba Network — 800 ms contra 20 ms é a diferença entre <em>miss</em> e
+<em>hit</em>.</p>
+<pre class="term">$ npm run dev
+
+ ✓ Ready in 1.2s
+ GET /produtos 200 in 842ms
+ leu o catálogo no banco (1ª vez)
+ GET /produtos 200 in 21ms
+ GET /produtos 200 in 19ms
+</pre>
+<p>A leitura desse log é direta: a primeira visita executou a função e imprimiu a marca; as duas seguintes
+não imprimiram nada, porque vieram do cache. Se a marca aparecesse nas três, o cache não estaria pegando — e
+aí a investigação vai para a chave e para a diretiva, não para a validade.</p>
+<p>Vale saber também o que <em>não</em> ajuda: apagar a pasta <code>.next</code> (apaga o build, não o cache
+de dados), reiniciar o navegador (o cache está no servidor) e abrir numa janela anônima (idem). Essas três
+ações “resolvem” temporariamente quando o problema é ambiente, e é justamente por isso que elas enganam.</p>
+
+<pre class="term">$ curl -w "%{time_starttransfer}\n" -o /dev/null -s http://localhost:3000/produtos
+0.804
+$ curl -w "%{time_starttransfer}\n" -o /dev/null -s http://localhost:3000/produtos
+0.019
+$ curl -w "%{time_starttransfer}\n" -o /dev/null -s http://localhost:3000/produtos
+0.021
+</pre>
+<p>O primeiro número é <em>miss</em>, os outros dois são <em>hit</em>. Se os três fossem iguais a 800 ms, o
+cache não estaria sendo usado; se os três fossem iguais a 20 ms com valor velho na tela, o cache estaria
+funcionando bem demais.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Ação</th><th>O que ela realmente apaga</th><th>Serve para</th></tr></thead>
+<tbody>
+<tr><td>reiniciar o <code>npm run dev</code></td><td>o cache em memória daquele processo</td><td>confirmar que o cache é o culpado</td></tr>
+<tr><td>apagar a pasta <code>.next</code></td><td>o build e o HTML pré-renderizado</td><td>erro de build, não valor velho</td></tr>
+<tr><td>janela anônima</td><td>o cache do navegador</td><td>suspeita de HTML guardado no cliente</td></tr>
+<tr><td><code>curl</code> no servidor</td><td>nada: é só leitura</td><td>ver o que o servidor responde de verdade</td></tr>
+</tbody>
+</table>
+</div>
+<h2>9. O problema pode ser o ambiente</h2>
+<p>Existe uma família de bugs de cache que só aparece longe da sua máquina. Em desenvolvimento há um processo
+só, com cache em memória, e o servidor reinicia a cada arquivo salvo — o cache desaparece sozinho e tudo
+parece funcionar. Em produção há três instâncias, cada uma com o seu cache em memória, e a invalidação feita
+em uma não alcança as outras.</p>
+<p>O sintoma é a famosa intermitência: recarrega e aparece o valor novo; recarrega de novo e volta o antigo.
+Não é aleatório — é balanceamento de carga. Cada requisição cai em uma instância diferente, e cada uma tem
+a sua cópia. A solução é cache compartilhado (cache remoto) ou invalidar de um jeito que alcance todas.</p>
+<p>Há ainda a CDN na frente. Se a resposta inteira fica guardada na borda, invalidar o dado no servidor não
+muda o que a borda entrega. Nesse caso o que precisa ser invalidado é a página, não o dado. Saber em qual
+camada o valor está preso é o que separa uma correção de dez minutos de uma tarde inteira.</p>
+
+<div class="cenario">
+<p class="cen-titulo">“Na minha máquina funciona”</p>
+<p>O clássico. O catálogo atualiza na máquina da Ana e não atualiza no servidor de produção. A tentação é
+culpar o provedor. Na prática, a diferença quase sempre é esta: em desenvolvimento há um cache só, em
+produção há um por instância. Antes de abrir um chamado, rode duas vezes seguidas a mesma URL e veja se o
+resultado alterna — se alternar, o problema é a instância.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O carimbo que ficou na vitrine</p>
+<p>Depois de uma tarde depurando, a Ana subiu a versão com o carimbo ainda na tela: os clientes passaram a
+ver “R$ 1,50 (leitura-42)” ao lado de cada pão. Não quebra nada, mas entrega o funcionamento interno e
+confunde. A instrumentação é temporária: ou sai antes do commit, ou fica atrás de uma variável de ambiente
+que só o ambiente de desenvolvimento liga.</p>
+</div>
+
+<h2>10. O roteiro de dez minutos</h2>
+<p>Com o que você já sabe, o diagnóstico vira uma sequência. Leva dez minutos e evita a tentativa e erro.</p>
+<ol class="passo">
+<li><strong>Reproduza com número.</strong> Anote o valor que está na tela, o valor que está no banco e a URL
+exata. Sem isso, cada um está falando de uma coisa.</li>
+<li><strong>Ponha o carimbo.</strong> Um contador dentro da função cacheada. Se ele muda em todo pedido, o
+problema é chave ou diretiva; se não muda, o valor está guardado.</li>
+<li><strong>Confira a chave.</strong> Escreva no papel o que entra na chave. Falta o <code>id</code>? Sobra
+um carimbo de pedido? Objeto no lugar de valor simples?</li>
+<li><strong>Confira a invalidação.</strong> A tag declarada é a mesma da chamada? A chamada está em código de
+servidor? A ordem é gravar e depois invalidar?</li>
+<li><strong>Desça uma camada.</strong> Se o carimbo muda e o valor continua velho, há outra camada embaixo:
+<code>fetch</code>, outra função cacheada, cache da rota, CDN.</li>
+<li><strong>Desligue o cache para provar.</strong> Tire a diretiva por um minuto. Se o valor novo aparece, o
+cache é o culpado — e agora você sabe em qual camada.</li>
+<li><strong>Tire o carimbo.</strong> Antes de subir, remova a instrumentação ou esconda atrás de um
+parâmetro. Carimbo esquecido em produção é confusão para o próximo.</li>
+</ol>
+<p>Um detalhe que fecha o roteiro: depois de consertar, prove que continua consertado. Rode o build, suba o
+servidor de produção, faça as duas visitas, invalide, visite de novo. Se o valor novo aparecer e a terceira
+visita voltar a ser rápida, o cache está guardando o que deve.</p>
+
+<div class="exercise">
+<p class="ex-titulo">O instrumento do diagnóstico</p>
+<div class="ex-code">async function lerCatalogo() {
+  "use cache";
+  <input data-answer="cacheTag">("catalogo");
+  const itens = await db.produtos.findMany();
+  return itens;
+}
+
+// e, na tela, colar uma marca no valor guardado:
+// {dados.<input data-answer="carimbo">}</div>
+<p class="ex-dica">Dica: a primeira lacuna é a função que dá nome ao valor guardado; a segunda é a marca que
+mostra de qual leitura o valor veio. Uma serve para derrubar, a outra para enxergar.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. A lista mostra o mesmo nome em todos os itens. Qual é o
+suspeito?</p>
+<label><input type="radio" name="q1"> a validade do cache, que está curta demais</label>
+<label><input type="radio" name="q1"> a chave, que não separa um item do outro</label>
+<label><input type="radio" name="q1"> a CDN, que guardou a página inteira</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O carimbo muda em toda visita e a página está sempre lenta.
+O que isso indica?</p>
+<label><input type="radio" name="q2"> que o cache está guardando demais</label>
+<label><input type="radio" name="q2"> que a invalidação está funcionando</label>
+<label><input type="radio" name="q2"> que a chave muda sempre, ou a diretiva não pegou</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Você invalidou a tag, o carimbo mudou, mas o valor continua
+velho. O que provavelmente aconteceu?</p>
+<label><input type="radio" name="q3"> existe outra camada de cache embaixo, ainda com o valor antigo</label>
+<label><input type="radio" name="q3"> o React perdeu o estado do componente</label>
+<label><input type="radio" name="q3"> o build não foi reiniciado</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Cache quebrado não dá erro, então o diagnóstico começa por instrumentar: um carimbo no valor guardado diz
+na hora se o que está na tela veio do banco ou do cache. Carimbo que muda sempre significa chave nova a cada
+pedido — argumento que muda, objeto demais ou diretiva que não pegou. Valor <em>errado</em> (e não velho) é
+sempre chave incompleta: o <code>id</code> que não entrou. Valor velho depois de invalidar é ordem errada
+(gravar antes de invalidar), tag com nome diferente ou camada de baixo intocada. Falha também não se guarda:
+só resultado bom vai para o cache. E, quando o resultado alterna entre duas visitas, o suspeito é ambiente —
+várias instâncias, cada uma com a sua cópia. Com o roteiro de dez minutos, você sai da tentativa e erro e vai
+direto ao andar certo.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

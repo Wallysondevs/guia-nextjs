@@ -147,7 +147,7 @@
 
   /* ---------- 3. validações que reproduzem os erros do Next ---------- */
   function validar(arquivos, rotas) {
-    var temLayoutRaiz = arquivos["app/layout.jsx"] || arquivos["app/layout.js"] || arquivos["app/layout.tsx"];
+    var temLayoutRaiz = arquivos["app/layout.jsx"] || arquivos["app/layout.js"] || arquivos["app/layout.tsx"] || arquivos["app/layout.ts"];
     var temPagina = rotas.some(function (r) { return r.tipo === "page" && r.url === "/"; });
     if (temPagina && !temLayoutRaiz) {
       return "page.jsx doesn't have a root layout. To fix this error, make sure every page has a root layout.";
@@ -172,8 +172,10 @@
   async function compilar(caminho, fonte) {
     var chave = caminho + "\u0000" + fonte;
     if (cacheCompilado[chave]) return cacheCompilado[chave];
+    var ext = caminho.slice(caminho.lastIndexOf("."));
+    var loader = ext === ".tsx" ? "tsx" : ext === ".ts" ? "ts" : "jsx";
     var r = await esbuild.transform(fonte, {
-      loader: "jsx", jsx: "automatic", format: "cjs", target: "es2020", sourcefile: caminho
+      loader: loader, jsx: "automatic", format: "cjs", target: "es2020", sourcefile: caminho
     });
     cacheCompilado[chave] = r.code;
     return r.code;
@@ -188,6 +190,7 @@
         if (jsxRuntime) return jsxRuntime;
         throw new Error("react/jsx-runtime não veio no pacote do motor (rode node tools/empacotar.js)");
       }
+      if (mod === "next/headers") return escopoNextHeaders(escopo && escopo.__extras);
       if (escopo && escopo[mod]) return escopo[mod];
       if (ehNode) return require(require("path").join(baseModulos(), mod));
       throw new Error("import não disponível na caixa: " + mod);
@@ -222,6 +225,30 @@
     return React.cloneElement.apply(React, [no, props].concat(novos));
   }
 
+  /* next/headers dentro da caixa: Headers reais e um cookie que vem do data-cookie da caixa */
+  function escopoNextHeaders(extras) {
+    var cab = new Headers((extras && extras.headers) || {});
+    var jar = String((extras && extras.cookie) || "");
+    return {
+      headers: function () { return Promise.resolve(cab); },
+      cookies: function () {
+        return Promise.resolve({
+          get: function (nome) {
+            var m = jar.match(new RegExp("(?:^|; )" + nome + "=([^;]*)"));
+            return m ? { name: nome, value: decodeURIComponent(m[1]) } : undefined;
+          },
+          getAll: function () {
+            return jar ? jar.split("; ").map(function (par) {
+              var i = par.indexOf("=");
+              return { name: par.slice(0, i), value: decodeURIComponent(par.slice(i + 1)) };
+            }) : [];
+          },
+          has: function (nome) { return new RegExp("(?:^|; )" + nome + "=").test(jar); }
+        });
+      }
+    };
+  }
+
   /* ---------- 6. montar layout + page de uma rota ---------- */
   function rotasPara(url) {
     return null;
@@ -234,8 +261,10 @@
       var segs = alvo.segmentos.slice(0, i);
       var prefixo = "app/" + segs.join("/");
       if (segs.length === 0) prefixo = "app";
-      var lay = arquivos[prefixo + "/layout.jsx"] ? prefixo + "/layout.jsx"
-        : arquivos[prefixo + "/layout.js"] ? prefixo + "/layout.js" : null;
+      var lay = null;
+      [".jsx", ".tsx", ".js", ".ts"].forEach(function (ext) {
+        if (!lay && arquivos[prefixo + "/layout" + ext]) lay = prefixo + "/layout" + ext;
+      });
       if (lay) cadeia.unshift(lay);
     }
     if (!cadeia.length) cadeia.unshift("app/layout.jsx");
@@ -243,7 +272,7 @@
   }
 
   function casarRota(rotas, url) {
-    var paginas = rotas.filter(function (r) { return r.tipo === "page"; });
+    var paginas = rotas.filter(function (r) { return r.tipo === "page" || r.tipo === "route"; });
     var exata = paginas.filter(function (r) { return r.url === url; })[0];
     if (exata) return exata;
     var pedacos = url.split("/").filter(Boolean);
@@ -294,7 +323,7 @@
     if (!alvo) return { ok: false, motivo: "nenhuma página para renderizar", saida: "⨯ nenhuma página (falta app/page.jsx)", falhou: true };
     if (!extras.rota) url = alvo.url;
 
-    var escopo = { react: React };
+    var escopo = { react: React, __extras: { headers: extras.headers || {}, cookie: extras.cookie || "" } };
     var modulos = {};
     var ordem = [];
     var montagem = montar(alvo, url, arquivos, rotas);
@@ -313,6 +342,33 @@
     }
 
     var params = montagem ? montagem.params : {};
+
+    /* Route Handler: app/api/.../route.js — o motor chama o método de verdade */
+    if (alvo.tipo === "route") {
+      var modRota = modulos[montagem.arquivo] || {};
+      var metodo = (extras.metodo || "GET").toUpperCase();
+      var fn = modRota[metodo] || modRota.GET;
+      if (typeof fn !== "function") {
+        return { ok: false, motivo: "route.js sem export " + metodo, saida: "⨯ route.js não exporta " + metodo, falhou: true };
+      }
+      var corpo = extras.corpo || null;
+      var req = new Request("http://loja.test" + url, { method: metodo, body: corpo, headers: new Headers(extras.headers || {}) });
+      var resp = await fn(req, { params: Promise.resolve(params) });
+      var texto = resp && typeof resp.text === "function" ? await resp.text() : String(resp);
+      var cabecalhos = "";
+      if (resp && resp.headers && typeof resp.headers.forEach === "function") {
+        resp.headers.forEach(function (v, k) { cabecalhos += k + ": " + v + "\n"; });
+      }
+      var saidaRota = tabelaDeRotas(rotas) + "\n\n── " + metodo + " " + url + " → " + (resp && resp.status ? resp.status : 200) + " ──\n" +
+        (cabecalhos ? cabecalhos + "\n" : "") + texto;
+      var resRota = { ok: true, motivo: "", saida: saidaRota, html: "", rotas: rotas.map(function (x) { return x.url; }) };
+      if (extras.meta) {
+        var mRota = avaliarMeta(extras.meta, saidaRota);
+        resRota.ok = mRota.ok; resRota.motivo = mRota.motivo;
+        if (!mRota.ok) resRota.saida = "⨯ meta não cumprida: " + mRota.motivo + "\n" + saidaRota;
+      }
+      return resRota;
+    }
     var arvore = null;
     for (var j = ordem.length - 1; j >= 0; j--) {
       var c2 = ordem[j];
@@ -331,7 +387,7 @@
 
     var r = { ok: true, motivo: "", saida: saida, html: html, rotas: rotas.map(function (x) { return x.url; }) };
     if (extras.meta) {
-      var meta = avaliarMeta(extras.meta, saida);
+      var meta = avaliarMeta(extras.meta, saida, html);
       r.ok = meta.ok; r.motivo = meta.motivo;
       if (!meta.ok) r.saida = "⨯ meta não cumprida: " + meta.motivo + "\n" + saida;
     }
@@ -339,7 +395,7 @@
   }
 
   /* metas no formato usado pelo guia: "texto:<trecho>", "rota:<url>", "nao:<trecho>" */
-  function avaliarMeta(meta, saida) {
+  function avaliarMeta(meta, saida, html) {
     var partes = String(meta).split(";;").map(function (s) { return s.trim(); }).filter(Boolean);
     for (var i = 0; i < partes.length; i++) {
       var p = partes[i];
@@ -349,6 +405,13 @@
       if (tipo === "texto" && saida.indexOf(alvo) === -1) return { ok: false, motivo: "não apareceu «" + alvo + "»" };
       if (tipo === "nao" && saida.indexOf(alvo) !== -1) return { ok: false, motivo: "não devia aparecer «" + alvo + "»" };
       if (tipo === "rota" && saida.indexOf(alvo) === -1) return { ok: false, motivo: "rota " + alvo + " não listada" };
+      if (tipo === "erro" && saida.indexOf(alvo) === -1) return { ok: false, motivo: "o erro esperado não apareceu: «" + alvo + "»" };
+      if (tipo === "html") {
+        var alvoHtml = alvo.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+        var temNoHtml = (html || "").indexOf(alvoHtml) !== -1;
+        var temNaSaida = saida.indexOf(alvo) !== -1 || saida.indexOf(alvoHtml) !== -1;
+        if (!temNoHtml && !temNaSaida) return { ok: false, motivo: "não apareceu no HTML «" + alvo + "»" };
+      }
     }
     return { ok: true, motivo: "" };
   }

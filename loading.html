@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>loading.jsx | Guia Next.js</title>
+<meta name="description" content="loading.jsx no Next.js: o arquivo que aparece enquanto a página carrega, onde colocar em cada segmento, esqueleto sem pulo de layout e os erros mais comuns.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><span class="hl">loading.jsx</span></h1>
+<p class="intro">A Ana clicou em “Produtos” no site da padaria e ficou dois segundos diante de uma tela branca.
+Dois segundos é pouco para esperar e muito para olhar o nada — tempo suficiente para o cliente achar que o site
+quebrou e fechar a aba. Nesta aula ela conhece o arquivo <code>loading.jsx</code>, que existe só para isso:
+mostrar alguma coisa imediatamente enquanto a página de verdade é montada. Mesmo cenário, mesmos arquivos,
+e nenhuma linha pressupõe experiência com programação.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que a tela fica em branco entre o clique e a página carregada.</li>
+  <li>O que o <code>loading.jsx</code> faz por baixo — e por que ele não recebe props.</li>
+  <li>Onde colocar o arquivo: raiz, segmento e subsegmento.</li>
+  <li>Como desenhar um esqueleto que não empurra o conteúdo quando a página chega.</li>
+  <li>Por que em algumas páginas o loading nunca aparece.</li>
+  <li>Quando um loading atrapalha mais do que ajuda.</li>
+</ul>
+</div>
+
+<h2>1. Os dois segundos de tela branca</h2>
+<p>A página de produtos da padaria busca a lista em um arquivo de dados, e essa busca demora. No servidor, a
+página é uma função <code>async</code>: ela espera a resposta antes de devolver o JSX. Enquanto espera, o
+navegador do cliente não tem o HTML daquela rota — tem o pedido feito e nada para pintar. O resultado é o
+branco. A Ana já sabia que a busca era lenta; o que ela não sabia é que o Next tem um lugar próprio para
+responder “estou buscando” sem que você escreva um único <code>if</code>.</p>
+<p>O arquivo se chama <code>loading.jsx</code> e mora na pasta do segmento, ao lado do <code>page.jsx</code>.
+Quando o Next vê esse arquivo, ele embrulha a página em uma <em>fronteira de espera</em> — o mesmo que o React
+chama de <code>Suspense</code>. Se a página ainda não está pronta, o Next manda o conteúdo do
+<code>loading.jsx</code> imediatamente, com o HTML completo em volta (cabeçalho, menu, rodapé). Quando a página
+termina, o pedaço é trocado. Tudo isso sem recarregar a página e sem o seu código precisar saber que houve
+espera.</p>
+<p>A imagem que ajuda a entender é a do balcão. Antes, o cliente pedia o pão e ficava olhando a parede até o
+padeiro voltar. Com o <code>loading.jsx</code>, o atendente diz “já estou buscando” e o cliente continua na
+loja, vendo a vitrine, o menu e o preço do café. A espera não diminui — a experiência de espera muda.</p>
+
+<h2>2. O que o Next faz com esse arquivo</h2>
+<p>Três coisas acontecem quando existe um <code>loading.jsx</code>. Primeiro, o Next cria uma divisa de
+suspense em volta da página e das rotas filhas daquele segmento. Segundo, ele envia o HTML do loading junto
+com o primeiro pedaço da resposta, em vez de esperar tudo ficar pronto — isso é o <strong>streaming</strong>:
+a resposta chega em partes, e o navegador já pode pintar a primeira. Terceiro, quando o conteúdo real chega,
+o React substitui o esqueleto no mesmo lugar, sem piscar a página inteira.</p>
+<p>É por isso que o loading precisa ser <em>leve</em>. Ele não pode buscar dados, não pode fazer conta
+pesada, não pode ser uma tela cheia com vídeo. Ele é o que o navegador consegue desenhar na hora: caixas
+cinzentas, um texto curto, um ícone girando. Se o loading for tão pesado quanto a página, você trocou uma
+espera por outra.</p>
+<p>Dá para ver o streaming acontecendo com um comando de terminal. O <code>curl</code> pede a página e mostra o
+começo da resposta antes de ela terminar: no lugar do conteúdo, já aparece o esqueleto.</p>
+<pre class="term">$ curl -s http://localhost:3000/produtos | head -c 240
+&lt;!doctype html&gt;&lt;html lang="pt-BR"&gt;&lt;head&gt;…&lt;/head&gt;&lt;body&gt;
+&lt;div class="esqueleto" role="status"&gt;Assando os pães…&lt;/div&gt;
+
+$ curl -s http://localhost:3000/produtos | grep -c "Pão francês"
+1
+</pre>
+<p>A primeira saída mostra o pedaço que chega na hora; a segunda, o conteúdo de verdade que chegou depois. É
+esse “depois” que o React troca no lugar do esqueleto, sem que a página recarregue e sem que o cabeçalho pisque.
+Se o seu loading nunca aparece no <code>curl</code>, provavelmente a rota é estática — e aí não há espera para
+mostrar.</p>
+<p>O arquivo também é um componente de servidor por padrão, como todo componente do App Router. Não tem
+estado, não tem evento, não tem <code>useState</code>. Se você precisar de animação, ela vem do CSS —
+<code>animation</code> ou <code>transition</code> —, não de JavaScript. E existe uma pegadinha importante:
+o <code>loading.jsx</code> da raiz <strong>não</strong> cobre o <code>layout.jsx</code> da raiz, porque o
+layout é justamente o que envolve a espera. Ele cobre as páginas abaixo dele.</p>
+
+<h2>3. A anatomia do arquivo</h2>
+<p>O conteúdo é um componente comum, com <code>export default</code> obrigatório. Não há props, não há
+parâmetro, não há configuração. Este é o loading da padaria inteira, o mais simples possível:</p>
+<pre class="term">// app/loading.jsx
+export default function Loading() {
+  return (
+    &lt;div className="esqueleto" role="status" aria-live="polite"&gt;
+      Assando os pães…
+    &lt;/div&gt;
+  );
+}
+</pre>
+
+<dl class="anatomy">
+<dt>app/loading.jsx</dt>
+<dd>O caminho é a própria configuração. Na raiz, o loading vale para todas as páginas; dentro de uma pasta, vale
+para aquele segmento e os filhos dele.</dd>
+<dt>export default</dt>
+<dd>A marca de “este arquivo é o componente”. Sem ela, o Next não reconhece o arquivo e o build para com um
+erro que cita o nome <code>loading</code>.</dd>
+<dt>function Loading()</dt>
+<dd>O nome da função é livre — o que importa é ser o padrão do arquivo. O guia usa <code>Loading</code> porque
+é o que aparece na documentação.</dd>
+<dt>return</dt>
+<dd>O que aparece na tela durante a espera. Um <code>&lt;div&gt;</code>, um <code>&lt;p&gt;</code>, uma lista
+de blocos cinzentos: vale qualquer marcação.</dd>
+<dt>role="status"</dt>
+<dd>Diz ao leitor de tela que ali há uma mensagem de estado. Com <code>aria-live="polite"</code>, a mensagem é
+anunciada sem interromper o que a pessoa está ouvindo.</dd>
+</dl>
+
+<p>Repare no que <em>não</em> aparece: nenhuma prop, nenhum acesso a <code>params</code>, nenhuma busca. O
+loading não sabe qual página está carregando e não precisa saber. Ele é genérico de propósito — um mesmo
+esqueleto serve para produtos, promoções e contato, porque a função dele é preencher o vazio, não informar
+detalhe.</p>
+
+<h2>4. Onde colocar: raiz, segmento, subsegmento</h2>
+<p>A posição do arquivo decide o alcance. Colocado em <code>app/loading.jsx</code>, ele é o padrão de todas as
+páginas do site. Colocado em <code>app/produtos/loading.jsx</code>, vale para <code>/produtos</code> e para
+qualquer rota que fique dentro dessa pasta. E você pode ter os dois: o Next usa o mais próximo do endereço que
+está carregando.</p>
+<p>Na prática, o loading da raiz costuma ser um esqueleto genérico e discreto — uma barra no topo, três
+blocos cinzentos. O loading de um segmento é mais parecido com a página daquele segmento: a grade de cartões
+de produto, com o mesmo número de colunas, para que a troca não mova nada. Essa é a razão de existir loading
+por segmento: a espera fica com a forma do conteúdo que vai chegar.</p>
+<p>Um efeito colateral que vale saber: durante a navegação entre duas rotas que compartilham o mesmo loading, o
+esqueleto pode nem aparecer, porque o Next guarda a rota anterior por alguns instantes. Isso é bom — menos
+piscada —, mas confunde quem está testando. Se você quer ver o loading, teste com a página lenta de propósito
+ou abra a rota em uma aba nova.</p>
+
+<h2>5. O esqueleto que não pula</h2>
+<p>A parte que separa um loading amador de um profissional é a altura. Se o esqueleto tem 120 pixels e a
+página real tem 400, quando a página chega tudo que está abaixo pula para baixo — o mesmo problema de
+estabilidade visual da aula de imagens, só que causado pela espera. A regra é desenhar o esqueleto com a
+<strong>mesma estrutura</strong> do conteúdo: mesmo número de cartões, mesma altura de cada um, mesmo
+espaçamento.</p>
+<p>Na prática: um título de 32 pixels vira um bloco cinzento de 32 pixels; cada cartão de produto vira um
+retângulo da mesma altura; o texto de duas linhas vira duas barras finas. Nada de rodinha no meio da tela,
+que não ocupa espaço nenhum e garante o pulo. E nada de <code>display: none</code> no conteúdo real: a troca
+tem de ser de posição, não de visibilidade.</p>
+<p>Na caixa abaixo a espera está representada por uma constante, porque o motor desta caixa não faz requisição
+de rede. O que você treina ali é a marcação condicional: o esqueleto no lugar da lista enquanto o dado não
+chega. No projeto de verdade, esse <code>if</code> é o <code>loading.jsx</code> — o Next faz a troca por
+você.</p>
+
+<div class="trynext" data-goal="texto:class=&quot;esqueleto&quot;">
+  <p class="try-task">Enquanto <code>carregando</code> for verdadeiro, a página não mostra nada no lugar da
+  lista, e o conteúdo abaixo sobe. Mostre no lugar dela o esqueleto:
+  <code>&lt;p className="esqueleto"&gt;Assando os pães…&lt;/p&gt;</code>, e deixe a lista aparecer quando
+  <code>carregando</code> for falso.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const carregando = true;
+const paes = ["Pão francês", "Sonho", "Pão de queijo"];
+
+export default function Home() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      {carregando ? null : (
+        &lt;ul&gt;
+          {paes.map((pao) =&gt; &lt;li key={pao}&gt;{pao}&lt;/li&gt;)}
+        &lt;/ul&gt;
+      )}
+    &lt;/section&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;section&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const carregando = true;
+const paes = ["Pão francês", "Sonho", "Pão de queijo"];
+
+export default function Home() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      {carregando ? (
+        &lt;p className="esqueleto"&gt;Assando os pães…&lt;/p&gt;
+      ) : (
+        &lt;ul&gt;
+          {paes.map((pao) =&gt; &lt;li key={pao}&gt;{pao}&lt;/li&gt;)}
+        &lt;/ul&gt;
+      )}
+    &lt;/section&gt;
+  );
+}</pre>
+</div>
+
+<p>O HTML deixa claro o que o navegador recebe enquanto espera: o título e o esqueleto. No projeto real, o
+esqueleto seria um bloco cinzento da altura da lista, não uma frase — mas a frase serve para você enxergar a
+mecânica. Trocar a frase por três <code>&lt;div&gt;</code> de altura fixa é o passo seguinte, e é só CSS.</p>
+
+<h2>6. Por que às vezes o loading nunca aparece</h2>
+<p>Se a página é estática — montada no build, sem busca de dados, sem cookie, sem nada que dependa do pedido —,
+o Next já tem o HTML pronto quando o cliente chega. Não há espera, então não há loading. Isso vale para a
+vitrine da padaria, que é a mesma para todo mundo, e não vale para a página de produtos, que busca a lista no
+momento do pedido.</p>
+<p>A consequência prática é que testar loading em uma página estática é testar o nada. Você salva o arquivo,
+abre a página, não vê esqueleto nenhum e conclui que o arquivo está errado — quando o arquivo está certo e a
+página é rápida demais. O jeito de conferir é ver a rota marcada com <code>ƒ</code> na tabela do build (as
+dinâmicas) e abrir a página com a rede diminuída no DevTools, ou colocar um atraso artificial na busca durante
+o teste.</p>
+<p>Existe um segundo caso de “não aparece”: o loading muito rápido. Quando a resposta chega em menos de uns cem
+milissegundos, o esqueleto pisca e some, e o efeito é pior do que não ter nada — o olho percebe a piscada. Por
+isso, para esperas curtas, é comum atrasar a exibição do esqueleto por CSS (uma animação que só aparece depois
+de um tempo) ou aceitar que ele apareça apenas nas rotas de fato lentas.</p>
+
+<h2>7. O erro de esquecer o <code>export default</code></h2>
+<p>O arquivo é reconhecido pelo nome, e o componente é reconhecido pelo <code>export default</code>. Se você
+escrever <code>export function Loading()</code> — sem o <code>default</code> —, o arquivo existe, o Next o
+encontra e não consegue montar: ele avisa que o arquivo <code>loading</code> precisa exportar um componente
+React como padrão. É o mesmo erro de quem esquece o <code>export default</code> na página, com uma mensagem
+diferente.</p>
+<p>A caixa abaixo reproduz exatamente essa situação. Rode primeiro, leia a mensagem, depois conserte — e repare
+que, com o erro no lugar, nem o HTML da página aparece: o Next para antes de renderizar a rota. É a diferença
+entre um aviso no console e um erro que interrompe o build.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana">
+  <p class="try-task">O <code>app/loading.jsx</code> está sem <code>export default</code> e o motor para com a
+  mensagem do Next. Rode para ler, acrescente o <code>default</code> e rode de novo até a página aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/loading.jsx
+export function Loading() {
+  return &lt;p&gt;Assando os pães…&lt;/p&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The loading file must export a default React component: app/loading.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/loading.jsx
+export default function Loading() {
+  return &lt;p&gt;Assando os pães…&lt;/p&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Vale guardar a forma da mensagem, porque ela aparece em três arquivos especiais do Next:
+<code>loading</code>, <code>error</code> e <code>not-found</code>. Sempre que o texto fala em “export a default
+React component”, o conserto é o mesmo: a palavra <code>default</code> na linha do <code>export</code>.</p>
+
+<h2>8. Um loading por segmento</h2>
+<p>Quando a padaria cresceu, cada seção ganhou sua espera. A página de produtos busca a lista; a de promoções
+busca as ofertas do dia; a de contato busca o horário atualizado. Um loading só na raiz resolveria — todos
+mostrariam o mesmo esqueleto genérico —, mas o ideal é que cada seção mostre um esqueleto com a forma do seu
+conteúdo. Para isso, o arquivo vai dentro da pasta da seção.</p>
+<p>A regra de alcance é a mesma das rotas: pasta é endereço, arquivo é papel. <code>app/produtos/loading.jsx</code>
+atende <code>/produtos</code> e <code>/produtos/cafe</code>, mas não <code>/promocoes</code>. O Next escolhe
+sempre o loading mais próximo do endereço que está carregando. E você pode ter os dois níveis: o da raiz
+aparece em qualquer rota que não tenha um próprio.</p>
+<p>A caixa abaixo pede a criação da rota de produtos com o loading dela. Repare que o arquivo de loading não
+aparece no HTML gerado — ele só entra quando a página demora. O que dá para conferir aqui é a rota na tabela e
+a página certa no endereço. O loading fica na árvore, visível para você ler, e é ele que o Next usaria.</p>
+
+<div class="trynext" data-goal="rota:/produtos;;texto:Produtos da padaria" data-rota="/produtos">
+  <p class="try-task">A seção de produtos ainda não existe. Crie <code>app/produtos/page.jsx</code> com o
+  título <em>“Produtos da padaria”</em> e <code>app/produtos/loading.jsx</code> com um esqueleto próprio. A
+  caixa abre em <code>/produtos</code>: rode e veja a rota aparecer na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/loading.jsx
+export default function Loading() {
+  return &lt;p&gt;Assando os pães…&lt;/p&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/loading.jsx
+export default function Loading() {
+  return &lt;p&gt;Assando os pães…&lt;/p&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos da padaria&lt;/h1&gt;;
+}
+
+// app/produtos/loading.jsx
+export default function LoadingProdutos() {
+  return (
+    &lt;div className="esqueleto"&gt;
+      &lt;p&gt;Buscando os produtos…&lt;/p&gt;
+      &lt;div className="cartao"&gt;Pão francês&lt;/div&gt;
+      &lt;div className="cartao"&gt;Sonho&lt;/div&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Antes da missão, a tabela do painel lista só a raiz e o 404 — não existe rota de produtos ainda. Depois de
+criar os dois arquivos, ela ganha a linha <code>/produtos</code>: é assim que você confere, sem abrir o
+navegador, que a pasta virou endereço. O loading não aparece nessa saída porque a página responde na hora; ele
+entra no site de verdade, quando a busca demora. É o tipo de arquivo que você escreve agora e só vê funcionando
+com dados lentos — motivo a mais para conferir a marcação com calma.</p>
+
+<h2>9. <code>loading.jsx</code>, <code>Suspense</code> ou estado no cliente?</h2>
+<p>Existem três formas de mostrar “estou carregando” no Next, e elas não competem: cada uma cobre um tipo de
+espera. A tabela abaixo é o mapa de decisão que a Ana usa hoje.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Recurso</th><th>Cobre a espera de</th><th>Onde fica</th></tr></thead>
+<tbody>
+<tr><td><code>loading.jsx</code></td><td>a página inteira do segmento</td><td>ao lado do <code>page.jsx</code></td></tr>
+<tr><td><code>&lt;Suspense&gt;</code></td><td>um pedaço específico da página</td><td>dentro do componente, com <code>fallback</code></td></tr>
+<tr><td>Estado no cliente</td><td>um clique, um envio de formulário</td><td>componente com <code>"use client"</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>A diferença que importa: o <code>loading.jsx</code> espera a página; o <code>Suspense</code> espera um
+trecho. Se o cabeçalho e o título já podem aparecer e só a lista demora, o certo é <code>Suspense</code> em
+volta da lista, não um loading de página inteira. O arquivo é a solução mais simples — e a mais grosseira: tudo
+ou nada.</p>
+<p>O terceiro caso é o do clique: o botão “Comprar” que envia o pedido e precisa mostrar “enviando…”. Isso não
+é carregamento de página, é estado de interface, e mora no cliente, com <code>useState</code> ou com o hook
+<code>useFormStatus</code> do React. Tentar resolver o clique com <code>loading.jsx</code> não funciona: o
+arquivo só aparece quando a rota inteira está sendo montada.</p>
+<p>Uma nota de acessibilidade que separa o loading bonito do loading utilizável: informe o estado. Um
+<code>role="status"</code> com <code>aria-live="polite"</code> avisa o leitor de tela que há uma mensagem nova,
+sem interromper a leitura anterior. E respeite quem prefere menos animação: se o seu esqueleto pulsa, envolva a
+animação em <code>@media (prefers-reduced-motion: reduce)</code> e deixe estático.</p>
+
+<h2>10. Quando o loading atrapalha</h2>
+<p>Loading é remédio com dose. Administrado em toda rota, ele transforma um site rápido em um site que pisca:
+cada navegação mostra um esqueleto por um instante, e a sensação é de lentidão onde não havia. A regra de bolso
+é colocar loading onde existe espera de verdade — busca de dados, rota dinâmica, imagem grande — e deixar as
+páginas estáticas em paz.</p>
+<p>Há também o problema do pulo, já visto: esqueleto de altura diferente do conteúdo move a página quando o
+conteúdo chega. E há um terceiro, mais sutil: o esqueleto que parece conteúdo. Se as barras cinzentas são
+idênticas aos cartões de verdade, o cliente pode tentar clicar no que não existe. Um contraste mais baixo e a
+ausência de texto resolvem — o esqueleto precisa parecer <em>espera</em>, não <em>conteúdo</em>.</p>
+<div class="cenario">
+<p class="cen-titulo">O loading está numa pasta que ainda não tem página</p>
+<p>A Ana criou <code>app/produtos/loading.jsx</code> antes de criar o <code>page.jsx</code> da seção, abriu
+<code>/produtos</code> e recebeu 404 — sem esqueleto nenhum. O arquivo especial não cria endereço: ele só
+enfeita a espera de uma rota que já existe, e quem cria endereço é o <code>page.jsx</code>. A ordem certa é
+página primeiro, rota conferida na tabela do build, esqueleto depois. E, se a página é estática, nem o loading
+da pasta certa aparece — porque não há espera para cobrir.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O esqueleto empurra o rodapé</p>
+<p>O loading tinha uma linha de texto e a página real tinha uma grade de seis cartões. Quando o conteúdo
+chegou, o rodapé desceu 300 pixels de uma vez. O conserto não é remover o loading: é desenhar o esqueleto com a
+mesma altura da grade — seis retângulos do mesmo tamanho, com o mesmo <code>gap</code>. Aí a troca não move
+nada.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O erro fala de um componente padrão que não existe</p>
+<p>O arquivo existe, o nome está certo, e o build para com <em>The loading file must export a default React
+component</em>. Quase sempre é <code>export function Loading</code> sem a palavra <code>default</code>, ou um
+<code>export const Loading = …</code> esquecido no meio. O Next procura o componente padrão do arquivo, e sem
+ele o arquivo não conta.</p>
+</div>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Causa provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>Nunca aparece esqueleto</td><td>página estática, sem espera</td><td>conferir <code>○</code> × <code>ƒ</code> na tabela do build</td></tr>
+<tr><td>Aparece e some rápido demais</td><td>resposta em menos de 100 ms</td><td>atrasar a exibição por CSS ou aceitar</td></tr>
+<tr><td>Conteúdo pula ao chegar</td><td>altura do esqueleto diferente</td><td>mesma grade, mesmas alturas</td></tr>
+<tr><td>Build para com erro de <code>loading</code></td><td>falta <code>export default</code></td><td>acrescentar <code>default</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o loading da padaria</p>
+<div class="ex-code">// app/loading.jsx
+<input data-answer="export"> default function Loading() {
+  return (
+    &lt;div className="esqueleto" <input data-answer="role">="status"&gt;
+      Assando os pães…
+    &lt;/div&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: o primeiro buraco é a palavra que torna o componente visível para o Next — sem ela, o
+arquivo existe e o build para. O segundo é o atributo que diz ao leitor de tela que ali há uma mensagem de
+estado.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o <code>loading.jsx</code> mostra?</p>
+<label><input type="radio" name="q1"> a página anterior, enquanto a nova carrega</label>
+<label><input type="radio" name="q1"> o que você escreveu nele, no lugar da página, enquanto ela é montada</label>
+<label><input type="radio" name="q1"> uma tela de erro com o motivo da demora</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Você criou <code>app/produtos/loading.jsx</code>. Quais
+endereços ele atende?</p>
+<label><input type="radio" name="q2"> todos os endereços do site</label>
+<label><input type="radio" name="q2"> apenas a raiz <code>/</code></label>
+<label><input type="radio" name="q2"> <code>/produtos</code> e as rotas dentro dessa pasta</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O esqueleto aparece e o conteúdo abaixo pula quando a página
+chega. Qual é o conserto?</p>
+<label><input type="radio" name="q3"> desenhar o esqueleto com a mesma altura e a mesma grade do conteúdo</label>
+<label><input type="radio" name="q3"> remover o <code>loading.jsx</code> e esperar em branco</label>
+<label><input type="radio" name="q3"> aumentar o tempo de espera no servidor</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>loading.jsx</code> é o arquivo que o Next mostra enquanto a página do segmento é montada. Ele existe
+por causa do <code>Suspense</code> e do streaming: o navegador recebe o esqueleto com o primeiro pedaço da
+resposta e troca quando o conteúdo chega, sem recarregar. O arquivo precisa de
+<code>export default</code> e não recebe props; o caminho é a configuração — raiz para o site inteiro,
+<code>app/produtos/loading.jsx</code> para a seção de produtos e suas filhas. Página estática não tem espera,
+logo não mostra loading: confira na tabela do build se a rota é <code>ƒ</code>. Desenhe o esqueleto com a mesma
+altura e a mesma grade do conteúdo, para nada pular; informe o estado com <code>role="status"</code> e
+<code>aria-live</code>; e não espalhe loading por todas as rotas, porque piscada também cansa. Para esperas de
+um pedaço da página, use <code>Suspense</code>; para o clique de um botão, estado no cliente. Na próxima aula,
+o vizinho do loading: o <code>error.jsx</code>, que aparece quando algo dá errado.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

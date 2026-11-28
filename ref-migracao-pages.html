@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migrar do Pages Router | Guia Next.js</title>
+<meta name="description" content="Migrar do Pages Router para o App Router sem quebrar a padaria: o mapa arquivo por arquivo, params com await, layout raiz, metadata e os erros do caminho.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Migrar do <span class="hl">Pages Router</span></h1>
+<p class="intro">O primeiro site da padaria foi feito em 2021, quando o Next.js ainda guardava as páginas
+numa pasta chamada <code>pages</code>. Funciona até hoje — mas todo tutorial novo, toda documentação e
+todo exemplo que a Ana encontra falam de <code>app</code>, <code>layout.jsx</code> e componentes
+<code>async</code>. Este guia de consulta é a mesa de tradução entre os dois mundos: o que vira o quê, o
+que simplesmente não existe mais, em que ordem migrar e quais mensagens de erro aparecem no caminho. A
+regra que atravessa tudo: migrar é <strong>traduzir arquivo por arquivo</strong>, não reescrever o site.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Como reconhecer, em dez segundos, qual dos dois roteadores está rodando no projeto.</li>
+  <li>O mapa de tradução: <code>pages/index.js</code>, <code>_app.js</code>, <code>_document.js</code> e as funções de dados.</li>
+  <li>Por que <code>getStaticProps</code> não é chamado no App Router e o que colocar no lugar.</li>
+  <li>Como ler a URL: de <code>router.query</code> para <code>params</code> com <code>await</code>.</li>
+  <li>Onde ficam o título da aba e o <code>&lt;html&gt;</code> depois que <code>next/head</code> e <code>_document</code> saem de cena.</li>
+  <li>Um roteiro de migração que mantém o site no ar durante a troca.</li>
+</ul>
+</div>
+
+<h2>1. Duas pastas, duas épocas</h2>
+<p>Antes de traduzir qualquer arquivo, é preciso saber qual caderno de receitas o projeto usa. O
+<strong>Pages Router</strong> é o Next.js de 2016 a 2022: cada arquivo dentro de <code>pages</code> é um
+endereço, o embrulho global mora em <code>pages/_app.js</code>, o documento HTML mora em
+<code>pages/_document.js</code> e os dados chegam por funções exportadas com nomes fixos —
+<code>getStaticProps</code>, <code>getServerSideProps</code>, <code>getStaticPaths</code>. O
+<strong>App Router</strong> é o Next.js de 2023 em diante: cada pasta dentro de <code>app</code> é um
+endereço, quem desenha é o <code>page.jsx</code>, quem embrulha é o <code>layout.jsx</code> e os dados são
+buscados pelo próprio componente, que pode ser <code>async</code>.</p>
+<p>Os dois convivem no mesmo projeto — e essa é a boa notícia para quem migra. O Next procura primeiro em
+<code>app</code> e só depois em <code>pages</code>. Isso permite mover uma rota de cada vez, publicar,
+conferir e seguir. O que <em>não</em> é permitido é declarar o mesmo endereço nos dois lugares: se
+<code>pages/produtos.js</code> e <code>app/produtos/page.jsx</code> existem juntos, o build para com um
+erro de rota duplicada.</p>
+
+<pre class="term" data-cwd="~/padaria">$ ls pages
+_app.js  _document.js  index.js  produtos.js  sobre.js
+
+$ ls app
+layout.jsx  page.jsx  produtos
+</pre>
+
+<p>Repare que o projeto da Ana ainda tem os dois: as páginas antigas em <code>pages</code> e uma pasta
+<code>app</code> começada. Enquanto essa mistura durar, cada endereço vem de um lugar diferente — e é por
+isso que a primeira providência é listar quem mora onde. Sem esse inventário, você migra no escuro.</p>
+
+<h2>2. O mapa da tradução</h2>
+<p>A maior parte da migração é substituição direta: um arquivo antigo vira um arquivo novo com o mesmo
+conteúdo, só que com outro nome e outro endereço. As funções de dados são a exceção — elas não têm
+substituto com o mesmo nome, e é aí que mora o trabalho de verdade. A tabela abaixo é a referência para
+consultar com o projeto aberto ao lado.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>No Pages Router</th><th>No App Router</th><th>O que muda</th></tr></thead>
+<tbody>
+<tr><td><code>pages/index.js</code></td><td><code>app/page.jsx</code></td><td>o arquivo passa a se chamar sempre <code>page</code></td></tr>
+<tr><td><code>pages/produtos.js</code></td><td><code>app/produtos/page.jsx</code></td><td>o nome do arquivo vira nome de pasta</td></tr>
+<tr><td><code>pages/produtos/[id].js</code></td><td><code>app/produtos/[id]/page.jsx</code></td><td>o segmento dinâmico vira pasta</td></tr>
+<tr><td><code>pages/_app.js</code></td><td><code>app/layout.jsx</code></td><td>o embrulho precisa devolver <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code></td></tr>
+<tr><td><code>pages/_document.js</code></td><td>o <code>&lt;html&gt;</code> do layout raiz</td><td>deixa de existir como arquivo</td></tr>
+<tr><td><code>getStaticProps</code></td><td>componente <code>async</code></td><td>a busca acontece dentro do componente</td></tr>
+<tr><td><code>getServerSideProps</code></td><td>componente <code>async</code> + <code>dynamic</code></td><td>nada de props: busca direta, a cada pedido</td></tr>
+<tr><td><code>getStaticPaths</code></td><td><code>generateStaticParams</code></td><td>mesma ideia, outro nome e outro formato</td></tr>
+<tr><td><code>next/head</code></td><td><code>export const metadata</code></td><td>o título deixa de ser componente</td></tr>
+<tr><td><code>useRouter</code> de <code>next/router</code></td><td><code>useRouter</code> de <code>next/navigation</code></td><td>mesmo nome, pacote e funções diferentes</td></tr>
+</tbody>
+</table>
+</div>
+<p>Vale sublinhar duas linhas. A primeira é <code>_app.js</code>: no Pages Router ele recebia
+<code>Component</code> e <code>pageProps</code>; no App Router o embrulho recebe <code>children</code> e é
+o único arquivo que devolve o documento inteiro. A segunda é <code>useRouter</code>: o nome não mudou, mas
+o pacote mudou, e essa confusão é responsável por boa parte dos erros de importação em projetos
+migrados.</p>
+
+<p>Traduzir o endereço é a parte que mais confunde no começo, porque o caminho do arquivo virou o caminho
+da URL escrito por dentro. A anatomia do arquivo ajuda a não se perder:</p>
+<dl class="anatomy">
+<dt>app/</dt>
+<dd>A raiz do App Router. Só o que está aqui dentro vira site — a pasta <code>pages</code>, enquanto
+existir, é o outro roteador.</dd>
+<dt>produtos/</dt>
+<dd>A pasta que dá o endereço <code>/produtos</code>. No Pages Router esse nome era um arquivo; aqui é uma
+pasta.</dd>
+<dt>[id]/</dt>
+<dd>O segmento dinâmico: casa com qualquer coisa naquela posição e entrega o valor em
+<code>params.id</code>.</dd>
+<dt>page.jsx</dt>
+<dd>A tela daquele endereço. É o nome reservado que transforma a pasta em rota; sem ele, a pasta só
+existe.</dd>
+</dl>
+
+<h2>3. O que não existe mais</h2>
+<p>Alguns arquivos e funções do Pages Router não têm equivalente no App Router: eles simplesmente saíram.
+<code>pages/_document.js</code> existia para você controlar o <code>&lt;html&gt;</code> e o
+<code>&lt;head&gt;</code> que o Next montava por baixo; agora quem monta esse documento é o
+<code>app/layout.jsx</code>, escrito por você. <code>next/head</code> existia para injetar título e
+metatags de dentro de qualquer componente; agora metadata é uma exportação de objeto em cada página ou
+layout.</p>
+<p><code>getInitialProps</code> também ficou para trás: era a função que rodava nos dois lados e por isso
+vivia cheia de condicionais do tipo “se estou no navegador”. Hoje você escolhe um lado e escreve para ele
+— componente de servidor para dados, componente de cliente para interação. E <code>router.query</code>,
+que devolvia a URL já mastigada, virou duas props separadas: <code>params</code>, para os segmentos
+dinâmicos do endereço, e <code>searchParams</code>, para o que vem depois do ponto de interrogação.</p>
+
+<p>Quando bater a dúvida “e o arquivo que eu usava para isso?”, a resposta quase sempre é: virou parte do
+layout raiz, virou exportação de objeto ou virou prop.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Peça do projeto antigo</th><th>Existe no App Router?</th><th>Para onde foi</th></tr></thead>
+<tbody>
+<tr><td><code>pages/_app.js</code></td><td>não</td><td><code>app/layout.jsx</code>, que recebe <code>children</code></td></tr>
+<tr><td><code>pages/_document.js</code></td><td>não</td><td>o <code>&lt;html&gt;</code> e o <code>&lt;body&gt;</code> do layout raiz</td></tr>
+<tr><td><code>next/head</code></td><td>não</td><td><code>export const metadata</code> ou <code>generateMetadata</code></td></tr>
+<tr><td><code>getInitialProps</code></td><td>não</td><td>busca no componente de servidor ou em componente de cliente</td></tr>
+<tr><td><code>router.query</code></td><td>não</td><td><code>params</code> e <code>searchParams</code>, ambos com <code>await</code></td></tr>
+<tr><td><code>router.pathname</code></td><td>não</td><td><code>usePathname</code>, de <code>next/navigation</code></td></tr>
+</tbody>
+</table>
+</div>
+
+
+<div class="cenario">
+<p class="cen-titulo">O <code>_document.js</code> não tem lugar no <code>app</code></p>
+<p>Quem migra copia o conteúdo de <code>_document.js</code> para o <code>layout.jsx</code>, apaga o
+arquivo antigo e roda o build. O resultado é a mensagem <em>“The root layout must contain &lt;html&gt; and
+&lt;body&gt; tags”</em>. O motivo é simples: no Pages Router o documento era montado pelo Next e você só
+mexia num pedaço; no App Router não existe esse pedaço — o layout raiz é o documento. O conserto é
+escrever <code>&lt;html lang="pt-BR"&gt;&lt;body&gt;…&lt;/body&gt;&lt;/html&gt;</code> com as próprias
+mãos.</p>
+</div>
+
+<h2>4. Os dados: <code>getStaticProps</code> vira <code>await</code></h2>
+<p>No Pages Router, a página era uma função que recebia <code>props</code> prontas e não sabia de onde elas
+vinham: quem buscava era o Next, seguindo a função exportada. No App Router não existe essa etapa
+intermediária. O componente é <code>async</code> e busca o que precisa no próprio corpo, com
+<code>await</code>. O ganho é que o fluxo fica inteiro num lugar só; o preço é que ninguém mais busca por
+você.</p>
+<p>O detalhe traiçoeiro é que o arquivo antigo continua compilando: <code>getStaticProps</code> é apenas
+uma exportação que o App Router <strong>ignora</strong>. O build não reclama, a página abre — só que sem os
+dados, porque a função nunca é chamada. É o tipo de migração que parece pronta até alguém abrir a tela. A
+caixa abaixo reproduce exatamente isso.</p>
+
+<div class="trynext" data-goal="texto:Pão francês">
+<p class="try-task">A página foi migrada, mas os produtos não aparecem: a busca ainda está numa
+<code>getStaticProps</code>, que o App Router não chama. Traga a busca para dentro do componente,
+transforme-o em <code>async</code> e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+async function listarProdutos() {
+  return [{ id: 1, nome: "Pão francês" }, { id: 2, nome: "Café" }];
+}
+
+export async function getStaticProps() {
+  const produtos = await listarProdutos();
+  return { props: { produtos } };
+}
+
+export default function Home() {
+  return &lt;h1&gt;Cardápio da padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Cardápio da padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+async function listarProdutos() {
+  return [{ id: 1, nome: "Pão francês" }, { id: 2, nome: "Café" }];
+}
+
+export default async function Home() {
+  const produtos = await listarProdutos();
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Cardápio da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<p>Se a função antiga era <code>getServerSideProps</code>, a tradução é a mesma, com um acréscimo: o
+componente async já roda no servidor a cada pedido quando a rota depende de dados que mudam — e, se você
+precisa garantir isso numa página que o Next tentaria pré-renderizar, escreva
+<code>export const dynamic = "force-dynamic"</code> no arquivo. Já o <code>revalidate</code> do antigo
+<code>getStaticProps</code> vira <code>export const revalidate = 60</code>, com a mesma ideia de
+revalidação periódica.</p>
+
+<h2>5. A URL: <code>router.query</code> vira <code>params</code></h2>
+<p>No Pages Router, a página dinâmica recebia <code>query</code> dentro das props e você podia ler
+<code>query.id</code> a qualquer momento. No App Router a página recebe <code>params</code>, mas há duas
+diferenças que derrubam migração malfeita. A primeira é que <code>params</code> é uma
+<strong>Promise</strong>: é preciso <code>await</code> antes de ler qualquer propriedade. A segunda é que
+<code>params</code> é somente leitura — não existe “esperar a URL ficar pronta”, porque no servidor a URL
+já chegou pronta.</p>
+<p>Na tradução mecânica, quem lê <code>query.id</code> tende a escrever <code>params.id</code> e seguir
+em frente. O código compila, o build passa e a tela mostra “Produto” sem número. A caixa abaixo mostra o
+antes e o depois com o endereço <code>/produtos/7</code>.</p>
+
+<div class="trynext" data-goal="texto:Produto 7;;rota:/produtos/[id]" data-rota="/produtos/7">
+<p class="try-task">A rota existe, mas a página mostra “Produto” sem o número. Desembrulhe
+<code>params</code> com <code>await</code> e mostre o <code>7</code>. Lembre que o componente precisa ser
+<code>async</code> para poder esperar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/[id]/page.jsx
+export default function Produto({ params }) {
+  const { id } = params;
+  return &lt;h1&gt;Produto {id}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Produto {id}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>A mensagem <em>“params should be awaited before using its properties”</em> é a companheira desse erro.
+Nas versões de transição ela vinha como aviso no terminal; nas atuais, o valor simplesmente não está lá e a
+página abre com espaços em branco. O conserto tem duas linhas: declare o componente como
+<code>async</code> e escreva <code>const { id } = await params</code>. Se você precisa da URL em um
+componente de cliente, o caminho é outro: <code>useParams</code> de <code>next/navigation</code>, que
+devolve o objeto pronto — sem <code>await</code>, porque ali não há servidor esperando.</p>
+
+<h2>6. O embrulho: de <code>_app</code> e <code>_document</code> para um layout raiz</h2>
+<p>No projeto antigo da padaria, o cabeçalho vivia em <code>pages/_app.js</code>, o idioma e as fontes viviam
+em <code>pages/_document.js</code> e as duas coisas se encontravam no navegador. No App Router existe um
+arquivo só para as duas funções: <code>app/layout.jsx</code>. Ele recebe <code>children</code>, devolve o
+documento completo e é obrigatório — toda rota precisa de um layout raiz acima dela.</p>
+<p>Por isso a migração de <code>_app.js</code> não é um copiar e colar. O conteúdo do arquivo antigo
+geralmente devolve um <code>&lt;div&gt;</code> ou um fragmento, porque o documento era responsabilidade do
+Next. Trazido assim para o App Router, ele para o build com a mensagem das tags de documento. A caixa
+abaixo é esse caso, com a solução ao lado.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria">
+<p class="try-task">O embrulho migrado devolve uma <code>&lt;div&gt;</code>, como fazia o
+<code>_app.js</code>. O build recusa o layout raiz. Escreva o documento com
+<code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>, mantendo o cabeçalho da padaria, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;div className="embrulho"&gt;
+      &lt;header&gt;Padaria da Ana&lt;/header&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The root layout must contain &lt;html&gt; and &lt;body&gt; tags.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>7. Metadados: <code>next/head</code> vira <code>metadata</code></h2>
+<p>O <code>next/head</code> era um componente que você colocava dentro da página para injetar
+<code>&lt;title&gt;</code> e metatags. No App Router, isso vira uma exportação de objeto chamada
+<code>metadata</code>, declarada fora do componente, e o Next a transforma no <code>&lt;head&gt;</code> do
+documento. O título do layout vale para todas as páginas; o da página substitui o do layout. Para título
+que depende de dado — o nome do produto — existe <code>generateMetadata</code>, uma função
+<code>async</code> que recebe as mesmas <code>params</code>.</p>
+<pre class="syntax">// app/produtos/[id]/page.jsx
+export async function generateMetadata({ params }) {
+  const { id } = await params;
+  return { title: "Produto " + id + " | Padaria da Ana" };
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Produto {id}&lt;/h1&gt;;
+}</pre>
+<p>Duas armadilhas comuns nessa troca. A primeira é deixar o <code>next/head</code> no arquivo migrado: ele
+não é um erro de compilação, mas também não faz nada — o título simplesmente não aparece. A segunda é
+declarar <code>metadata</code> dentro de um arquivo com <code>"use client"</code>: componentes de cliente
+não podem exportar metadata. Quando o componente precisa de estado, separe: o metadata fica na página (que
+é de servidor) e a parte interativa vira um componente de cliente importado por ela.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que você quer</th><th>Como se escreve</th><th>Onde declarar</th></tr></thead>
+<tbody>
+<tr><td>título fixo da aba</td><td><code>export const metadata = { title: "Produtos | Padaria da Ana" }</code></td><td>na página, ou no layout como padrão</td></tr>
+<tr><td>título que depende da URL</td><td><code>generateMetadata</code> <code>async</code>, com <code>await params</code></td><td>na página dinâmica</td></tr>
+<tr><td>descrição para o buscador</td><td>a chave <code>description</code> dentro do objeto</td><td>na página; o layout serve de herança</td></tr>
+<tr><td>ícone e imagem de compartilhamento</td><td>as chaves <code>icons</code> e <code>openGraph</code></td><td>no layout raiz</td></tr>
+</tbody>
+</table>
+</div>
+
+
+<h2>8. O que continua igual</h2>
+<p>A boa notícia da migração é o tamanho da lista que não muda. JSX continua JSX: as mesmas tags, as mesmas
+chaves, o mesmo <code>className</code>. Componentes continuam funções que devolvem a tela, e props
+continuam sendo o que se passa de um para o outro. O <code>&lt;Link&gt;</code> de <code>next/link</code>
+continua existindo com a mesma ideia — navegar sem recarregar —, só que agora aceita <code>href</code>
+comum e não exige mais a etiqueta <code>&lt;a&gt;</code> dentro.</p>
+<p>CSS Modules, <code>public/</code>, <code>next.config.js</code>, <code>package.json</code> e a estrutura
+de dependências continuam iguais. Imagens vindas de <code>public/</code> continuam funcionando. E o
+<code>fetch</code> continua sendo <code>fetch</code>: o que muda é onde você o chama. Por isso uma
+migração bem feita parece chata de ler no diff: muitos arquivos mudam de lugar e quase nenhum muda de
+conteúdo.</p>
+<p>Há, porém, uma diferença de comportamento que pega todo mundo: no Pages Router, todo componente rodava
+no navegador, e um <code>useState</code> no meio da página funcionava. No App Router, todo componente é de
+servidor por padrão, e ganchos de estado exigem <code>"use client"</code> na primeira linha do arquivo. Na
+migração, isso significa separar as páginas que só mostram dados (servidor) das que têm botão, formulário
+ou contador (cliente).</p>
+
+<div class="cenario">
+<p class="cen-titulo">A rota antiga e a nova brigam pelo mesmo endereço</p>
+<p>A Ana migrou <code>pages/produtos.js</code> para <code>app/produtos/page.jsx</code> e esqueceu de apagar
+o arquivo antigo. O build para com uma mensagem de conflito de rota: o mesmo caminho resolvido nos dois
+roteadores. O conserto é escolher um dono para o endereço — e, enquanto a migração não termina, o jeito
+seguro é mover a rota antiga de volta só depois de conferir a nova no navegador.</p>
+</div>
+
+<h2>9. Roteiro: migrar sem fechar a padaria</h2>
+<p>A ordem importa mais do que a pressa. Comece pelo layout raiz, porque tudo depende dele; depois mova as
+rotas estáticas, que não têm parâmetro; depois as dinâmicas, que exigem <code>params</code>; por último os
+metadados e os componentes de cliente. Publique entre as etapas: cada publicação é uma chance de descobrir
+um problema com o site ainda de pé, em vez de descobrir tudo de uma vez.</p>
+<pre class="term" data-cwd="~/padaria">$ npm run build
+
+  ▲ Next.js 16.4.6
+ ✓ Compiled successfully in 2038ms
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /produtos
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Ordem</th><th>O que fazer</th><th>Como conferir</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>criar <code>app/layout.jsx</code> com <code>&lt;html&gt;</code>, <code>&lt;body&gt;</code> e o cabeçalho que estava no <code>_app.js</code></td><td>uma página simples abre com o cabeçalho em volta</td></tr>
+<tr><td>2</td><td>mover as páginas estáticas, uma por vez, e apagar o arquivo antigo da mesma rota</td><td>a tabela do build mostra a rota uma vez só</td></tr>
+<tr><td>3</td><td>mover as rotas com <code>[id]</code> e trocar <code>query</code> por <code>await params</code></td><td>abrir a URL com número e ver o número na tela</td></tr>
+<tr><td>4</td><td>traduzir as funções de dados para busca dentro do componente <code>async</code></td><td>a lista aparece com os mesmos itens de antes</td></tr>
+<tr><td>5</td><td>trocar <code>next/head</code> por <code>metadata</code> e marcar com <code>"use client"</code> o que tem interação</td><td>o título da aba muda por página e os botões respondem</td></tr>
+</tbody>
+</table>
+</div>
+<p>O último passo é apagar a pasta <code>pages</code> — e só depois de o build não listar nenhuma rota que
+venha dela. Enquanto ela existir, alguém vai editar o arquivo errado. Um projeto com as duas pastas é um
+projeto com duas verdades, e a segunda verdade sempre aparece no dia em que você menos quer. Quando a
+migração estiver de pé, a leitura obrigatória antes de publicar é o guia de
+<a href="ref-deploy.html">deploy</a>: build, variáveis de ambiente e conferência depois do envio.</p>
+
+<h2>10. Os erros da migração</h2>
+<p>Quase todos os tropeços vêm de importar do pacote antigo. <code>useRouter</code> de
+<code>next/router</code> não existe no App Router; o equivalente mora em <code>next/navigation</code> e
+tem métodos diferentes — <code>push</code>, <code>replace</code>, <code>back</code> e
+<code>refresh</code>, sem <code>pathname</code> nem <code>query</code> no retorno. Quem precisa do caminho
+atual usa <code>usePathname</code>; quem precisa dos parâmetros usa <code>useParams</code>.</p>
+<p>Os outros erros comuns são de comportamento. Gancho de estado ou de efeito em componente de servidor
+para com a mensagem que fala de “Client Component”. <code>getStaticProps</code> ignorado faz a página abrir
+sem dados. <code>params</code> sem <code>await</code> faz o valor sumir. <code>next/head</code> esquecido
+faz o título não aparecer. Nenhum deles é difícil: todos avisam de algum jeito, no terminal ou na tela.</p>
+<p>Uma dica de leitura: quando o erro citar um pacote antigo — <code>next/router</code>,
+<code>next/head</code>, <code>next/legacy</code> —, o problema é de importação; quando citar o arquivo e a
+linha, o problema é de sintaxe. São duas buscas diferentes, e saber qual das duas fazer economiza a
+tarde.</p>
+
+<div class="cenario">
+<p class="cen-titulo">“useRouter is not exported from next/router” ou simplesmente nada acontece</p>
+<p>O arquivo foi migrado, o botão de voltar chama <code>router.push("/produtos")</code> — e nada. Trocar o
+import para <code>next/navigation</code> resolve o nome, mas o componente também precisa ser de cliente: em
+componente de servidor, gancho não roda. Migrar navegação é, quase sempre, migrar duas coisas ao mesmo
+tempo: o import e a marcação <code>"use client"</code>.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a tradução do arquivo antigo</p>
+<div class="ex-code">// pages/produtos/[id].js vira app/produtos/[id]/<input data-answer="page.jsx">
+
+export default async function Produto({ params }) {
+  const { id } = await <input data-answer="params">;
+  return "Produto " + id;
+}
+
+// o título que estava em next/head vira:
+export const <input data-answer="metadata"> = { title: "Produto | Padaria da Ana" };</div>
+<p class="ex-dica">Dica: os três nomes são os que substituem o Pages Router — o arquivo reservado da tela,
+a prop que carrega os segmentos da URL e a exportação que descreve o <code>&lt;head&gt;</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que acontece com um <code>getStaticProps</code>
+exportado de <code>app/page.jsx</code>?</p>
+<label><input type="radio" name="q1"> roda no build e vira props do componente</label>
+<label><input type="radio" name="q1"> é ignorado: ninguém chama, e a página abre sem os dados</label>
+<label><input type="radio" name="q1"> dá erro de compilação e derruba o build</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O antigo <code>query.id</code> do Pages Router chega no
+App Router como…</p>
+<label><input type="radio" name="q2"> <code>props.query.id</code>, igual a antes</label>
+<label><input type="radio" name="q2"> <code>useRouter().pathname.id</code></label>
+<label><input type="radio" name="q2"> <code>(await params).id</code>, dentro de um componente async</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Para que serve o <code>app/layout.jsx</code> na
+migração?</p>
+<label><input type="radio" name="q3"> substitui o <code>_app.js</code> e o <code>_document.js</code>, devolvendo o documento completo</label>
+<label><input type="radio" name="q3"> guarda as funções <code>getStaticProps</code> de todas as páginas</label>
+<label><input type="radio" name="q3"> declara as rotas dinâmicas do site</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Migrar do Pages Router é traduzir arquivo por arquivo, não reescrever o site: os dois roteadores
+convivem, e o Next procura primeiro em <code>app</code>. O mapa é curto — <code>pages/index.js</code> vira
+<code>app/page.jsx</code>, <code>pages/_app.js</code> vira <code>app/layout.jsx</code>,
+<code>_document.js</code> desaparece dentro do layout raiz e <code>getStaticProps</code> morre no lugar
+onde nasce o componente <code>async</code> que busca os dados com <code>await</code>.
+<code>getServerSideProps</code> vira busca direta (com <code>dynamic</code>, se precisar),
+<code>getStaticPaths</code> vira <code>generateStaticParams</code> e <code>next/head</code> vira
+<code>export const metadata</code>. A URL chega por <code>params</code>, que é uma Promise: sempre
+<code>await</code>. Navegação muda de pacote: <code>next/navigation</code>, com
+<code>usePathname</code> e <code>useParams</code> no lugar de <code>query</code>. Interação exige
+<code>"use client"</code>, porque agora todo componente é de servidor por padrão. E o roteiro que mantém a
+padaria aberta é: layout, estáticas, dinâmicas, dados, metadados — publicando entre cada passo e apagando
+<code>pages</code> só no fim.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

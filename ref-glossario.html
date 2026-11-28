@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glossário | Guia Next.js</title>
+<meta name="description" content="Glossário do Next.js em português: rota, página, layout, children, params, slug, metadata, SSG, SSR e ISR explicados com a padaria da Ana e exemplos que rodam.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>O <span class="hl">Glossário</span> do Next.js</h1>
+<p class="intro">A Ana já escreveu a primeira página da padaria, já viu a tabela de rotas e já apertou
+“Rodar” em várias caixas deste guia. Mesmo assim, quando abre a documentação, metade das frases parece
+outra língua: <em>segmento dinâmico</em>, <em>Server Component</em>, <em>slug</em>, <em>ISR</em>. Este
+glossário existe para isso. São os verbetes que aparecem nas aulas, cada um com uma definição curta, um
+exemplo com o projeto da padaria e uma pista de onde você o encontra na prática. Consulta rápida: procure
+a palavra, leia duas linhas e volte ao que estava fazendo.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O significado dos termos que mais aparecem nas aulas, em ordem alfabética.</li>
+  <li>A anatomia de um endereço: domínio, segmento, parâmetro dinâmico e query string.</li>
+  <li>A diferença entre rota, página e componente — as três palavras que todo mundo troca.</li>
+  <li>O que é um <em>slug</em> e por que ele vira colchetes no nome da pasta.</li>
+  <li>O que é a prop <code>children</code> e por que sem ela o layout não mostra nada.</li>
+  <li>Como descobrir a versão do projeto antes de acreditar num verbete de tutorial antigo.</li>
+</ul>
+</div>
+
+<h2>1. Como usar este glossário</h2>
+<p>Um glossário não é uma aula: é uma ferramenta de consulta. A ideia é que você não precise reler um
+capítulo inteiro para lembrar o que significa <code>params</code>. Por isso cada verbete segue o mesmo
+formato curto: o termo, o que ele quer dizer em uma frase, um exemplo com a padaria e onde ele aparece no
+dia a dia. Quando o verbete precisar de mais do que isso, ele aponta a aula em que o assunto é desenvolvido
+com calma.</p>
+<p>Há uma convenção que vale combinar antes de começar. Os termos do Next são em inglês — <em>page</em>,
+<em>layout</em>, <em>build</em> — e traduzir tudo deixaria o texto diferente da documentação oficial, o que
+atrapalha na hora de pesquisar. Então a regra da casa é: <strong>o termo fica em inglês, a explicação é em
+português</strong>. Você vai ver “o <em>build</em> é a compilação do projeto”, e não “a construição”.</p>
+<p>Outra convenção: os verbetes falam do App Router, o Next moderno, aquele em que as rotas moram na pasta
+<code>app</code>. Se o projeto que você abriu usa a pasta <code>pages</code>, ele é da geração anterior —
+os termos mudam um pouco, e o guia de <a href="ref-migracao-pages.html">migrar do Pages Router</a> explica
+a tradução termo por termo.</p>
+
+<h2>2. A anatomia de um endereço</h2>
+<p>Boa parte dos verbetes descreve pedaços de uma URL. Antes de entrar nas letras, vale ver o endereço da
+padaria desmontado: cada pedaço tem um nome, e os nomes são os mesmos que aparecem nos arquivos e nas
+conversas.</p>
+<dl class="anatomy">
+<dt>loja.test</dt>
+<dd>O <strong>domínio</strong>: a etiqueta que o DNS traduz para o número do servidor. Você não escreve
+isso nos arquivos; está na hospedagem.</dd>
+<dt>produtos</dt>
+<dd>O <strong>segmento estático</strong>: um pedaço de texto fixo do caminho. Vira o nome de uma pasta
+dentro de <code>app</code>.</dd>
+<dt>[id]</dt>
+<dd>O <strong>segmento dinâmico</strong>: casa com qualquer valor naquela posição e entrega o que chegou
+em <code>params.id</code>.</dd>
+<dt>?cor=azul</dt>
+<dd>A <strong>query string</strong>: o que vem depois do ponto de interrogação. Não muda a rota; chega na
+prop <code>searchParams</code>.</dd>
+</dl>
+<p>Na prática, você vê esses nomes na tabela que o <code>build</code> imprime: cada linha é uma rota, e o
+símbolo da frente diz como ela é entregue. Ler essa tabela é o primeiro exercício de vocabulário do guia.</p>
+<pre class="term" data-cwd="~/padaria">$ npm run build
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /produtos
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>Aqui já aparecem quatro verbetes: <strong>rota</strong> é cada linha; <strong>estática</strong> é o que
+o símbolo <code>○</code> marca; <strong>dinâmica</strong> é o que o <code>ƒ</code> marca; e
+<strong>pré-renderizar</strong> é o trabalho de montar o HTML antes de alguém pedir. Guarde essa imagem,
+porque ela volta em quase todo verbete deste glossário.</p>
+
+<h2>3. De A a C: os termos do primeiro dia</h2>
+<p>Estes são os que aparecem antes de qualquer código: o nome do roteador, o nome da pasta, o comando que
+compila e as duas palavras que descrevem componentes. Se você só puder decorar uma linha daqui, decore a
+diferença entre Server Component e Client Component — ela explica metade dos erros de iniciante.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Termo</th><th>O que é</th><th>Onde você vê</th></tr></thead>
+<tbody>
+<tr><td><strong>App Router</strong></td><td>o roteador do Next moderno, baseado na pasta <code>app</code></td><td>na estrutura do projeto e na tabela de rotas</td></tr>
+<tr><td><strong>app/</strong></td><td>a pasta onde cada subpasta vira endereço</td><td>na raiz do projeto</td></tr>
+<tr><td><strong>build</strong></td><td>a compilação de tudo: confere as convenções e grava <code>.next</code></td><td>em <code>npm run build</code></td></tr>
+<tr><td><strong>cache</strong></td><td>resultado guardado para não refazer o mesmo trabalho</td><td>na segunda visita à mesma página</td></tr>
+<tr><td><strong>children</strong></td><td>a prop que carrega o conteúdo que o layout embrulha</td><td>dentro do <code>layout.jsx</code></td></tr>
+<tr><td><strong>Client Component</strong></td><td>componente que roda no navegador; começa com <code>"use client"</code></td><td>em arquivos com botão, estado ou efeito</td></tr>
+<tr><td><strong>componente</strong></td><td>função que devolve a tela em JSX</td><td>em todo <code>page.jsx</code> e <code>layout.jsx</code></td></tr>
+<tr><td><strong>convenção</strong></td><td>nome de arquivo que o Next reconhece sem configuração</td><td><code>page</code>, <code>layout</code>, <code>loading</code>, <code>not-found</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Vale entender por que <em>convenção</em> é um verbete e não um detalhe. O Next não pergunta nada: ele
+olha o nome do arquivo. <code>page.jsx</code> vira tela, <code>layout.jsx</code> vira embrulho,
+<code>cafe.jsx</code> não vira nada. Isso significa que criar um arquivo com nome inventado dentro de
+<code>app</code> nunca dá erro — a rota simplesmente não existe, e você perde meia hora procurando o
+problema no lugar errado. Antes de investigar o código, confira o nome do arquivo e o nome da pasta.</p>
+
+<h2>4. De D a L: dados, embrulhos e links</h2>
+<p>Aqui entram os verbetes que descrevem o que o Next faz sozinho a partir de um nome de arquivo. O padrão
+se repete: você não configura nada, só cria o arquivo com o nome certo na pasta certa. <em>Dynamic</em>,
+<em>generateStaticParams</em> e <em>revalidate</em> são as três palavras que decidem se uma página é
+montada uma vez ou a cada visita.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Termo</th><th>O que é</th><th>Onde você vê</th></tr></thead>
+<tbody>
+<tr><td><strong>dynamic</strong></td><td>rota montada a cada pedido, marcada com <code>ƒ</code></td><td>em rotas com <code>[param]</code> ou com <code>export const dynamic = "force-dynamic"</code></td></tr>
+<tr><td><strong>generateMetadata</strong></td><td>função <code>async</code> que devolve o título a partir da URL</td><td>em páginas dinâmicas que mudam de título</td></tr>
+<tr><td><strong>generateStaticParams</strong></td><td>a lista de valores que o build deve pré-gerar para uma rota com colchetes</td><td>em <code>page.jsx</code> de rotas dinâmicas</td></tr>
+<tr><td><strong>layout.jsx</strong></td><td>o embrulho que aparece em todas as rotas abaixo dele</td><td>na raiz de <code>app</code> e em subpastas</td></tr>
+<tr><td><strong>loading.jsx</strong></td><td>a tela de espera mostrada enquanto a rota carrega</td><td>dentro de uma pasta de rota</td></tr>
+<tr><td><strong>Link</strong></td><td>o componente de <code>next/link</code> que navega sem recarregar a página</td><td>em menus e listas de produtos</td></tr>
+</tbody>
+</table>
+</div>
+<p>Dois desses verbetes costumam ser confundidos porque os dois falam de páginas prontas.
+<strong>generateStaticParams</strong> responde “quais valores existem?” — é a lista que o build usa para
+gerar um HTML por produto. <strong>revalidate</strong> responde “por quanto tempo esse HTML vale?” — é o
+prazo depois do qual o Next refaz a página sem esperar o próximo build. Uma decide a quantidade; a outra
+decide a validade. Um cardápio com vinte produtos e preço que muda ao meio-dia precisa das duas coisas.</p>
+
+<h2>5. De M a R: metadados, páginas e rotas</h2>
+<p>Esta faixa tem os verbetes mais consultados do guia. <em>Metadata</em> substituiu o antigo
+<code>next/head</code>; <em>params</em> substituiu o <code>router.query</code>; <em>route handler</em>
+substituiu a pasta <code>pages/api</code>. Quando um tutorial antigo cita um nome que você não encontra no
+projeto, a tradução está provavelmente nesta tabela.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Termo</th><th>O que é</th><th>Onde você vê</th></tr></thead>
+<tbody>
+<tr><td><strong>metadata</strong></td><td>objeto exportado com título, descrição e ícones da página</td><td>em <code>export const metadata = { … }</code></td></tr>
+<tr><td><strong>next.config.js</strong></td><td>as configurações do projeto</td><td>na raiz, ao lado de <code>package.json</code></td></tr>
+<tr><td><strong>page.jsx</strong></td><td>a tela de um endereço; sem ele a pasta não tem página</td><td>em cada pasta de rota</td></tr>
+<tr><td><strong>params</strong></td><td>a prop com os segmentos dinâmicos da URL; é uma Promise</td><td>em <code>const { id } = await params</code></td></tr>
+<tr><td><strong>pré-renderizar</strong></td><td>montar o HTML antes do pedido, no build</td><td>nas rotas marcadas com <code>○</code></td></tr>
+<tr><td><strong>revalidate</strong></td><td>quantos segundos uma página estática vale antes de ser refeita</td><td>em <code>export const revalidate = 60</code></td></tr>
+<tr><td><strong>Route Handler</strong></td><td>arquivo <code>route.js</code> que responde HTTP em vez de desenhar tela</td><td>em <code>app/api/…/route.js</code></td></tr>
+<tr><td><strong>rota</strong></td><td>um endereço do site, do tipo <code>/produtos</code></td><td>na tabela do build e no menu</td></tr>
+</tbody>
+</table>
+</div>
+<p>Uma dúvida que aparece junto com <strong>Route Handler</strong>: quando responder JSON em vez de desenhar
+tela? A regra é simples. Se quem vai consumir a resposta é uma pessoa, no navegador, você quer uma página.
+Se quem vai consumir é outro programa — o aplicativo do caixa da padaria, um serviço de pagamento, o
+monitor do deploy —, você quer um Route Handler em <code>route.js</code>, que devolve dados e status HTTP,
+sem layout em volta. Os dois podem viver no mesmo projeto, em endereços diferentes.</p>
+
+<h2>6. De S a Z: servidor, slug e streaming</h2>
+<p>O último bloco reúne as siglas e os termos que mais assustam. Nenhum deles é complicado: SSG, SSR e ISR
+são três respostas para a mesma pergunta — <em>quando este HTML foi montado?</em> E <em>slug</em> é só o
+nome elegante do pedaço de texto que identifica uma coisa na URL.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Termo</th><th>O que é</th><th>Onde você vê</th></tr></thead>
+<tbody>
+<tr><td><strong>searchParams</strong></td><td>a prop com a query string; também é uma Promise</td><td>em <code>await searchParams</code>, dentro da página</td></tr>
+<tr><td><strong>Server Component</strong></td><td>o padrão do App Router: roda no servidor e não tem estado</td><td>em toda página que não começa com <code>"use client"</code></td></tr>
+<tr><td><strong>slug</strong></td><td>o texto curto e legível que identifica um recurso na URL</td><td><code>/produtos/pao-frances</code></td></tr>
+<tr><td><strong>[...slug]</strong></td><td>segmento coringa que captura vários pedaços do caminho</td><td>em pastas com três pontos entre colchetes</td></tr>
+<tr><td><strong>SSG</strong></td><td><em>static site generation</em>: HTML montado no build</td><td>nas rotas com <code>○</code></td></tr>
+<tr><td><strong>SSR</strong></td><td><em>server-side rendering</em>: HTML montado a cada pedido</td><td>nas rotas com <code>ƒ</code></td></tr>
+<tr><td><strong>ISR</strong></td><td><em>incremental static regeneration</em>: estático que se refaz de tempo em tempo</td><td>em páginas com <code>revalidate</code></td></tr>
+<tr><td><strong>streaming</strong></td><td>enviar o HTML em pedaços, começando pelo que já está pronto</td><td>em páginas com <code>Suspense</code></td></tr>
+<tr><td><strong>Suspense</strong></td><td>o componente do React que mostra um substituto enquanto algo carrega</td><td>em volta de listas que buscam dados</td></tr>
+</tbody>
+</table>
+</div>
+<p>Para não misturar as três siglas, use a imagem da padaria. <strong>SSG</strong> é o cardápio impresso na
+gráfica: sai igual para todo mundo e já está pronto quando o cliente chega. <strong>SSR</strong> é a lousa
+escrita na hora, a cada pedido: sempre atual, mas alguém precisa escrever antes de mostrar.
+<strong>ISR</strong> é o cardápio impresso que volta para a gráfica a cada hora — quase sempre rápido, e
+nunca absurdamente velho. Todas as três entregam HTML; o que muda é o momento em que ele é montado.</p>
+
+<h2>7. Rota, página e componente: os três que se confundem</h2>
+<p>Quase todo iniciante usa essas três palavras como sinônimo, e isso atrapalha na hora de procurar o
+problema. <strong>Rota</strong> é um endereço: <code>/produtos</code>. <strong>Página</strong> é o arquivo
+reservado que desenha aquele endereço: <code>page.jsx</code>. <strong>Componente</strong> é qualquer função
+que devolve JSX — inclusive a página, inclusive o layout, inclusive um cartão de produto que você escreveu
+num arquivo separado.</p>
+<p>A confusão fica cara quando alguém cria <code>app/produtos.jsx</code>, com o componente certo e o
+conteúdo certo, e não entende por que a rota não existe. O arquivo é um componente válido, mas não é uma
+página: o Next só reconhece o nome <code>page</code>. A caixa abaixo mostra o erro e o conserto — repare que
+o conteúdo do componente não muda nada, só o lugar onde ele mora.</p>
+
+<div class="trynext" data-goal="rota:/produtos;;texto:Pão francês" data-rota="/produtos">
+<p class="try-task">O componente dos produtos existe, mas foi criado como arquivo solto em
+<code>app/produtos.jsx</code> — então a rota <code>/produtos</code> não aparece na tabela. Mova a página
+para o lugar que o Next reconhece e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês, R$ 14,00 o quilo&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês, R$ 14,00 o quilo&lt;/h1&gt;;
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A palavra “página” em dois roteadores</p>
+<p>Num projeto com <code>pages</code>, “página” é qualquer arquivo daquela pasta: <code>pages/sobre.js</code>
+já é uma página. Num projeto com <code>app</code>, “página” é só o arquivo chamado <code>page.jsx</code>
+dentro de uma pasta de rota. Se você leu um tutorial que diz “crie uma página em
+<code>pages/produtos.js</code>” e tentou repetir no projeto novo, o resultado é um componente que existe e
+uma rota que não existe.</p>
+</div>
+
+<h2>8. “Slug”: o pedaço da URL que muda</h2>
+<p><em>Slug</em> é o nome curto e legível que identifica um recurso dentro de um endereço. Em
+<code>/produtos/pao-frances</code>, o slug é <code>pao-frances</code>. Ele existe para que a URL seja
+legível e memorizável, em vez de um número. No Next, o slug vira colchetes no nome da pasta:
+<code>app/produtos/[slug]/page.jsx</code> — e o valor que chegou aparece em <code>params.slug</code>.</p>
+<p>Quando a URL pode ter mais de um pedaço depois de <code>/produtos/</code>, como
+<code>/produtos/paes/pao-frances</code>, o segmento leva três pontos: <code>[...slug]</code>. O nome disso é
+<strong>catch-all</strong>, “pega tudo”. E aqui aparece a pegadinha do verbete: nesse caso
+<code>params.slug</code> não é texto, é uma <strong>lista</strong> — cada pedaço do caminho em uma posição.
+Quem esquece disso vê a página escrever <code>paespao-frances</code>, tudo grudado.</p>
+
+<div class="trynext" data-goal="rota:/produtos/[...slug];;texto:Categoria paes/pao-frances" data-rota="/produtos/paes/pao-frances">
+<p class="try-task">O endereço tem dois pedaços depois de <code>/produtos/</code>. A página já usa o
+catch-all, mas escreve a lista de <code>slug</code> direto na tela, sem separador. Junte os pedaços com
+barra e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/[...slug]/page.jsx
+export default async function Categoria({ params }) {
+  const { slug } = await params;
+  return &lt;h1&gt;Categoria {slug}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /produtos/[...slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/[...slug]/page.jsx
+export default async function Categoria({ params }) {
+  const { slug } = await params;
+  return &lt;h1&gt;Categoria {slug.join("/")}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>9. “Children”: o verbete que explica o layout</h2>
+<p><code>children</code> é a prop mais importante do Next e a mais fácil de esquecer. Ela carrega o conteúdo
+que o layout embrulha: quando o Next monta <code>/produtos</code>, ele chama o layout raiz e passa, na prop
+<code>children</code>, a página de produtos. Se o layout não reservar um lugar para <code>{children}</code>,
+o embrulho aparece e o conteúdo não — a página existe, roda sem erro, e não mostra nada.</p>
+<p>Guarde a imagem: layout é moldura, <code>children</code> é o quadro. Sem quadro na moldura, você vê a
+parede. O mesmo vale para layouts aninhados: cada um recebe o filho imediato, e a página só aparece no fim
+da corrente.</p>
+
+<div class="trynext" data-goal="texto:Pão quentinho às 6h">
+<p class="try-task">O layout raiz está sem o lugar da página: o cabeçalho aparece e o conteúdo some. Coloque
+<code>{children}</code> dentro do <code>&lt;body&gt;</code> e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Pão quentinho às 6h&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Pão quentinho às 6h&lt;/h1&gt;;
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">“A página está vazia e nenhum erro aparece”</p>
+<p>Antes de suspeitar do banco, da consulta ou do cache, olhe o layout raiz. Se ele devolve
+<code>&lt;html&gt;</code> e <code>&lt;body&gt;</code> com o cabeçalho, o rodapé e o menu, mas sem
+<code>{children}</code> em lugar nenhum, o conteúdo foi montado e jogado fora. É o único caso do guia em
+que o site “funciona” e não mostra a página: nenhum erro, nenhum aviso, só o embrulho.</p>
+</div>
+
+<h2>10. Como consultar um termo novo sem se perder</h2>
+<p>Três hábitos resolvem quase toda dúvida de vocabulário. O primeiro é procurar o termo <em>no projeto</em>
+antes de procurar na internet: se a aula falou de <code>params</code>, veja onde ele aparece nos seus
+arquivos. O segundo é desconfiar da idade do texto: um tutorial de 2021 fala de <code>getStaticProps</code>,
+de <code>_app.js</code> e de <code>next/head</code>; nada disso é erro, mas nada disso é o que você tem na
+mão hoje.</p>
+<p>O terceiro hábito é conferir a versão do projeto, porque os verbetes mudam com ela. Rode o comando
+abaixo na pasta da padaria: ele mostra a versão do Next instalada. Com esse número, você sabe se a
+documentação que está lendo é a mesma do seu projeto — e evita perder a tarde tentando usar um recurso que
+ainda não existe ali.</p>
+<pre class="term" data-cwd="~/padaria">$ npm ls next
+
+padaria@0.1.0 /home/ana/padaria
+└── next@16.4.6
+</pre>
+<p>Com a versão na mão, a ordem de consulta é sempre a mesma: este glossário para lembrar o significado, a
+aula específica para entender o mecanismo, a documentação oficial para o caso raro. O glossário não
+substitui a aula — ele devolve você para a aula em quinze segundos, que é o que você precisa quando está no
+meio de um arquivo e esqueceu o nome de uma coisa.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O verbete que o tutorial ensina já não existe</p>
+<p>Você procura “buscar dados no Next” e encontra <code>getServerSideProps</code>, tenta usar no
+<code>app/page.jsx</code>, e o build não reclama — a página simplesmente abre sem os dados, porque a função
+não é chamada. É o sintoma clássico de vocabulário fora de época. Quando um termo não aparecer em nenhuma
+tabela deste glossário, a resposta provavelmente é: ele é do Pages Router, e a tradução está no guia de
+<a href="ref-migracao-pages.html">migração</a>.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete os verbetes com o nome do arquivo ou da prop</p>
+<div class="ex-code">app/produtos/<input data-answer="page.jsx">      « a tela do endereço /produtos
+
+app/layout.jsx
+  &lt;body&gt;{<input data-answer="children">}&lt;/body&gt;   « o lugar onde a página entra
+
+app/produtos/[id]/page.jsx
+  const { id } = await <input data-answer="params">;   « os segmentos dinâmicos da URL</div>
+<p class="ex-dica">Dica: são os três nomes que mais aparecem nas aulas — o arquivo que vira tela, a prop que
+o layout embrulha e a prop que carrega o que veio na URL.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Em <code>/produtos/pao-frances</code>, qual é o
+<em>slug</em>?</p>
+<label><input type="radio" name="q1"> <code>produtos</code></label>
+<label><input type="radio" name="q1"> <code>pao-frances</code></label>
+<label><input type="radio" name="q1"> <code>loja.test</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Um layout raiz sem <code>{children}</code> produz qual
+resultado?</p>
+<label><input type="radio" name="q2"> erro de build com a mensagem de prop faltando</label>
+<label><input type="radio" name="q2"> a página aparece duas vezes</label>
+<label><input type="radio" name="q2"> o embrulho aparece e o conteúdo da página não</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O símbolo <code>ƒ</code> na tabela do build indica que a
+rota…</p>
+<label><input type="radio" name="q3"> é montada a cada pedido, no servidor</label>
+<label><input type="radio" name="q3"> foi montada no build e nunca muda</label>
+<label><input type="radio" name="q3"> está com erro e não vai ao ar</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O glossário é a ferramenta de consulta do guia: termo em inglês, explicação em português, exemplo com a
+padaria. Um endereço tem domínio, segmentos estáticos, segmentos dinâmicos entre colchetes e query string
+depois do ponto de interrogação. <strong>Rota</strong> é o endereço, <strong>página</strong> é o
+<code>page.jsx</code> que o desenha e <strong>componente</strong> é qualquer função que devolve JSX — por
+isso <code>app/produtos.jsx</code> não cria a rota <code>/produtos</code>. <strong>Slug</strong> é o pedaço
+legível da URL e, em <code>[...slug]</code>, chega como lista: junte com <code>join("/")</code>.
+<strong>Children</strong> é a prop que o layout embrulha; sem ela, a moldura aparece sem o quadro.
+<strong>Params</strong> e <strong>searchParams</strong> são Promises e pedem <code>await</code>;
+<strong>metadata</strong> substituiu <code>next/head</code>. SSG é HTML feito no build (<code>○</code>), SSR
+é HTML feito a cada pedido (<code>ƒ</code>) e ISR é o estático que se refaz com <code>revalidate</code>. Na
+dúvida, confira a versão com <code>npm ls next</code> e volte para a aula do assunto.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

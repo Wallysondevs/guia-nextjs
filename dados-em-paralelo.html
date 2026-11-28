@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buscas em paralelo | Guia Next.js</title>
+<meta name="description" content="Buscas em paralelo: por que dois awaits seguidos somam tempo, como o Promise.all junta consultas independentes, a armadilha do await no map e o allSettled que segura a página.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Buscas em <span class="hl">paralelo</span></h1>
+<p class="intro">O painel da Ana ficou mais rápido com o cache, mas ainda tem um problema que o cache não
+resolve: três consultas independentes, uma atrás da outra, cada uma esperando a anterior terminar sem
+precisar. Nesta aula ela aprende a pedir as três ao mesmo tempo com <code>Promise.all</code>, a ler os
+resultados na ordem certa, a desconfiar do <code>await</code> dentro do <code>map</code> e a usar
+<code>Promise.allSettled</code> quando uma consulta quebrada não pode derrubar a página inteira.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que dois <code>await</code> seguidos somam o tempo dos dois.</li>
+  <li>Como disparar consultas independentes ao mesmo tempo com <code>Promise.all</code>.</li>
+  <li>Por que a ordem dos resultados não muda, mesmo quando a resposta chega fora de ordem.</li>
+  <li>O erro clássico do <code>await</code> dentro do <code>map</code> — e o <code>[object Promise]</code>.</li>
+  <li>Como usar <code>Promise.allSettled</code> para uma falha não apagar a página.</li>
+  <li>Quando paralelizar é errado: consultas dependentes e excesso de conexões.</li>
+</ul>
+</div>
+
+<h2>1. Três esperas que podiam ser uma</h2>
+<p>O painel da padaria responde três perguntas: quantos clientes existem, quantos pedidos chegaram hoje e
+qual foi o faturamento da semana. As três consultas são independentes — nenhuma precisa do resultado da
+outra para começar. E, no código, elas estão assim: <code>await</code> na primeira, <code>await</code> na
+segunda, <code>await</code> na terceira. Cada linha espera a anterior terminar antes de começar a
+trabalhar.</p>
+<p>Some os tempos: 60 ms, 90 ms e 110 ms. O total é 260 ms, e o visitante sente cada um. Agora pense no
+que o banco estava fazendo durante esse tempo: nada de útil entre uma consulta e outra, só esperando o
+servidor do Next mandar a próxima. As três perguntas podiam ter saído juntas, e a conta teria sido os
+110 ms da mais lenta. Essa diferença — soma contra o maior — é a diferença entre uma fila e um balcão com
+três atendentes.</p>
+<p>Esse padrão de esperas encadeadas tem nome em inglês: <em>waterfall</em>, cascata. Você reconhece uma
+cascata olhando o código: uma sequência de <code>await</code> em que cada linha usa variáveis diferentes
+e nenhuma usa o resultado da anterior. Se a segunda consulta não usa o resultado da primeira, a espera
+entre elas é desperdício puro.</p>
+
+<h2>2. A anatomia do <code>Promise.all</code></h2>
+<p>O <code>Promise.all</code> recebe um array de promessas e devolve <em>uma</em> promessa, que resolve
+quando todas resolverem. O resultado é um array na mesma ordem do array de entrada — ordem de posição, não
+de chegada. Se a primeira demorar 300 ms e a segunda 5 ms, você recebe <code>[resultado1, resultado2]</code>
+mesmo assim. Com <code>await</code> e desestruturação, o código fica curto:</p>
+<pre class="syntax">const [clientes, pedidos, faturamento] = await Promise.all([
+  buscarClientes(),   // devolve uma promessa
+  buscarPedidos(),    // devolve outra
+  buscarFaturamento() // e outra
+]);</pre>
+<p>Repare que as três funções são <em>chamadas</em> dentro do array. A chamada começa o trabalho na hora;
+o <code>Promise.all</code> só espera. É por isso que ele é paralelo: as três já estavam correndo antes do
+<code>await</code>. Se você escrevesse <code>Promise.all([await a(), await b()])</code>, teria
+paralelizado nada — cada <code>await</code> resolve antes do array ser montado.</p>
+
+<dl class="anatomy">
+<dt>Promise.all([...])</dt>
+<dd>Recebe um array de promessas e devolve uma promessa com o array de resultados, na ordem de entrada.</dd>
+<dt>array de entrada</dt>
+<dd>As chamadas já iniciadas. Cada item é uma promessa — o retorno de uma função <code>async</code>.</dd>
+<dt>const [a, b, c] = await …</dt>
+<dd>A desestruturação separa os resultados por posição. A posição do array manda, nunca a ordem de
+chegada.</dd>
+<dt>Promise.allSettled([...])</dt>
+<dd>Espera todas terminarem e devolve <code>{ status, value }</code> ou <code>{ status, reason }</code> por
+item. Uma falha não derruba o conjunto.</dd>
+<dt>Promise.race([...])</dt>
+<dd>Devolve a primeira que resolver ou rejeitar. Serve para corrida com tempo limite, não para juntar
+dados.</dd>
+<dt>await em série</dt>
+<dd>Quando a segunda depende da primeira. Aí a cascata é obrigatória, e não há desperdício: há
+dependência.</dd>
+</dl>
+
+<h2>3. A primeira troca: dois <code>await</code> viram um</h2>
+<p>Vale ver a diferença no terminal, porque é ela que convence. O log abaixo é da versão em cascata: duas
+consultas, cada uma com o seu tempo, e o total é a soma. O <code>GET</code> demora 200 ms e a Ana acha
+que o banco está lento — o banco está ótimo, o código é que espera duas vezes.</p>
+<pre class="term">$ npm run dev
+
+ ✓ Ready in 1.2s
+
+[db] select count(*) from clientes (61 ms)
+[db] select count(*) from pedidos where dia = current_date (92 ms)
+ GET /painel 200 in 205ms
+</pre>
+<p>Depois do <code>Promise.all</code>, as duas consultas saem juntas e o total passa a ser o da mais
+lenta. O log muda de forma: as duas linhas do banco aparecem praticamente no mesmo instante, e o
+<code>GET</code> cai para perto de 100 ms. A página mostra os mesmos números — a diferença está só no
+tempo de espera.</p>
+<pre class="term">$ npm run dev
+
+[db] select count(*) from clientes (63 ms)
+[db] select count(*) from pedidos where dia = current_date (94 ms)
+ GET /painel 200 in 108ms
+</pre>
+<p>Na caixa abaixo, o tempo é medido por um relógio de mentira para a conta não depender da máquina:
+<code>esperar(60)</code> anota o instante de partida e só empurra o relógio adiante quando a promessa é
+resolvida, sem <code>setTimeout</code>. A conta é a mesma que a rede faria, sem o ruído dos
+milissegundos reais — assim você lê o número exato e compara as duas versões sem depender de sorte.</p>
+
+<div class="trynext" data-goal="texto:Tempo total: 90 ms">
+  <p class="try-task">As duas consultas são independentes, mas estão em cascata: 60 ms mais 90 ms dão
+  150 ms. Dispare as duas juntas com <code>Promise.all</code> e mostre o total de 90 ms.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+let relogio = 0;
+
+function esperar(ms) {
+  const inicio = relogio;
+  return new Promise((resolver) =&gt; {
+    queueMicrotask(() =&gt; {
+      relogio = Math.max(relogio, inicio + ms);
+      resolver();
+    });
+  });
+}
+
+async function buscarClientes() {
+  await esperar(60);
+  return 12;
+}
+
+async function buscarPedidos() {
+  await esperar(90);
+  return 7;
+}
+
+export default async function Home() {
+  const clientes = await buscarClientes();
+  const pedidos = await buscarPedidos();
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Painel da padaria&lt;/h1&gt;
+      &lt;p&gt;Clientes: {clientes}&lt;/p&gt;
+      &lt;p&gt;Pedidos de hoje: {pedidos}&lt;/p&gt;
+      &lt;p&gt;Tempo total: {relogio} ms&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Painel da padaria&lt;/h1&gt;&lt;p&gt;Clientes: 12&lt;/p&gt;&lt;p&gt;Pedidos de hoje: 7&lt;/p&gt;&lt;p&gt;Tempo total: 150 ms&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+let relogio = 0;
+
+function esperar(ms) {
+  const inicio = relogio;
+  return new Promise((resolver) =&gt; {
+    queueMicrotask(() =&gt; {
+      relogio = Math.max(relogio, inicio + ms);
+      resolver();
+    });
+  });
+}
+
+async function buscarClientes() {
+  await esperar(60);
+  return 12;
+}
+
+async function buscarPedidos() {
+  await esperar(90);
+  return 7;
+}
+
+export default async function Home() {
+  const [clientes, pedidos] = await Promise.all([
+    buscarClientes(),
+    buscarPedidos()
+  ]);
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Painel da padaria&lt;/h1&gt;
+      &lt;p&gt;Clientes: {clientes}&lt;/p&gt;
+      &lt;p&gt;Pedidos de hoje: {pedidos}&lt;/p&gt;
+      &lt;p&gt;Tempo total: {relogio} ms&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>4. A ordem dos resultados é a do array</h2>
+<p>Quem vem de outras linguagens costuma esperar que o resultado chegue na ordem em que as respostas
+chegam. Não é o que acontece. O <code>Promise.all</code> guarda cada resultado na posição da promessa
+correspondente, então a desestruturação é estável: a primeira variável recebe o primeiro item do array,
+sempre. Se você trocar a ordem das chamadas no array, troca a ordem dos resultados — e é aí que nasce um
+bug silencioso.</p>
+<p>Esse bug tem uma cara típica: o painel mostra “Clientes: 7” e “Pedidos: 12”. Os números existem, são
+plausíveis, e ninguém percebe. O conserto é ler o array na mesma ordem em que ele foi escrito, ou
+nomear as variáveis com cuidado. Uma dica prática: mantenha as chamadas na mesma ordem em que a página
+mostra os dados, e desestruture na mesma linha em que você lê o array pela primeira vez.</p>
+<pre class="syntax">// confuso: a ordem do array e a da tela não batem
+const [pedidos, clientes] = await Promise.all([buscarClientes(), buscarPedidos()]);
+
+// claro: a ordem das chamadas é a ordem da desestruturação
+const [clientes, pedidos] = await Promise.all([buscarClientes(), buscarPedidos()]);</pre>
+
+<p>Um jeito de conferir na prática: rode a página duas vezes e olhe se os números mudam de lugar.
+Se o painel mostra valores diferentes a cada recarga, sem ninguém ter mexido no banco, procure uma
+desestruturação fora de ordem antes de culpar o cache. Dado que “dança” na tela quase sempre é dado
+sendo lido da posição errada de um array.</p>
+
+<h2>5. O <code>await</code> dentro do <code>map</code></h2>
+<p>Agora o erro que mais aparece em código de lista. Você tem um array de ids e precisa buscar cada
+produto. O instinto é escrever <code>ids.map(async (id) =&gt; await buscarProduto(id))</code>. Esse
+código funciona, no sentido de que não dá erro — e é justamente por isso que ele engana. O
+<code>map</code> devolve um array de <em>promessas</em>, porque a função que ele chama é
+<code>async</code>. Você pediu uma lista de produtos e recebeu uma lista de promessas.</p>
+<p>No JSX, o sintoma é uma lista de linhas em branco: <code>p.nome</code> de uma promessa é
+<code>undefined</code>, e o React desenha o vazio sem reclamar. No console, às vezes aparece
+<code>[object Promise]</code> ou um aviso de chave. O conserto é sempre o mesmo: juntar as promessas com
+<code>Promise.all</code> antes de desenhar. E o ganho vem de brinde — as buscas passam a rodar em
+paralelo, em vez de uma por vez.</p>
+
+<div class="trynext" data-goal="texto:Produto: Pão 3">
+  <p class="try-task">A lista está vazia porque <code>produtos</code> é um array de promessas. Junte as
+  buscas com <code>Promise.all</code> antes do <code>map</code> que desenha e mostre os três nomes.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const ids = [1, 2, 3];
+
+async function buscarProduto(id) {
+  return { id, nome: "Pão " + id };
+}
+
+export default async function Home() {
+  const produtos = ids.map((id) =&gt; buscarProduto(id));
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Produtos do dia&lt;/h1&gt;
+      {produtos.map((p, i) =&gt; (
+        &lt;p key={i}&gt;Produto: {p.nome}&lt;/p&gt;
+      ))}
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Produtos do dia&lt;/h1&gt;&lt;p&gt;Produto: &lt;/p&gt;&lt;p&gt;Produto: &lt;/p&gt;&lt;p&gt;Produto: &lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const ids = [1, 2, 3];
+
+async function buscarProduto(id) {
+  return { id, nome: "Pão " + id };
+}
+
+export default async function Home() {
+  const produtos = await Promise.all(ids.map((id) =&gt; buscarProduto(id)));
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Produtos do dia&lt;/h1&gt;
+      {produtos.map((p) =&gt; (
+        &lt;p key={p.id}&gt;Produto: {p.nome}&lt;/p&gt;
+      ))}
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. Quando uma falha derruba o conjunto</h2>
+<p>O <code>Promise.all</code> é tudo ou nada. Se uma das promessas rejeitar, a promessa do
+<code>Promise.all</code> rejeita na hora, com o primeiro erro — e você perde também os resultados que já
+estavam prontos. Num painel com três consultas, uma consulta lenta com <em>timeout</em> apaga o painel
+inteiro, inclusive os dois números que já estavam na mão.</p>
+<p>É para esse caso que existe o <code>Promise.allSettled</code>. Ele espera todas terminarem e devolve um
+array de objetos: <code>{ status: "fulfilled", value }</code> para as que deram certo e
+<code>{ status: "rejected", reason }</code> para as que falharam. Você decide o que fazer com cada uma —
+mostrar a lista de produtos e, no lugar dos pedidos, uma frase honesta. O painel fica parcial em vez de
+ficar em branco.</p>
+<p>Essa escolha é de produto, não só de código. Se o número que falhou é o saldo do cliente, mostre o
+erro e esconda o número: dado errado é pior que dado ausente. Se é uma estatística secundária do painel,
+mostre o resto e um aviso discreto. O que nunca vale é a tela branca.</p>
+
+<div class="trynext" data-goal="texto:Pão francês;;texto:Pedidos indisponíveis">
+  <p class="try-task">A consulta de pedidos estoura com <em>timeout</em> e o <code>Promise.all</code>
+  derruba a página inteira: nem os produtos aparecem. Troque por <code>Promise.allSettled</code>, mostre
+  a lista de produtos que deu certo e, no lugar dos pedidos, a frase “Pedidos indisponíveis”.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function buscarProdutos() {
+  return [{ id: 1, nome: "Pão francês" }];
+}
+
+async function buscarPedidos() {
+  throw new Error("timeout ao ler pedidos");
+}
+
+export default async function Home() {
+  let produtos = [];
+  let pedidos = [];
+  let aviso = "";
+  try {
+    [produtos, pedidos] = await Promise.all([buscarProdutos(), buscarPedidos()]);
+  } catch (erro) {
+    aviso = "Não foi possível carregar o painel";
+  }
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Painel da padaria&lt;/h1&gt;
+      {aviso ? &lt;p&gt;{aviso}&lt;/p&gt; : null}
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+      &lt;p&gt;Pedidos: {pedidos.length}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Painel da padaria&lt;/h1&gt;&lt;p&gt;Não foi possível carregar o painel&lt;/p&gt;&lt;ul&gt;&lt;/ul&gt;&lt;p&gt;Pedidos: 0&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function buscarProdutos() {
+  return [{ id: 1, nome: "Pão francês" }];
+}
+
+async function buscarPedidos() {
+  throw new Error("timeout ao ler pedidos");
+}
+
+export default async function Home() {
+  const [resProdutos, resPedidos] = await Promise.allSettled([
+    buscarProdutos(),
+    buscarPedidos()
+  ]);
+  const produtos = resProdutos.status === "fulfilled" ? resProdutos.value : [];
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Painel da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+      {resPedidos.status === "fulfilled" ? (
+        &lt;p&gt;Pedidos: {resPedidos.value.length}&lt;/p&gt;
+      ) : (
+        &lt;p&gt;Pedidos indisponíveis&lt;/p&gt;
+      )}
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. O que pode ir junto e o que precisa esperar</h2>
+<p>Paralelizar tudo é tão errado quanto não paralelizar nada. A pergunta que decide é uma só: <em>a
+segunda consulta precisa do resultado da primeira?</em> Se precisa, a cascata é obrigatória. Se não
+precisa, o paralelo é gratuito. Existe ainda o caso intermediário: um lote de consultas iguais, uma por
+item, que pede <code>Promise.all</code> sobre um <code>map</code>.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Situação</th><th>O que fazer</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>clientes e pedidos, independentes</td><td><code>Promise.all</code></td><td>o total é o da mais lenta</td></tr>
+<tr><td>pedido e depois os itens do pedido</td><td><code>await</code> em série</td><td>o id do pedido é o argumento da segunda</td></tr>
+<tr><td>uma consulta por id de uma lista</td><td><code>Promise.all(ids.map(…))</code></td><td>mesmo tempo do mais lento, não a soma</td></tr>
+<tr><td>gravar e depois reler</td><td><code>await</code> em série</td><td>a leitura precisa do dado já gravado</td></tr>
+<tr><td>uma consulta que pode falhar sozinha</td><td><code>Promise.allSettled</code></td><td>o resto da página sobrevive</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. Paralelo tem limite</h2>
+<p>O <code>Promise.all</code> com quinhentos itens abre quinhentas consultas ao mesmo tempo. O pool do
+banco tem um número limitado de conexões — dez, vinte, o que você configurou — e as outras ficam na fila.
+Em alguns casos o banco recusa: <em>“too many clients already”</em>. O paralelo que era para acelerar
+vira uma fila com mais pressão e um erro no meio da página.</p>
+<p>A saída é paralelizar em lotes. Em vez de disparar tudo de uma vez, você quebra o array em pedaços de
+dez e espera cada pedaço antes do próximo. O ganho continua grande — dez vezes menos espera — e a pressão
+sobre o banco fica controlada. Para listas que vêm de uma consulta só, lembre do truque da aula anterior:
+uma consulta com <code>where id = any($1)</code> resolve com uma ida ao banco e não precisa de
+<code>Promise.all</code> nenhum.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Ferramenta</th><th>Devolve</th><th>Se uma falhar</th><th>Use quando</th></tr></thead>
+<tbody>
+<tr><td><code>Promise.all</code></td><td>array de resultados</td><td>rejeita tudo na hora</td><td>todas precisam dar certo</td></tr>
+<tr><td><code>Promise.allSettled</code></td><td>array de <code>{ status, value }</code></td><td>marca a que falhou</td><td>a página pode ficar parcial</td></tr>
+<tr><td><code>Promise.race</code></td><td>a primeira que terminar</td><td>rejeita com a primeira</td><td>tempo limite, corrida</td></tr>
+<tr><td><code>for … await</code></td><td>um resultado por volta</td><td>para na primeira</td><td>a ordem importa e há dependência</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Há uma terceira saída, melhor que o lote na maioria dos casos: trocar N consultas por uma. Se a
+lista de ids veio de uma consulta anterior, ela quase sempre pode virar um <code>join</code> com a tabela
+que você ia consultar, ou um <code>where id = any($1)</code>. Uma ida ao banco continua sendo mais barata
+que dez, mesmo que as dez saiam em paralelo. Antes de otimizar o paralelismo, vale perguntar por que
+existem tantas consultas.</p>
+
+<h2>9. Paralelo também na tela: Suspense e streaming</h2>
+<p>Existe uma camada a mais nessa história. Mesmo com o <code>Promise.all</code>, o navegador fica
+esperando o HTML inteiro, porque a página só é enviada quando todas as promessas resolvem. Se uma parte
+da tela pode ser enviada antes, você pode envolver essa parte em <code>&lt;Suspense&gt;</code> e deixar o
+resto ir na frente. É o que o Next chama de streaming: o cabeçalho aparece, o painel mostra o esqueleto e
+os números chegam depois, na mesma resposta.</p>
+<p>Vale a mesma pergunta de sempre. As partes são independentes? Então podem ser dois suspenses, cada um
+com a sua promessa, e o visitante vê o primeiro bloco antes do segundo terminar. As partes dependem uma da
+outra? Então o suspense só muda onde o esqueleto aparece, não o tempo total. O
+<code>Promise.all</code> continua sendo a ferramenta para dentro de um componente; o
+<code>&lt;Suspense&gt;</code> é a ferramenta para a tela como um todo.</p>
+
+<h2>10. Os tropeços mais comuns</h2>
+<p>Três armadilhas respondem por quase todos os bugs de paralelismo que aparecem em revisão de código. A
+primeira é de leitura, a segunda é de pressão e a terceira é de expectativa.</p>
+<div class="cenario">
+<p class="cen-titulo">Paralelizar o que depende</p>
+<p>A Ana colocou <code>buscarPedido(id)</code> e <code>buscarItens(id)</code> dentro do mesmo
+<code>Promise.all</code>. Funciona enquanto o <code>id</code> vem da URL; no dia em que o id passa a vir
+do primeiro resultado, o código recebe <code>undefined</code> e a consulta devolve vazio. Consulta que usa
+o resultado da outra vai depois, sempre. O paralelo é para o que já tem todos os argumentos na mão.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O array de promessas que ninguém juntou</p>
+<p>O código monta <code>const promessas = ids.map(buscarProduto)</code> e passa <code>promessas</code>
+direto para o JSX. O React não espera promessas: desenha o vazio. Se você vê uma lista com a quantidade
+certa de linhas em branco, é esse o erro. Junte com <code>Promise.all</code> antes de desenhar e, de
+preferência, dê um nome que lembre o conteúdo (<code>produtos</code>, não <code>promessas</code>).</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Uma consulta lenta segura o <code>Promise.all</code></p>
+<p>O conjunto termina quando a mais lenta termina. Se uma consulta pode demorar trinta segundos, o
+<code>Promise.all</code> espera trinta segundos, mesmo com as outras prontas em 50 ms. A saída é dar tempo
+limite à consulta problemática (com <code>AbortSignal</code> ou <code>statement_timeout</code> no banco) ou
+tirar essa consulta do conjunto e buscar em um <code>&lt;Suspense&gt;</code> separado, para o resto da
+tela não pagar a conta.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o <code>Promise.all</code></p>
+<div class="ex-code">const [clientes, pedidos] = await <input data-answer="Promise.all">([
+  buscarClientes(),
+  <input data-answer="buscarPedidos()">
+]);</div>
+<p class="ex-dica">Dica: a função que junta as promessas tem o “all” no nome, e o segundo item do array é
+a <em>chamada</em> da função — sem <code>await</code> na frente, porque quem espera é o conjunto.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Duas consultas independentes de 60 ms e 90 ms com
+<code>Promise.all</code> levam quanto tempo?</p>
+<label><input type="radio" name="q1"> 150 ms, a soma das duas</label>
+<label><input type="radio" name="q1"> 90 ms, o tempo da mais lenta</label>
+<label><input type="radio" name="q1"> 60 ms, o tempo da primeira que responde</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O que o <code>Promise.all</code> devolve quando uma das
+promessas rejeita?</p>
+<label><input type="radio" name="q2"> o array com <code>null</code> no lugar da que falhou</label>
+<label><input type="radio" name="q2"> os resultados das que deram certo</label>
+<label><input type="radio" name="q2"> uma rejeição com o primeiro erro, e os outros resultados são
+perdidos</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. A lista aparece com linhas em branco e o código usa
+<code>ids.map(async (id) =&gt; …)</code> sem <code>Promise.all</code>. Por quê?</p>
+<label><input type="radio" name="q3"> o <code>map</code> devolve um array de promessas, e o React não
+espera promessa</label>
+<label><input type="radio" name="q3"> o banco devolveu linhas vazias</label>
+<label><input type="radio" name="q3"> falta a prop <code>key</code> em cada item</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Dois <code>await</code> em sequência somam o tempo dos dois; um <code>Promise.all</code> cobra o tempo
+do mais lento. O conjunto recebe as chamadas já iniciadas e devolve os resultados na ordem do array, então
+a desestruturação é estável — o que muda é o tempo, não a posição. Quando uma consulta pode falhar sem
+comprometer o resto, troque por <code>Promise.allSettled</code> e mostre o que deu certo. Nunca desenhe um
+array de promessas: junte com <code>Promise.all</code> antes do <code>map</code> do JSX. E lembre dos
+limites: consulta que depende da outra vai em série, e paralelo com quinhentos itens pede lote, não
+coragem. Na próxima aula a Ana sai da leitura e entra na escrita: o formulário que grava no banco sem
+criar uma API no meio.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

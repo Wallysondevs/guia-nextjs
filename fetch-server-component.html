@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fetch no Server Component | Guia Next.js</title>
+<meta name="description" content="Como buscar dados com fetch dentro de um Server Component: componente async, await na resposta, params como promessa, res.ok, erros de URL relativa e os três estados da tela.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>fetch no <span class="hl">Server Component</span></h1>
+<p class="intro">A Ana cansou de digitar preço no código. Toda vez que o quilo do pão francês sobe, ela abre o
+editor, procura o número, salva e espera o site recompilar. O cardápio verdadeiro já vive num sistema da
+padaria, com endereço e tudo. Nesta aula ela aprende o gesto que muda a vida de quem programa Next.js: dentro
+de um Server Component, buscar dados é escrever <code>await fetch(...)</code> no meio do componente, como se
+fosse uma conta. Nada de <code>useEffect</code>, nada de “estado de carregando”.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o componente pode ser <code>async</code> e onde o <code>fetch</code> realmente roda.</li>
+  <li>Como ler a resposta: <code>res.ok</code>, <code>res.status</code> e <code>await res.json()</code>.</li>
+  <li>Por que o endereço precisa ser absoluto e o que acontece quando não é.</li>
+  <li>Como desembrulhar <code>params</code> antes de buscar um produto específico.</li>
+  <li>O que fazer quando a resposta chega com erro em vez de dados.</li>
+  <li>Onde guardar a função de busca para não repetir código em toda página.</li>
+</ul>
+</div>
+
+<h2>1. A vitrine que envelhece</h2>
+<p>O site da padaria nasceu com o cardápio escrito à mão dentro do JSX. Funcionou por duas semanas. Depois o
+preço do pão de queijo mudou, o sonho saiu do cardápio e entrou o bolo de fubá, e cada mudança virou uma
+edição de código. Isso não é problema do Next: é o problema de ter o dado em dois lugares — no sistema da
+padaria e no arquivo do site. Enquanto os dois existirem, um vai mentir.</p>
+<p>A solução é o site perguntar. Na hora de montar a página, ele faz um pedido ao endereço do sistema da
+padaria, recebe a lista atualizada e desenha. Quem sabe programar para navegador conhece o caminho: chamar
+<code>fetch</code> dentro de um <code>useEffect</code>, guardar o resultado num estado, mostrar “carregando”
+enquanto não chega. No App Router isso continua existindo, mas deixou de ser o caminho principal, porque a
+maior parte dos componentes <strong>não roda no navegador</strong>.</p>
+<p>Essa é a virada da aula. Todo componente do App Router é, por padrão, um Server Component: ele executa no
+servidor do Next, e o navegador recebe apenas o HTML pronto. Se o componente roda no servidor, ele pode esperar
+— e esperar é uma palavra que o React do navegador nunca gostou. No servidor, esperar é rotina: é assim que se
+lê um banco, um arquivo ou uma API.</p>
+
+<h2>2. Por que o servidor muda tudo</h2>
+<p>Três coisas ficam diferentes quando o <code>fetch</code> sai do navegador e vai para o servidor. A primeira
+é que não existe CORS. CORS é aquela regra do navegador que impede um site de ler a resposta de outro; no
+servidor não há navegador, então a conversa é direta. A segunda é que chaves secretas podem ficar no código:
+um token de acesso à API da padaria nunca chega ao cliente, porque o cliente recebe só HTML. A terceira, e a
+mais gostosa, é que o componente pode ser assíncrono.</p>
+<p>Ser assíncrono quer dizer que a função pode pausar no meio. Você escreve <code>const res = await
+fetch(...)</code> e o Next espera a resposta antes de continuar a montar o HTML. O visitante recebe a página
+já com os preços de hoje, não um esqueleto com “carregando”. E o JavaScript que o navegador precisa baixar
+continua pequeno, porque nada dessa lógica viaja junto.</p>
+<p>O preço disso é uma regra dura: no Server Component não existe clique, não existe estado local, não existe
+<code>useState</code>, <code>useEffect</code> ou <code>onClick</code>. Se o componente precisa reagir a algo,
+ele deixa de ser servidor e passa a ser cliente — assunto da próxima aula. Aqui, o pacto é outro: você desenha
+uma vez, com os dados que buscou.</p>
+
+<h2>3. A anatomia de um fetch no servidor</h2>
+<p>Uma busca bem-feita tem sempre as mesmas cinco partes. Elas aparecem na ordem abaixo, e pular uma delas é o
+que produz os erros da seção 9.</p>
+
+<dl class="anatomy">
+<dt>export default async function</dt>
+<dd>O componente precisa ser <code>async</code> para poder usar <code>await</code> no corpo. O
+<code>export default</code> continua obrigatório em <code>page.jsx</code>.</dd>
+<dt>const res = await fetch(url)</dt>
+<dd>O pedido em si. <code>url</code> tem de ser absoluta — começando em <code>https://</code>. O
+<code>await</code> segura a execução até a resposta chegar.</dd>
+<dt>if (!res.ok)</dt>
+<dd>A resposta chegou, mas pode ser um erro 404 ou 500. <code>res.ok</code> é <code>true</code> só entre 200 e
+299. Sem essa checagem, o próximo passo quebra de um jeito confuso.</dd>
+<dt>const dados = await res.json()</dt>
+<dd>A resposta vem como fluxo de texto; <code>json()</code> transforma em objeto ou array — e também é uma
+promessa, então leva <code>await</code>.</dd>
+<dt>return &lt;ul&gt;…&lt;/ul&gt;</dt>
+<dd>Com os dados na mão, o JSX desenha. Se for lista, cada item precisa de <code>key</code> estável.</dd>
+</dl>
+
+<p>Não há mágica e não há gancho. É uma função que espera e devolve etiquetas. Todo o resto da aula é variação
+disso.</p>
+
+<h2>4. O primeiro fetch da Ana</h2>
+<p>No projeto, o arquivo da página fica assim: o <code>fetch</code> no corpo da função, a checagem de
+<code>res.ok</code> antes de tudo e o <code>json()</code> só depois dela. É a anatomia da seção 3, na ordem,
+dentro de um <code>page.jsx</code> de verdade.</p>
+
+<pre class="file" data-file="app/page.jsx">export default async function Home() {
+  const res = await fetch("https://loja.test/api/cardapio");
+
+  if (!res.ok) {
+    return &lt;p&gt;Não consegui carregar o cardápio. Tente de novo.&lt;/p&gt;;
+  }
+
+  const itens = await res.json();
+
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Cardápio de hoje&lt;/h1&gt;
+      &lt;ul&gt;
+        {itens.map((item) =&gt; (
+          &lt;li key={item.id}&gt;
+            {item.nome} — R$ {item.preco}
+          &lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+
+<p>Se você copiar isso e o navegador ficar girando, o problema quase sempre é o endereço. Vamos treinar com uma
+caixa que não depende de rede: nela, a busca é uma função local que devolve a lista na hora — o mesmo formato
+que o <code>fetch</code> devolveria depois do <code>json()</code>. O que você treina é a estrutura: componente
+assíncrono, <code>await</code> na busca, JSX depois.</p>
+
+<div class="trynext" data-goal="texto:Pão de queijo">
+  <p class="try-task">A página do cardápio só sabe dizer “em breve”. Torne o componente <code>async</code>,
+  espere <code>buscarCardapio()</code> e desenhe a lista com um <code>&lt;li&gt;</code> por produto. Rode e
+  confira o painel.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const CARDAPIO = [
+  { id: 1, nome: "Pão francês", preco: "R$ 6,00 o quilo" },
+  { id: 2, nome: "Pão de queijo", preco: "R$ 5,00 a unidade" },
+  { id: 3, nome: "Café coado", preco: "R$ 4,00" }
+];
+
+// no projeto de verdade:
+// const res = await fetch("https://loja.test/api/cardapio");
+// const CARDAPIO = await res.json();
+async function buscarCardapio() {
+  return CARDAPIO;
+}
+
+export default function Home() {
+  return &lt;p&gt;Cardápio: em breve&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Cardápio: em breve&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const CARDAPIO = [
+  { id: 1, nome: "Pão francês", preco: "R$ 6,00 o quilo" },
+  { id: 2, nome: "Pão de queijo", preco: "R$ 5,00 a unidade" },
+  { id: 3, nome: "Café coado", preco: "R$ 4,00" }
+];
+
+async function buscarCardapio() {
+  return CARDAPIO;
+}
+
+export default async function Home() {
+  const itens = await buscarCardapio();
+  return (
+    &lt;ul&gt;
+      {itens.map((item) =&gt; (
+        &lt;li key={item.id}&gt;{item.nome} — {item.preco}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Depois de rodar, olhe a saída com atenção: o HTML que o painel mostra é o HTML que o visitante recebe. Não há
+chamada de JavaScript para buscar nada depois — a lista já está lá, pronta, dentro do
+<code>&lt;ul&gt;</code>. É essa a diferença que faz a página aparecer completa no celular com internet ruim.</p>
+
+<h2>5. params também é uma promessa</h2>
+<p>Buscar uma lista é fácil, porque não depende de nada. Buscar um produto específico depende do
+<code>id</code> que veio na URL, e aí entra um detalhe do Next moderno que derruba muita gente: em rotas
+dinâmicas, <code>params</code> chega como <strong>promessa</strong>. Você não lê
+<code>params.id</code> direto; você espera.</p>
+<p>Por que essa complicação? Porque o Next pode começar a montar a página antes de tudo estar pronto, e uma
+promessa permite isso sem bloquear. Para você, o efeito é uma linha: <code>const { id } = await params;</code>.
+Sem o <code>await</code>, <code>id</code> fica <code>undefined</code>, e a busca não encontra nada — o sintoma é
+uma página dizendo “produto não encontrado” para um produto que existe.</p>
+
+<div class="trynext" data-goal="texto:Pão de queijo — R$ 5,00" data-rota="/produtos/2">
+  <p class="try-task">O produto existe no cardápio, mas a página diz que não encontrou. Falta esperar o
+  <code>params</code>: desembrulhe o <code>id</code> com <code>await</code> e torne o componente
+  <code>async</code> para poder esperar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+const CARDAPIO = [
+  { id: 1, nome: "Pão francês", preco: "R$ 6,00" },
+  { id: 2, nome: "Pão de queijo", preco: "R$ 5,00" },
+  { id: 3, nome: "Café coado", preco: "R$ 4,00" }
+];
+
+export default function Produto({ params }) {
+  const { id } = params;
+  const produto = CARDAPIO.find((p) =&gt; p.id === Number(id));
+
+  if (!produto) {
+    return &lt;p&gt;Produto não encontrado&lt;/p&gt;;
+  }
+
+  return &lt;h1&gt;{produto.nome} — {produto.preco}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Produto não encontrado&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+const CARDAPIO = [
+  { id: 1, nome: "Pão francês", preco: "R$ 6,00" },
+  { id: 2, nome: "Pão de queijo", preco: "R$ 5,00" },
+  { id: 3, nome: "Café coado", preco: "R$ 4,00" }
+];
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const produto = CARDAPIO.find((p) =&gt; p.id === Number(id));
+
+  if (!produto) {
+    return &lt;p&gt;Produto não encontrado&lt;/p&gt;;
+  }
+
+  return &lt;h1&gt;{produto.nome} — {produto.preco}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Repare no <code>Number(id)</code>. O que vem da URL é sempre texto: <code>"2"</code>, não <code>2</code>.
+Comparar <code>p.id === id</code> com um número de um lado e texto do outro nunca é igual — e o produto “some”.
+Converter antes de comparar é hábito de quem já apanhou disso.</p>
+
+<h2>6. Quando a resposta vem ruim</h2>
+<p>Existe uma diferença enorme entre “o pedido falhou” e “o pedido deu certo, mas a resposta é um erro”. A
+primeira acontece quando o servidor está fora do ar: o <code>await</code> lança uma exceção. A segunda
+acontece quando o endereço responde <code>404</code> ou <code>500</code>: o <code>await</code> termina
+normalmente, e o objeto da resposta diz que deu errado. Se você não olhar, o erro aparece duas linhas depois,
+disfarçado.</p>
+<p>O indicador é <code>res.ok</code>. Ele é <code>true</code> para qualquer código entre 200 e 299 e
+<code>false</code> para o resto. A receita é: se não estiver ok, decida o que mostrar. Numa página pública, um
+aviso honesto (“cardápio indisponível, tente de novo”) é melhor do que uma tela em branco. Num painel
+administrativo, o certo é lançar o erro e deixar o <code>error.jsx</code> cuidar.</p>
+
+<div class="trynext" data-goal="texto:Cardápio indisponível">
+  <p class="try-task">O sistema da padaria respondeu com erro e a página desenhou uma lista vazia, sem avisar
+  ninguém. Confira <code>res.ok</code> antes de usar os dados e mostre a frase de aviso.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function buscarCardapio() {
+  // o sistema da padaria está fora do ar: a resposta vem com ok: false
+  return { ok: false, status: 503, json: async () =&gt; [] };
+}
+
+export default async function Home() {
+  const res = await buscarCardapio();
+  const itens = await res.json();
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cardápio de hoje&lt;/h1&gt;
+      &lt;ul&gt;
+        {itens.map((item) =&gt; &lt;li key={item.id}&gt;{item.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Cardápio de hoje&lt;/h1&gt;&lt;ul&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function buscarCardapio() {
+  // o sistema da padaria está fora do ar: a resposta vem com ok: false
+  return { ok: false, status: 503, json: async () =&gt; [] };
+}
+
+export default async function Home() {
+  const res = await buscarCardapio();
+
+  if (!res.ok) {
+    return &lt;p&gt;Cardápio indisponível (o servidor respondeu {res.status}).&lt;/p&gt;;
+  }
+
+  const itens = await res.json();
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cardápio de hoje&lt;/h1&gt;
+      &lt;ul&gt;
+        {itens.map((item) =&gt; &lt;li key={item.id}&gt;{item.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Note a ordem: o <code>res.json()</code> ficou <em>depois</em> da checagem. Não faz sentido tentar ler o corpo
+de uma resposta que já sabemos estar errada — e, em muitos servidores, o corpo de um 503 nem é JSON.</p>
+
+<h2>7. Onde guardar a função de busca</h2>
+<p>Com duas ou três páginas buscando o mesmo cardápio, copiar o <code>fetch</code> de arquivo em arquivo vira
+um problema de manutenção: um dia o endereço muda e você esquece uma cópia. O lugar natural é um módulo
+comum, importado pelas páginas. Como o arquivo não se chama <code>page</code> nem <code>route</code>, ele não
+vira endereço nenhum — é só uma função.</p>
+
+<pre class="file" data-file="lib/cardapio.js">export async function buscarCardapio() {
+  const res = await fetch("https://loja.test/api/cardapio", {
+    headers: { "x-loja": "padaria-da-ana" }
+  });
+
+  if (!res.ok) {
+    throw new Error("cardápio respondeu " + res.status);
+  }
+
+  return res.json();
+}
+
+export async function buscarProduto(id) {
+  const res = await fetch("https://loja.test/api/cardapio/" + id);
+
+  if (!res.ok) {
+    return null;
+  }
+
+  return res.json();
+}</pre>
+
+<p>Essa organização tem um ganho extra: o cabeçalho com o token da loja fica num lugar só. Guarde essa ideia —
+é o tipo de detalhe que, se vazar para o navegador, entrega a chave da padaria para qualquer visitante.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Onde buscar</th><th>Vantagem</th><th>Cuidado</th></tr></thead>
+<tbody>
+<tr><td>direto no <code>page.jsx</code></td><td>simples de ler, bom para uma página só</td><td>repetição quando outra página precisa do mesmo dado</td></tr>
+<tr><td>num <code>lib/</code> importado</td><td>um lugar para o endereço, os cabeçalhos e o tratamento de erro</td><td>não exagere: função para tudo vira labirinto</td></tr>
+<tr><td>num componente de servidor menor</td><td>a página fica curta e legível</td><td>dois pedidos iguais na mesma tela pedem atenção</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. Os três estados de uma tela com dados</h2>
+<p>Mesmo no servidor, a tela tem três situações: esperando, com dados e com erro. A diferença é que “esperando”
+não fica no seu componente — quem cuida disso é o <code>loading.jsx</code> da pasta, ou um
+<code>&lt;Suspense&gt;</code> em volta de uma parte da página. Enquanto o <code>await</code> não termina, o
+visitante vê o esqueleto; quando termina, vê a lista.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Estado</th><th>Quem desenha</th><th>O que o visitante vê</th></tr></thead>
+<tbody>
+<tr><td>esperando</td><td><code>loading.jsx</code> ou <code>&lt;Suspense&gt;</code></td><td>um esqueleto ou “carregando…”</td></tr>
+<tr><td>com dados</td><td>o seu <code>page.jsx</code></td><td>a lista com os preços de hoje</td></tr>
+<tr><td>com erro</td><td><code>error.jsx</code>, ou um aviso no próprio JSX</td><td>uma frase honesta e um jeito de tentar de novo</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>É por isso que a caixa do exercício anterior mostrou o aviso em vez de lançar o erro: numa vitrine pública,
+perder a lista inteira por causa de um <code>503</code> que dura dez segundos é pior do que mostrar o aviso.
+Num painel interno, o contrário.</p>
+
+<h2>9. Os erros que aparecem no terminal</h2>
+<p>Antes de escrever JSX, vale ver o dado cru. O <code>curl</code> é um programa de terminal que faz um
+<code>fetch</code> sem navegador: é a forma mais rápida de descobrir o formato da resposta antes de brigar com
+o componente.</p>
+
+<pre class="term">$ curl -s https://loja.test/api/cardapio
+
+[{"id":1,"nome":"Pão francês","preco":"R$ 6,00 o quilo"},
+ {"id":2,"nome":"Pão de queijo","preco":"R$ 5,00 a unidade"},
+ {"id":3,"nome":"Café coado","preco":"R$ 4,00"}]
+</pre>
+
+<p>Aqui a resposta é um array — daí o <code>.map</code> direto. Se viesse um objeto com a lista dentro
+(<code>{"itens":[…]}</code>), você teria de mapear <code>dados.itens</code>. Ver isso no terminal custa cinco
+segundos; descobrir no meio do JSX custa meia hora. Depois de conferir o formato, os três erros mais comuns
+são os abaixo. O primeiro não tem nada a ver com dados: é o endereço relativo.</p>
+
+<div class="cenario">
+<p class="cen-titulo">Failed to parse URL from /api/cardapio</p>
+<p>Você escreveu <code>fetch("/api/cardapio")</code>. No navegador, caminho relativo funciona porque existe uma
+página de onde partir. No servidor não existe: o Node precisa do endereço completo, com
+<code>https://</code> e domínio. Use <code>https://loja.test/api/cardapio</code>, ou monte a partir de uma
+variável de ambiente.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">Cannot read properties of undefined (reading 'map')</p>
+<p>A lista chegou <code>undefined</code> e o <code>.map</code> quebrou. As causas prováveis: você esqueceu o
+<code>await</code> antes de <code>res.json()</code>; a API devolveu um objeto com a lista dentro
+(<code>{ itens: [...] }</code>) e você tentou mapear o objeto; ou a resposta era erro e você leu o corpo assim
+mesmo. Comece imprimindo o formato cru com <code>console.log</code> no servidor e olhe o terminal.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">async/await is not yet supported in Client Components</p>
+<p>Esse aparece quando o arquivo tem <code>"use client"</code> na primeira linha e mesmo assim você marcou a
+função como <code>async</code>. Componente cliente não pode esperar desse jeito: ali, a busca acontece com
+estado e efeito. Ou você tira o <code>"use client"</code> e mantém a busca no servidor, ou muda a estratégia
+inteira — que é exatamente a próxima aula.</p>
+</div>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.2s
+
+ GET / 200 in 312ms
+ ⨯ TypeError: Failed to parse URL from /api/cardapio
+    at async Home (app/page.jsx:4:15)
+</pre>
+
+<p>Leia a mensagem de baixo para cima: a última linha aponta o arquivo e a linha do código. Nesse caso, o
+<code>fetch</code> está na linha 4 e o endereço começa com barra. Não é preciso reiniciar o servidor: conserte,
+salve e recarregue.</p>
+
+<h2>10. O que não fazer no Server Component</h2>
+<p>O Server Component é poderoso e por isso mesmo perdoa menos. Ele roda a cada pedido que precisa de dados
+frescos, então busca dentro de laço é bomba: um <code>fetch</code> por item de uma lista de quarenta produtos
+vira quarenta idas ao servidor da padaria, em fila. Se precisa de vários, peça em paralelo com
+<code>Promise.all</code> — assunto de uma aula inteira.</p>
+<p>Outro erro de iniciante é buscar dado que só existe no navegador: posição do mouse, largura da tela, valor
+de um <code>input</code> que o cliente digitou. Nada disso existe no servidor; essas coisas pertencem ao
+componente cliente. E o terceiro: usar o Server Component para escrever dados. Ele lê; para gravar, o caminho
+é Server Action ou Route Handler.</p>
+
+<div class="warning">
+<strong>Dados de quem está logado</strong>
+<p>Buscar o cardápio é público; buscar “os pedidos da Maria” não é. Dados por pessoa dependem de cookie ou de
+sessão, e o Next precisa saber disso para não entregar a página de um cliente para outro. Enquanto a aula de
+cookies não chega, use esse dado apenas em telas que você sabe serem personalizadas e nunca guarde o resultado
+em cache compartilhado.</p>
+</div>
+
+<p>Um último conselho prático: comece sempre pela versão feia. Um <code>console.log</code> com o formato cru da
+resposta, no terminal, resolve metade dos problemas de dados. Só depois de saber o formato é que vale escrever
+o JSX bonito.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a busca no servidor</p>
+<div class="ex-code">export default <input data-answer="async"> function Home() {
+  const res = <input data-answer="await"> fetch("https://loja.test/api/cardapio");
+  const itens = await res.json();
+  return &lt;ul&gt;{itens.map((i) =&gt; &lt;li key={i.id}&gt;{i.nome}&lt;/li&gt;)}&lt;/ul&gt;;
+}</div>
+<p class="ex-dica">Dica: a primeira palavra libera o <code>await</code> dentro do componente; a segunda segura a
+execução até a resposta chegar. Sem a primeira, o editor reclama de <code>await</code> em função que não é
+assíncrona.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Onde o <code>fetch</code> de um Server Component é executado?</p>
+<label><input type="radio" name="q1"> no navegador, dentro de um <code>useEffect</code></label>
+<label><input type="radio" name="q1"> no servidor do Next, antes de o HTML ser enviado</label>
+<label><input type="radio" name="q1"> no celular do cliente, quando ele rola a página</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Por que <code>const { id } = params</code> não funciona numa rota dinâmica?</p>
+<label><input type="radio" name="q2"> porque <code>params</code> só existe em componentes cliente</label>
+<label><input type="radio" name="q2"> porque o nome da prop é <code>param</code>, no singular</label>
+<label><input type="radio" name="q2"> porque <code>params</code> é uma promessa e precisa de <code>await</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. A API respondeu <code>404</code>. O que <code>res.ok</code> vale?</p>
+<label><input type="radio" name="q3"> <code>false</code>, porque o código está fora da faixa 200–299</label>
+<label><input type="radio" name="q3"> <code>true</code>, porque a resposta chegou</label>
+<label><input type="radio" name="q3"> <code>undefined</code>, porque não houve erro de rede</label>
+</div>
+
+<h2>Resumo</h2>
+<p>No App Router, o componente da página roda no servidor e pode ser <code>async</code>: por isso buscar dados é
+escrever <code>await fetch(endereço-absoluto)</code> no corpo do componente. A resposta sempre pede duas
+conferências — <code>res.ok</code> antes de tudo e <code>await res.json()</code> para transformar o corpo em
+dados. Em rota dinâmica, <code>params</code> é promessa e precisa de <code>await</code>; o
+<code>id</code> que vem da URL é texto e quase sempre pede <code>Number</code>. Os três erros da semana são
+endereço relativo (<code>Failed to parse URL</code>), lista chegando <code>undefined</code> por falta de
+<code>await</code>, e <code>async</code> em componente cliente. Organize a busca num módulo importado quando
+mais de uma página precisar dela, e lembre que este componente lê — para reagir a clique e a digitação, o
+caminho é o componente cliente, que é a aula seguinte.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

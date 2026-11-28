@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domínio próprio | Guia Next.js</title>
+<meta name="description" content="Domínio próprio no Next.js: registros A e CNAME, dig, propagação, HTTPS com certbot, metadataBase, canonical, Open Graph e a escolha entre www e raiz.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Domínio <span class="hl">próprio</span></h1>
+<p class="intro">A padaria da Ana já está no ar, mas no endereço que veio de brinde: um nome comprido, com
+números e letras que ninguém decora. Nenhum cliente digita isso, e o cartão de visita fica
+constrangedor. Nesta aula ela compra <code>padariadaana.com.br</code>, aponta o DNS para o servidor que
+responde em <code>192.0.2.10</code>, emite o certificado, escolhe entre <code>www</code> e raiz, e ajusta o
+app para ele saber o próprio endereço — porque o Next só consegue escrever URL absoluta quando alguém
+conta qual é o domínio público.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um registro DNS e como o domínio chega até o seu servidor.</li>
+  <li>Como conferir a propagação com <code>dig</code> antes de sair divulgando o link.</li>
+  <li>Como emitir e renovar o certificado do domínio novo.</li>
+  <li>Para que serve o <code>metadataBase</code> e por que o canonical precisa de URL absoluta.</li>
+  <li>Como fazer a prévia do WhatsApp mostrar a foto do pão em vez de um link vazio.</li>
+  <li>Por que escolher entre <code>www</code> e raiz e redirecionar o outro.</li>
+</ul>
+</div>
+
+<h2>1. Do endereço temporário ao domínio</h2>
+<p>Um endereço de deploy é ótimo para trabalhar e péssimo para divulgar. Ele muda, ele tem partes técnicas,
+e ele não diz nada sobre a padaria. O domínio próprio resolve três coisas de uma vez: identidade (o nome
+que o cliente lê no cartão), confiança (um <code>.com.br</code> com HTTPS passa segurança que um endereço
+de teste não passa) e estabilidade (se você trocar de servidor amanhã, o domínio continua o mesmo e só o
+DNS aponta para outro lugar).</p>
+<p>Comprar é a parte fácil: um registrador de domínios, um cartão e alguns minutos. A parte que exige
+atenção é a ligação entre o nome e a máquina. Essa ligação é o <strong>DNS</strong>, uma agenda pública que
+responde “qual é o endereço IP de <code>padariadaana.com.br</code>?”. Quando alguém digita o nome no
+navegador, o primeiro passo é essa pergunta; o segundo é abrir uma conexão com o IP que voltou.</p>
+<p>Antes de mexer em qualquer painel, vale saber o que já existe. O comando <code>dig</code> pergunta ao DNS
+e mostra a resposta crua — é o equivalente a olhar a agenda em vez de acreditar no que alguém contou.</p>
+
+<h2>2. A anatomia do endereço</h2>
+<p>O nome que o cliente digita tem partes com funções diferentes, e cada parte é registrada em um lugar.
+Reconhecer isso evita confusão na hora de configurar: quem registra o domínio é o registrador; quem
+responde pelo conteúdo é o seu servidor.</p>
+
+<dl class="anatomy">
+<dt>https://</dt>
+<dd>O protocolo. Aparece no navegador, mas não é parte do domínio: é o que diz como falar com ele.</dd>
+<dt>www</dt>
+<dd>Um subdomínio. Tecnicamente é outro nome, com registro próprio — e é por isso que precisa ser configurado e certificado separadamente.</dd>
+<dt>padariadaana</dt>
+<dd>O nome escolhido, registrado no registrador. É o que você paga por ano.</dd>
+<dt>.com.br</dt>
+<dd>O domínio de topo. No Brasil, exige CPF ou CNPJ e é registrado no Registro.br.</dd>
+<dt>padariadaana.com.br</dt>
+<dd>A raiz, também chamada de apex. É o nome canônico do site: todo o resto deve redirecionar para ele.</dd>
+</dl>
+
+<h2>3. Apontando o nome para o servidor</h2>
+<p>O registrador oferece uma tela de DNS com uma tabela de registros. Para o caso da Ana, dois bastam: um
+registro <code>A</code> na raiz apontando para o IP do servidor e um <code>CNAME</code> em
+<code>www</code> apontando para a raiz. O <code>A</code> diz “este nome mora neste IP”; o
+<code>CNAME</code> diz “este nome é outro nome”, e é a forma correta de fazer subdomínio sem repetir IP
+em dois lugares.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Tipo</th><th>Nome</th><th>Valor</th><th>Para que serve</th></tr></thead>
+<tbody>
+<tr><td><code>A</code></td><td><code>@</code> (a raiz)</td><td><code>192.0.2.10</code></td><td>liga o domínio ao IPv4 do servidor</td></tr>
+<tr><td><code>AAAA</code></td><td><code>@</code></td><td>o IPv6, se houver</td><td>mesma coisa, na rede nova</td></tr>
+<tr><td><code>CNAME</code></td><td><code>www</code></td><td><code>padariadaana.com.br</code></td><td>faz o www seguir a raiz</td></tr>
+<tr><td><code>TXT</code></td><td><code>@</code></td><td>valor de verificação</td><td>prova de posse para serviços</td></tr>
+<tr><td><code>TTL</code></td><td>—</td><td><code>3600</code></td><td>por quantos segundos o mundo pode guardar a resposta</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>O <code>TTL</code> é o campo que mais confunde. Ele diz por quanto tempo os resolvedores podem guardar a
+resposta em cache. Na véspera de uma mudança grande, baixe o TTL para algo curto, tipo cinco minutos, e
+espere o valor antigo vencer; depois mude o IP. Se você mudar o IP com TTL de um dia, parte do mundo vai
+continuar batendo no servidor velho por um dia inteiro, e você vai jurar que o DNS “não propagou”.</p>
+<pre class="term">$ dig +short A padariadaana.com.br
+192.0.2.10
+
+$ dig +short CNAME www.padariadaana.com.br
+padariadaana.com.br.
+
+$ dig +short A www.padariadaana.com.br
+192.0.2.10
+</pre>
+<p>Leia assim: a raiz responde com o IP; o <code>www</code> responde com um CNAME, e o resolvedor segue
+esse CNAME e chega ao mesmo IP. Se o primeiro comando não devolver nada, o registro ainda não existe ou
+está no lugar errado. Se devolver um IP diferente do seu, alguém apontou para outra máquina — e é aí que
+aparece a página de “site em construção” de um provedor que você nunca contratou.</p>
+
+<h2>4. Propagação: o que esperar e o que não esperar</h2>
+<p>“Propagação” é o nome popular do tempo que o cache leva para expirar. Não existe um botão de publicar
+DNS: cada resolvedor do mundo guarda a resposta pelo tempo do TTL e a troca sozinho. Na prática, costuma
+levar de minutos a algumas horas. O jeito de acompanhar é perguntar a servidores diferentes, e não olhar o
+navegador — que também tem cache e mente para você.</p>
+<p>Um detalhe que economiza meia hora de dúvida: o seu próprio computador pode ter guardado a resposta
+antiga. O <code>dig</code> geralmente mostra o valor fresco, mas o navegador pode estar com o IP velho.
+Antes de concluir que algo está errado, teste em outra rede — o celular no 4G, por exemplo.</p>
+<p>Também não é raro ver o domínio funcionar sem <code>www</code> e falhar com ele, simplesmente porque só
+um dos dois registros foi criado. Os dois são nomes separados e precisam de configuração separada, mesmo
+que apontem para o mesmo lugar. Vale conferir os dois no <code>dig</code> antes de divulgar o endereço no
+Instagram da padaria.</p>
+<p>Quando a resposta demora a mudar, dá para perguntar diretamente a um resolvedor público, sem passar pelo
+cache da sua rede: <code>dig @1.1.1.1 +short A padariadaana.com.br</code>. Se esse comando devolve o IP
+novo e o seu navegador insiste no velho, o problema está do seu lado — cache do sistema ou do próprio
+navegador. Se os dois devolvem o valor antigo, o registro ainda não foi salvo no registrador, ou foi salvo
+com um ponto perdido no fim do valor, que é outro erro clássico: em DNS, um nome terminado em ponto é
+absoluto, e sem o ponto o servidor pode completar com o domínio de novo.</p>
+
+<h2>5. HTTPS no domínio novo</h2>
+<p>Certificado é por nome, não por servidor. O certificado que existia para o endereço antigo não serve para
+<code>padariadaana.com.br</code>: é preciso emitir outro, incluindo o <code>www</code> se ele também
+responder. Com o certbot e o nginx, é o mesmo comando da aula de servidor próprio, com os nomes novos.</p>
+<pre class="term">$ sudo certbot --nginx -d padariadaana.com.br -d www.padariadaana.com.br
+Requesting a certificate for padariadaana.com.br and www.padariadaana.com.br
+Successfully received certificate.
+Certificate is saved at: /etc/letsencrypt/live/padariadaana.com.br/fullchain.pem
+Successfully deployed certificate for padariadaana.com.br
+
+$ curl -I https://padariadaana.com.br
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+strict-transport-security: max-age=31536000
+</pre>
+<p>Para o Let’s Encrypt validar o domínio, ele precisa alcançar o servidor pela porta 80. Se você fechar a
+porta 80 “por segurança”, a emissão e a renovação falham. A ordem correta é: DNS apontando, porta 80
+aberta, certificado emitido, e só depois uma regra que redirecione todo HTTP para HTTPS.</p>
+<p>Depois que o HTTPS estiver estável, vale ligar o HSTS — o cabeçalho que manda o navegador nunca mais
+tentar HTTP naquele domínio. Comece com um <code>max-age</code> curto e aumente aos poucos: HSTS é fácil de
+ligar e chato de desfazer, porque o navegador guarda a ordem por meses.</p>
+
+<h2>6. O app precisa saber o próprio endereço</h2>
+<p>Aqui começa a parte que é código. O Next gera algumas URLs absolutas por conta própria — a imagem de
+compartilhamento, o endereço canônico, o sitemap. Para montar uma URL absoluta ele precisa da base, e a base
+não vem do navegador. Vem de uma configuração: <code>metadataBase</code>, no layout raiz.</p>
+<p>O <code>canonical</code> é o outro lado da moeda. Ele diz aos buscadores qual é o endereço oficial daquela
+página, e isso importa quando o mesmo conteúdo responde em mais de um lugar — com <code>www</code>, sem
+<code>www</code>, num endereço de preview. Sem canonical, o Google escolhe sozinho, e costuma escolher
+justamente o que você não queria.</p>
+
+<div class="trynext" data-goal="texto:https://padariadaana.com.br/" data-rota="/">
+  <p class="try-task">O site ainda declara o endereço de teste como canônico — ou seja, está dizendo ao
+  Google que a versão oficial é a antiga. Troque o <code>href</code> do canonical para o domínio novo e
+  rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;link rel="canonical" href="https://loja.test/" /&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+    &lt;/&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;link rel="canonical" href="https://loja.test/"/&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;link rel="canonical" href="https://padariadaana.com.br/" /&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<p>O caminho idiomático no Next é não escrever a tag à mão: exporte
+<code>export const metadata = &#123; metadataBase: new URL("https://padariadaana.com.br") &#125;</code> no
+layout raiz e, nas páginas, só o <code>alternates.canonical</code> com o caminho relativo. O Next completa
+o resto. A caixa mostra a tag pronta porque é isso que o motor imprime no HTML — e porque ver a tag final
+ajuda a entender o que a configuração faz por baixo.</p>
+
+<h2>7. A prévia que aparece no WhatsApp</h2>
+<p>Quando alguém manda o link da padaria num grupo, o aplicativo mostra uma prévia: título, descrição e,
+às vezes, uma imagem. Essa prévia é montada lendo as tags Open Graph do HTML. E aqui há uma exigência que
+não existe em outras tags: a imagem precisa ser uma <strong>URL absoluta</strong>. Caminho relativo funciona
+no navegador e falha no robô do WhatsApp, que não tem “página atual” para completar o resto.</p>
+<p>É por isso que o <code>metadataBase</code> e as tags absolutas andam juntos. No Next, a configuração
+<code>openGraph.images</code> aceita caminho relativo e completa com a base; escrevendo a tag à mão, você
+precisa da URL inteira. A imagem ideal tem cerca de 1200 por 630 pixels, fundo simples e o nome da padaria
+legível mesmo em miniatura.</p>
+
+<div class="trynext" data-goal="texto:content=&quot;https://padariadaana.com.br/og.jpg&quot;" data-rota="/">
+  <p class="try-task">O link da padaria aparece no WhatsApp sem imagem: a tag está com caminho relativo,
+  que o robô não consegue completar. Escreva a URL absoluta da imagem e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;meta property="og:image" content="/og.jpg" /&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+    &lt;/&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;meta property="og:image" content="/og.jpg"/&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;meta property="og:image" content="https://padariadaana.com.br/og.jpg" /&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. <code>www</code> ou sem <code>www</code>?</h2>
+<p>Tecnicamente são dois endereços diferentes, e você precisa escolher um para ser o oficial. A escolha é
+quase estética; o que não pode é deixar os dois respondendo com o mesmo conteúdo, sem dizer qual é o
+canônico. Para um site novo, a raiz é mais curta e mais moderna; o <code>www</code> tem história e ajuda
+quem ainda digita “www” por hábito. Escolha, documente e redirecione o outro com 301.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Critério</th><th>Raiz (<code>padariadaana.com.br</code>)</th><th>Com <code>www</code></th></tr></thead>
+<tbody>
+<tr><td>digitar no celular</td><td>mais curto, menos letras</td><td>três letras a mais</td></tr>
+<tr><td>registro DNS</td><td><code>A</code> direto no IP</td><td><code>CNAME</code> para a raiz</td></tr>
+<tr><td>certificado</td><td>um nome</td><td>precisa incluir o <code>www</code></td></tr>
+<tr><td>cookies</td><td>alcance natural do domínio</td><td>precisa de <code>Domain</code> para valer na raiz</td></tr>
+<tr><td>hábito do cliente</td><td>quem digita “www” precisa do redirecionamento</td><td>quem digita só o nome precisa do redirecionamento</td></tr>
+</tbody>
+</table>
+</div>
+
+<pre class="term">server {
+  listen 80;
+  server_name www.padariadaana.com.br;
+
+  return 301 https://padariadaana.com.br$request_uri;
+}
+</pre>
+<p>O <code>301</code> é permanente e ensina o navegador e os buscadores a irem direto ao endereço novo nas
+próximas vezes. O <code>$request_uri</code> preserva o caminho e os parâmetros: quem clicou em
+<code>www.padariadaana.com.br/cardapio?utm=instagram</code> chega ao mesmo lugar, com a mesma origem de
+tráfego. Um redirecionamento que joga todo mundo na home é a forma mais silenciosa de perder uma venda.</p>
+<p>Vale conferir com <code>curl -I</code>, que mostra o código e o destino sem abrir navegador. E vale
+lembrar do certificado: se o <code>www</code> não tiver certificado, o redirecionamento nunca acontece,
+porque o navegador bloqueia antes de ler a resposta.</p>
+
+<h2>9. Cookies e sessão com o domínio novo</h2>
+<p>Trocar de domínio mexe com coisas que não aparecem na tela. O carrinho guardado no
+<code>localStorage</code> do endereço antigo não existe no endereço novo: são origens diferentes, com
+armazenamento separado. Quem tinha item no carrinho perde o item — e não há mágica que traga de volta. Se o
+lançamento for importante, avise na página antiga antes de desligá-la.</p>
+<p>Cookies têm regras próprias. Um cookie criado em <code>www.padariadaana.com.br</code> sem o atributo
+<code>Domain</code> fica preso ao <code>www</code> e não é enviado para a raiz. O sintoma é clássico: o
+login funciona em um endereço e “esquece” no outro. Definindo <code>Domain=padariadaana.com.br</code>, o
+cookie vale para o domínio e para os subdomínios — e aí você precisa decidir, de propósito, se o painel
+administrativo deve compartilhar sessão com a loja.</p>
+<p>Em produção, todo cookie de sessão deve ter <code>Secure</code> (só viaja em HTTPS),
+<code>HttpOnly</code> (o JavaScript da página não lê) e <code>SameSite=Lax</code> ou
+<code>Strict</code>. Esses três atributos valem mais para a segurança do que qualquer biblioteca extra, e
+só fazem sentido quando o domínio e o HTTPS estão resolvidos — que é exatamente o assunto desta aula.</p>
+
+<h2>10. O dia da virada</h2>
+<p>Com DNS, certificado e tags prontos, falta a parte chata e decisiva: conferir tudo antes de divulgar.
+O roteiro abaixo é o que separa uma virada tranquila de uma tarde de telefone tocando. Faça na ordem, sem
+pular etapa, e guarde o endereço antigo funcionando por alguns dias como rede de segurança.</p>
+<p>Uma armadilha silenciosa merece destaque: o conteúdo misto. Se o site agora é HTTPS e alguma imagem,
+fonte ou chamada de API ainda usa <code>http://</code>, o navegador bloqueia o recurso e mostra um cadeado
+quebrado. O sintoma é uma imagem que não carrega só em produção, com um aviso no console falando de
+“mixed content”. Trocar todos os endereços para <code>https://</code> — ou para caminho relativo — resolve.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A foto do pão não carrega no site novo</p>
+<p>No endereço antigo, em HTTP, a foto aparecia. No domínio novo, com HTTPS, apareceu um espaço vazio e o
+console acusou conteúdo misto: a imagem ainda era servida por <code>http://</code>. O navegador considera
+insegura a mistura e bloqueia o recurso. O conserto foi trocar o endereço da imagem por
+<code>https://</code> e conferir, com o console aberto, se sobrou alguma chamada antiga.</p>
+</div>
+
+<p>E há a lição que a Ana leva para o resto do guia: o domínio deve aparecer no código o mínimo possível.
+Quanto mais lugares citam <code>padariadaana.com.br</code>, mais lugares você precisa lembrar de mudar no
+dia em que o endereço mudar de novo. Um lugar só — a configuração de metadados — e links relativos em todo
+o resto.</p>
+
+<div class="trynext" data-goal="texto:href=&quot;/cardapio&quot;;;texto:padariadaana.com.br" data-rota="/cardapio">
+  <p class="try-task">Depois da virada, o rodapé ainda aponta para o endereço de teste e não mostra o
+  domínio novo. Deixe o endereço escrito no rodapé e o link do cardápio relativo, para funcionar em
+  qualquer host.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+        &lt;footer&gt;
+          &lt;a href="https://loja.test/cardapio"&gt;Cardápio&lt;/a&gt;
+        &lt;/footer&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/cardapio/page.jsx
+export default function Cardapio() {
+  return &lt;h1&gt;Cardápio&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /cardapio
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /cardapio ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Cardápio&lt;/h1&gt;&lt;footer&gt;&lt;a href="https://loja.test/cardapio"&gt;Cardápio&lt;/a&gt;&lt;/footer&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+        &lt;footer&gt;
+          &lt;p&gt;padariadaana.com.br&lt;/p&gt;
+          &lt;a href="/cardapio"&gt;Cardápio&lt;/a&gt;
+        &lt;/footer&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/cardapio/page.jsx
+export default function Cardapio() {
+  return &lt;h1&gt;Cardápio&lt;/h1&gt;;
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O domínio abre o site de outra pessoa</p>
+<p>A Ana configurou o <code>A</code> com o IP errado — o do provedor que hospedava a página antiga. O
+navegador abriu uma tela de “domínio não configurado”, de uma empresa que ela nunca contratou. O
+<code>dig +short A padariadaana.com.br</code> mostrou um IP que não era o <code>192.0.2.10</code>. Corrigir
+o registro e esperar o TTL resolver foi suficiente.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O cadeado aparece só sem <code>www</code></p>
+<p>Com <code>https://padariadaana.com.br</code> tudo certo; com <code>www</code> o navegador avisava que o
+certificado não cobria o nome. O certbot tinha sido rodado com um <code>-d</code> só. Emitir de novo,
+incluindo os dois nomes, resolveu — e deixou claro que <code>www</code> é outro domínio, não um enfeite do
+mesmo.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o registro do DNS</p>
+<div class="ex-code">padariadaana.com.br.  3600  IN  A      <input data-answer="192.0.2.10">
+www.padariadaana.com.br.  3600  IN  CNAME  <input data-answer="padariadaana.com.br"></div>
+<p class="ex-dica">Dica: o primeiro registro aponta para o IP do servidor; o segundo aponta para o nome da
+raiz, e é isso que faz o <code>www</code> acompanhar qualquer mudança de IP no futuro.</p>
+</div>
+
+<div class="mc" data-answer="1"><p class="mc-q">1. Qual registro liga o domínio ao IPv4 do servidor?</p>
+<label><input type="radio" name="q1"> <code>A</code></label>
+<label><input type="radio" name="q1"> <code>CNAME</code></label>
+<label><input type="radio" name="q1"> <code>TXT</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Por que a imagem do Open Graph precisa de URL absoluta?</p>
+<label><input type="radio" name="q2"> porque o Next não aceita caminho relativo em metadados</label>
+<label><input type="radio" name="q2"> para a imagem carregar mais rápido</label>
+<label><input type="radio" name="q2"> porque o robô que monta a prévia não tem página atual para completar o caminho</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. O que acontece com o carrinho guardado no endereço antigo?</p>
+<label><input type="radio" name="q3"> ele é migrado automaticamente pelo DNS</label>
+<label><input type="radio" name="q3"> ele fica no armazenamento daquele domínio e não aparece no novo</label>
+<label><input type="radio" name="q3"> ele passa a valer para os dois domínios ao mesmo tempo</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Domínio próprio é DNS mais certificado mais configuração do app. No registrador, um registro
+<code>A</code> na raiz apontando para o IP do servidor e um <code>CNAME</code> em <code>www</code>
+apontando para a raiz; confira com <code>dig</code> e lembre que o <code>TTL</code> é quem manda no tempo de
+propagação. O certificado é por nome: emita com o certbot incluindo <code>www</code>, mantenha a porta 80
+aberta para renovar e só depois redirecione HTTP para HTTPS. No código, o Next precisa do
+<code>metadataBase</code> para montar URL absoluta; o canonical diz qual endereço é o oficial e a
+<code>og:image</code> precisa de URL completa, ou a prévia no WhatsApp sai vazia. Escolha entre
+<code>www</code> e raiz, redirecione o outro com 301 preservando o caminho, e cuidado com o que fica preso
+ao domínio: carrinho no <code>localStorage</code>, cookie sem <code>Domain</code>, sessão. Antes de
+divulgar, confira os dois nomes, o cadeado nos dois, o conteúdo misto e o rodapé. Na próxima aula, o
+endereço que existe antes do domínio: o preview deploy.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

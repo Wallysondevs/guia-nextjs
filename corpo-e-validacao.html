@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Corpo e validação | Guia Next.js</title>
+<meta name="description" content="Validar o corpo de um route handler no Next.js: ler json, text e formData uma vez, responder 415 e 400, devolver todos os erros de campo em 422 e normalizar antes de gravar.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Corpo e <span class="hl">validação</span></h1>
+<p class="intro">O <code>POST</code> da Ana já cria pedidos, mas ele confia em tudo que chega: se alguém
+mandar um pedido sem sabor, ou com quantidade negativa, o registro entra no sistema do mesmo jeito. Nesta
+aula a Ana trata o corpo como ele merece — um texto que veio de fora e precisa ser conferido antes de
+virar dado da padaria. Ela aprende a escolher o método de leitura certo, a responder <code>415</code> e
+<code>400</code> sem derrubar a rota, a devolver todos os erros de campo de uma vez num <code>422</code> e
+a limpar o que veio antes de gravar.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Os quatro jeitos de ler o corpo e quando cada um serve.</li>
+  <li>Por que a leitura tem de ficar dentro de um <code>try/catch</code>.</li>
+  <li>A diferença entre <code>415</code>, <code>400</code>, <code>422</code> e <code>409</code>.</li>
+  <li>O que validar: presença, tipo, faixa, formato e tamanho.</li>
+  <li>Como devolver todos os erros de uma vez para o formulário mostrar.</li>
+  <li>Como normalizar textos e números antes de gravar.</li>
+  <li>O que nunca devolver numa mensagem de erro.</li>
+</ul>
+</div>
+
+<h2>1. O corpo é a parte que o cliente escreve</h2>
+<p>Numa requisição, quase tudo é decisão do cliente: ele escolhe o endereço, o método e os headers. O corpo
+é o único pedaço em que ele escreve o conteúdo à mão — e é justamente o pedaço que você vai guardar no
+banco. Por isso o corpo é, ao mesmo tempo, a parte mais útil e a mais perigosa de uma API.</p>
+<p>Pense no balcão da padaria. O cliente pode pedir “um pão de queijo”; ele também pode pedir “menos três
+pães de queijo”, “um pão de queijo de ouro” ou entregar um papel em branco. O atendente não grita com o
+cliente nem fecha a padaria: ele responde com calma que aquele pedido não dá. Uma API bem escrita faz o
+mesmo — recusa o pedido com uma explicação curta, sem quebrar o servidor e sem deixar lixo no banco.</p>
+<p>Esse é o trabalho da validação: transformar “texto que chegou” em “dado em que eu confio”. Ela acontece
+entre a leitura do corpo e a gravação, e o handler inteiro depende dela. Um handler que valida é chato de
+escrever e maravilhoso de manter; um handler que não valida funciona por duas semanas e depois aparece no
+log às três da manhã.</p>
+
+<h2>2. Quatro leituras, quatro formatos</h2>
+<p>O corpo chega como um fluxo de bytes. Quem diz como interpretar é o header <code>content-type</code>, e
+o Next põe à sua disposição um método para cada formato comum. Escolher o método errado é a causa número
+um de erro 500 em rota de API.</p>
+<pre class="syntax">const corpo = await request.json();        // application/json  -&gt; objeto
+const texto = await request.text();        // text/plain        -&gt; string
+const dados = await request.formData();    // form/multipart    -&gt; formulário
+const bytes = await request.arrayBuffer(); // qualquer coisa    -&gt; bytes</pre>
+<p>Note que todo método devolve uma promessa, então todo mundo pede <code>await</code>. E note também que
+cada um deles consome o corpo: depois de <code>json()</code>, não existe mais texto para ler. Se você
+precisa de dois formatos, leia <code>text()</code> uma vez e derive o resto —
+<code>JSON.parse(texto)</code> dá o objeto e <code>texto.length</code> dá o tamanho.</p>
+<dl class="anatomy">
+<dt>request.json()</dt>
+<dd>Lê os bytes e devolve o objeto. Estoura se o texto não for JSON.</dd>
+<dt>validar(corpo)</dt>
+<dd>Confere campo por campo e devolve a lista de problemas, sem responder nada ainda.</dd>
+<dt>normalizar(corpo)</dt>
+<dd>Tira espaços, converte número, ajeita a caixa do texto.</dd>
+<dt>gravar(dados)</dt>
+<dd>O único ponto que toca o banco, já com dado limpo e conferido.</dd>
+<dt>Response.json(…)</dt>
+<dd>A resposta: 201 quando deu certo, 422 quando o cliente precisa corrigir.</dd>
+</dl>
+<p>Separar essas etapas vale mais do que parece. Quando a validação é uma função pura — recebe o objeto e
+devolve a lista de erros —, você testa sem servidor, sem banco e sem navegador. E o handler fica curto o
+bastante para ser lido de cima a baixo em trinta segundos.</p>
+
+<h2>3. A leitura pode falhar — e falhar é normal</h2>
+<p><code>await request.json()</code> lança uma exceção quando o corpo está vazio, quando é um formulário ou
+quando o JSON tem uma vírgula sobrando. Isso não é bug: é o formato do pedido que está errado. Só que uma
+exceção não tratada vira <code>500</code>, e 500 diz ao cliente “o servidor quebrou” — mentira. O cliente
+mandou errado; a resposta honesta é <code>400</code>.</p>
+<p>Antes de tentar ler, dá para saber se o corpo é do tipo certo olhando o header. Se o
+<code>content-type</code> não é <code>application/json</code>, não adianta chamar <code>json()</code>: a
+resposta é <code>415 Unsupported Media Type</code>, que quer dizer “não trabalho com esse formato”. É um
+status pouco usado e muito útil, porque separa “você mandou o formato errado” de “você mandou um JSON
+inválido”.</p>
+<p>O par de checagens abaixo cobre os dois casos e é o mínimo que um handler de POST deveria ter:</p>
+<pre class="syntax">export async function POST(request) {
+  const tipo = request.headers.get("content-type") || "";
+  if (!tipo.includes("application/json")) {
+    return Response.json({ erro: "envie JSON" }, { status: 415 });
+  }
+  let corpo;
+  try {
+    corpo = await request.json();
+  } catch (erro) {
+    return Response.json({ erro: "JSON inválido" }, { status: 400 });
+  }
+  return Response.json({ recebido: corpo }, { status: 201 });
+}</pre>
+<p>Repare no <code>includes</code> em vez de <code>===</code>: o header costuma vir com o charset junto
+(<code>application/json; charset=utf-8</code>), e comparar o texto inteiro falharia à toa. Repare também
+que o <code>corpo</code> é declarado com <code>let</code> fora do <code>try</code>: assim ele continua
+disponível depois, com o valor que a leitura conseguiu. Se ele fosse declarado com <code>const</code>
+dentro do bloco, o resto do handler não o veria.</p>
+<p>E o mesmo cuidado vale do outro lado do balcão: quando você for o cliente, mande o header certo. Um
+<code>fetch</code> com JSON no corpo e sem <code>content-type</code> faz o servidor recusar um pedido
+perfeito. O <code>curl</code> com <code>-d</code> e sem <code>-H</code> faz exatamente isso, e é a
+pegadinha mais comum de quem está testando a própria rota.</p>
+
+<div class="trynext" data-goal="texto:status: 415;;texto:envie JSON">
+  <p class="try-task">O painel manda um formulário (não JSON) e o handler responde <code>500</code>,
+  culpando o servidor por um formato que ele não aceita. Confira o <code>content-type</code> antes de ler e
+  responda <code>415</code> com a mensagem <code>envie JSON</code> — nas duas funções.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/pedidos/route.js
+export async function POST(request) {
+  try {
+    const corpo = await request.json();
+    return Response.json({ pedido: corpo }, { status: 201 });
+  } catch (erro) {
+    return Response.json({ erro: "erro no servidor" }, { status: 500 });
+  }
+}
+
+// app/page.jsx
+const req = new Request("http://loja.test/api/pedidos", {
+  method: "POST",
+  headers: { "content-type": "application/x-www-form-urlencoded" },
+  body: "sabor=pao&amp;quantidade=2"
+});
+
+async function POST(request) {
+  try {
+    const corpo = await request.json();
+    return Response.json({ pedido: corpo }, { status: 201 });
+  } catch (erro) {
+    return Response.json({ erro: "erro no servidor" }, { status: 500 });
+  }
+}
+
+export default async function Painel() {
+  const res = await POST(req.clone());
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;mensagem: {dados.erro}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/pedidos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;status: 500&lt;/p&gt;&lt;p&gt;mensagem: erro no servidor&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/pedidos/route.js
+export async function POST(request) {
+  const tipo = request.headers.get("content-type") || "";
+  if (!tipo.includes("application/json")) {
+    return Response.json({ erro: "envie JSON" }, { status: 415 });
+  }
+  try {
+    const corpo = await request.json();
+    return Response.json({ pedido: corpo }, { status: 201 });
+  } catch (erro) {
+    return Response.json({ erro: "JSON inválido" }, { status: 400 });
+  }
+}
+
+// app/page.jsx
+const req = new Request("http://loja.test/api/pedidos", {
+  method: "POST",
+  headers: { "content-type": "application/x-www-form-urlencoded" },
+  body: "sabor=pao&amp;quantidade=2"
+});
+
+async function POST(request) {
+  const tipo = request.headers.get("content-type") || "";
+  if (!tipo.includes("application/json")) {
+    return Response.json({ erro: "envie JSON" }, { status: 415 });
+  }
+  try {
+    const corpo = await request.json();
+    return Response.json({ pedido: corpo }, { status: 201 });
+  } catch (erro) {
+    return Response.json({ erro: "JSON inválido" }, { status: 400 });
+  }
+}
+
+export default async function Painel() {
+  const res = await POST(req.clone());
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;mensagem: {dados.erro}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>4. O que validar: cinco perguntas para cada campo</h2>
+<p>Validar não é “ver se está vazio”. Para cada campo do corpo existe uma bateria de perguntas, e vale
+fazer todas na ordem, porque a resposta de uma muda o que a próxima pode perguntar. A primeira é de
+presença: o campo veio? A segunda é de tipo: é texto, número, lista? A terceira é de faixa: o número é
+positivo, a data é futura? A quarta é de formato: o telefone tem onze dígitos, o e-mail tem arroba? A
+quinta é de tamanho: o texto tem menos de cem caracteres?</p>
+<p>Um detalhe que muita gente esquece: validar o corpo inteiro. Se a sua rota espera
+<code>{ sabor, quantidade }</code> e o cliente manda também <code>preco: 0</code>, o preço não pode entrar
+no registro. A defesa é montar o objeto de gravação com os campos que você conhece, um por um, em vez de
+espalhar o corpo: <code>{ sabor: corpo.sabor, quantidade: corpo.quantidade }</code> é mais chato de
+escrever e muito mais seguro que <code>{ ...corpo }</code>.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pergunta</th><th>Como perguntar</th><th>O recado que o cliente recebe</th></tr></thead>
+<tbody>
+<tr><td>veio?</td><td><code>corpo.sabor == null</code></td><td>“informe o sabor”</td></tr>
+<tr><td>é do tipo certo?</td><td><code>typeof corpo.quantidade === "number"</code></td><td>“quantidade precisa ser número”</td></tr>
+<tr><td>está na faixa?</td><td><code>quantidade &gt; 0 &amp;&amp; quantidade &lt;= 50</code></td><td>“quantidade entre 1 e 50”</td></tr>
+<tr><td>tem o formato?</td><td><code>/^\d{11}$/.test(corpo.telefone)</code></td><td>“telefone com DDD”</td></tr>
+<tr><td>tem tamanho?</td><td><code>corpo.sabor.trim().length &lt;= 60</code></td><td>“sabor com até 60 letras”</td></tr>
+</tbody>
+</table>
+</div>
+<p>Há um caso especial que não é de formato: conflito. Se o pedido é de um produto que acabou, o corpo está
+bem formado e a resposta é <code>409 Conflict</code> — “entendi o pedido, mas o estado atual não permite”.
+Confundir 409 com 422 é comum e irrita o cliente, porque o 422 manda ele corrigir um campo que está certo.</p>
+
+<h2>5. Todos os erros de uma vez, num 422</h2>
+<p>Quando o formulário tem cinco campos e o cliente erra três, responder só o primeiro erro é uma tortura:
+a pessoa corrige, envia, recebe o segundo, corrige, envia, recebe o terceiro. A API bem feita acumula os
+erros e devolve todos juntos, com uma mensagem por campo. Aí o formulário pinta as cinco caixas vermelhas
+de uma vez e a pessoa resolve em uma rodada.</p>
+<p>O objeto de resposta que o guia usa tem sempre a mesma forma: uma mensagem geral em <code>erro</code> e
+um objeto <code>campos</code> com um recado por chave. O front percorre <code>campos</code> e mostra cada
+recado no lugar certo; o painel do caixa faz o mesmo. Esse contrato vale para todas as rotas da padaria, e
+é isso que permite ao front ter um componente só para exibir erro de formulário.</p>
+<pre class="syntax">const campos = {};
+if (!corpo.sabor || !corpo.sabor.trim()) campos.sabor = "informe o sabor";
+if (typeof corpo.quantidade !== "number" || corpo.quantidade &lt;= 0) {
+  campos.quantidade = "quantidade inválida";
+}
+if (Object.keys(campos).length) {
+  return Response.json({ erro: "dados inválidos", campos }, { status: 422 });
+}</pre>
+<p>O status dessa família é <code>422 Unprocessable Content</code> — o antigo nome era
+<em>Unprocessable Entity</em>, e você ainda vê os dois por aí. Ele diz “o formato do pedido está ok, o
+conteúdo não”. É diferente de 400, que o guia reserva para corpo ilegível: JSON quebrado, vazio, tipo
+errado. Se você preferir usar 400 para os dois casos, a aplicação funciona; só seja consistente, porque o
+front vai escolher o que mostrar conforme o número.</p>
+
+<div class="trynext" data-goal="texto:status: 422;;texto:quantidade inválida">
+  <p class="try-task">O painel manda um pedido com sabor vazio e quantidade negativa. O handler reclama só
+  do sabor e deixa a quantidade passar. Acumule os erros num objeto <code>campos</code> e devolva os dois
+  de uma vez, com status <code>422</code> — nas duas funções.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/pedidos/route.js
+export async function POST(request) {
+  const corpo = await request.json();
+  if (!corpo.sabor) {
+    return Response.json({ erro: "dados inválidos", campos: { sabor: "informe o sabor" } }, { status: 422 });
+  }
+  return Response.json({ pedido: corpo }, { status: 201 });
+}
+
+// app/page.jsx
+const req = new Request("http://loja.test/api/pedidos", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ sabor: "", quantidade: -1 })
+});
+
+async function POST(request) {
+  const corpo = await request.json();
+  if (!corpo.sabor) {
+    return Response.json({ erro: "dados inválidos", campos: { sabor: "informe o sabor" } }, { status: 422 });
+  }
+  return Response.json({ pedido: corpo }, { status: 201 });
+}
+
+export default async function Painel() {
+  const res = await POST(req.clone());
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;pre&gt;{JSON.stringify(dados.campos, null, 2)}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/pedidos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;status: 422&lt;/p&gt;&lt;pre&gt;{
+  &amp;quot;sabor&amp;quot;: &amp;quot;informe o sabor&amp;quot;
+}&lt;/pre&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/pedidos/route.js
+export async function POST(request) {
+  const corpo = await request.json();
+  const campos = {};
+  if (!corpo.sabor || !corpo.sabor.trim()) campos.sabor = "informe o sabor";
+  if (typeof corpo.quantidade !== "number" || corpo.quantidade &lt;= 0) {
+    campos.quantidade = "quantidade inválida";
+  }
+  if (Object.keys(campos).length) {
+    return Response.json({ erro: "dados inválidos", campos }, { status: 422 });
+  }
+  return Response.json({ pedido: corpo }, { status: 201 });
+}
+
+// app/page.jsx
+const req = new Request("http://loja.test/api/pedidos", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ sabor: "", quantidade: -1 })
+});
+
+async function POST(request) {
+  const corpo = await request.json();
+  const campos = {};
+  if (!corpo.sabor || !corpo.sabor.trim()) campos.sabor = "informe o sabor";
+  if (typeof corpo.quantidade !== "number" || corpo.quantidade &lt;= 0) {
+    campos.quantidade = "quantidade inválida";
+  }
+  if (Object.keys(campos).length) {
+    return Response.json({ erro: "dados inválidos", campos }, { status: 422 });
+  }
+  return Response.json({ pedido: corpo }, { status: 201 });
+}
+
+export default async function Painel() {
+  const res = await POST(req.clone());
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;pre&gt;{JSON.stringify(dados.campos, null, 2)}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. Normalizar antes de gravar</h2>
+<p>Validar diz se o dado serve; normalizar deixa o dado no formato que o resto do sistema espera. São
+etapas diferentes e a ordem importa: primeiro confira, depois limpe. Se você limpar antes de conferir, um
+<code>trim()</code> num campo que não veio derruba o handler com “cannot read property of undefined”.</p>
+<p>Três normalizações resolvem quase tudo na padaria. Texto: <code>corpo.sabor.trim()</code> tira os
+espaços das pontas, e <code>Sabor</code>, <code>sabor</code> e <code>SABOR</code> viram a mesma coisa se
+você padronizar a caixa (cuidado: com acento, <code>toLowerCase</code> funciona bem em português). Número:
+<code>Number(corpo.quantidade)</code> converte o texto “2” no número 2, e <code>Math.trunc</code> corta as
+casas decimais quando o campo é inteiro. Lista: <code>Array.isArray</code> antes de qualquer
+<code>map</code>.</p>
+<p>Atenção ao <code>Number</code>: ele é generoso demais. <code>Number("")</code> é zero,
+<code>Number(" ")</code> é zero e <code>Number("2abc")</code> é <code>NaN</code>. Por isso a conversão
+anda junto com a validação: converta, teste <code>Number.isFinite</code> e recuse o que não passou. E
+lembre que <code>NaN</code> não vira JSON — <code>JSON.stringify({ n: NaN })</code> produz
+<code>{"n":null}</code>, o que explica aquele <code>null</code> misterioso no banco.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Chegou</th><th>Depois de normalizar</th><th>O que aconteceu</th></tr></thead>
+<tbody>
+<tr><td><code>"  pão de queijo "</code></td><td><code>"pão de queijo"</code></td><td><code>trim()</code> tirou os espaços</td></tr>
+<tr><td><code>"2"</code></td><td><code>2</code></td><td><code>Number()</code> converteu o texto</td></tr>
+<tr><td><code>2.7</code></td><td><code>2</code></td><td><code>Math.trunc()</code> cortou a fração</td></tr>
+<tr><td><code>["pão", "café"]</code></td><td>a mesma lista</td><td><code>Array.isArray()</code> confirmou antes de usar</td></tr>
+<tr><td><code>"abc"</code></td><td><code>NaN</code></td><td>não é número: recuse com 422</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="trynext" data-goal="texto:sabor: [pão de queijo];;texto:quantidade: number 2">
+  <p class="try-task">O painel mostra <code>sabor: [  pão de queijo ]</code> e
+  <code>quantidade: string 2</code>: o handler guardou o texto como veio. Aplique <code>trim()</code> no
+  sabor e <code>Number()</code> na quantidade, nos dois lugares, e rode. Os colchetes mostram os espaços
+  que sobraram.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/pedidos/route.js
+export async function POST(request) {
+  const corpo = await request.json();
+  const pedido = { sabor: corpo.sabor, quantidade: corpo.quantidade };
+  return Response.json({ pedido }, { status: 201 });
+}
+
+// app/page.jsx
+const req = new Request("http://loja.test/api/pedidos", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ sabor: "  pão de queijo ", quantidade: "2" })
+});
+
+async function POST(request) {
+  const corpo = await request.json();
+  const pedido = { sabor: corpo.sabor, quantidade: corpo.quantidade };
+  return Response.json({ pedido }, { status: 201 });
+}
+
+export default async function Painel() {
+  const res = await POST(req.clone());
+  const pedido = (await res.json()).pedido;
+  return (
+    &lt;div&gt;
+      &lt;p&gt;sabor: [{pedido.sabor}]&lt;/p&gt;
+      &lt;p&gt;quantidade: {typeof pedido.quantidade} {pedido.quantidade}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/pedidos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;sabor: [  pão de queijo ]&lt;/p&gt;&lt;p&gt;quantidade: string 2&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/pedidos/route.js
+export async function POST(request) {
+  const corpo = await request.json();
+  const pedido = {
+    sabor: corpo.sabor.trim(),
+    quantidade: Number(corpo.quantidade)
+  };
+  return Response.json({ pedido }, { status: 201 });
+}
+
+// app/page.jsx
+const req = new Request("http://loja.test/api/pedidos", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ sabor: "  pão de queijo ", quantidade: "2" })
+});
+
+async function POST(request) {
+  const corpo = await request.json();
+  const pedido = {
+    sabor: corpo.sabor.trim(),
+    quantidade: Number(corpo.quantidade)
+  };
+  return Response.json({ pedido }, { status: 201 });
+}
+
+export default async function Painel() {
+  const res = await POST(req.clone());
+  const pedido = (await res.json()).pedido;
+  return (
+    &lt;div&gt;
+      &lt;p&gt;sabor: [{pedido.sabor}]&lt;/p&gt;
+      &lt;p&gt;quantidade: {typeof pedido.quantidade} {pedido.quantidade}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. Escolhendo o status: a tabela que resolve a discussão</h2>
+<p>Depois de escrever meia dúzia de handlers, você percebe que o status é a primeira coisa que o cliente lê
+e a última que você pensa. Vale decorar quatro deles, porque a diferença muda o que a interface mostra:
+<code>415</code> quando o formato do corpo não é suportado, <code>400</code> quando o corpo é ilegível,
+<code>422</code> quando o conteúdo não passa na validação e <code>409</code> quando o pedido está certo mas
+o estado atual não permite.</p>
+<p>Há ainda dois que aparecem junto da validação e não são sobre o corpo: <code>401</code> quando não há
+sessão, <code>403</code> quando há sessão mas falta permissão. A ordem de checagem importa mais que a
+escolha de cada um: primeiro quem é você, depois se pode, depois se o corpo está legível, depois se o
+conteúdo serve. Validar antes de autenticar é um erro de segurança clássico — a resposta de validação
+conta a um estranho quais campos existem na sua API.</p>
+<div class="cenario">
+<p class="cen-titulo">O JSON veio quebrado e a rota respondeu 500</p>
+<p>A conclusão errada é “o servidor quebrou”. O que aconteceu foi uma exceção no
+<code>await request.json()</code> que ninguém tratou, e o Next transformou isso em 500. Se o corpo é
+ilegível, a culpa é do cliente: <code>try/catch</code> em volta da leitura e <code>400</code> com uma
+frase curta. Cinco linhas de código separam o log limpo do log com stack trace.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A validação parou no primeiro erro</p>
+<p>O handler faz <code>return</code> no primeiro campo inválido e o formulário mostra um erro por vez. O
+cliente corrige o sabor, envia, e descobre que a quantidade também estava errada. Acumule num objeto
+<code>campos</code> e só responda no fim, quando a lista estiver completa. É o mesmo esforço, com uma
+rodada a menos para quem usa.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O <code>trim()</code> derrubou o handler</p>
+<p>Você normalizou antes de validar: <code>corpo.sabor.trim()</code> num corpo que não trouxe
+<code>sabor</code>. A mensagem é <em>Cannot read properties of undefined</em>, e o status vira 500. A ordem
+é sempre conferir, depois limpar — ou usar <code>String(corpo.sabor || "").trim()</code>, que nunca
+estoura. Vale para todo campo: texto opcional precisa de um valor padrão antes de qualquer método.</p>
+</div>
+
+<h2>8. Vendo os erros no terminal</h2>
+<p>O <code>curl</code> é o lugar de ver a validação funcionando, porque ele mostra o status e o corpo sem
+enfeite. Faça o teste com três corpos diferentes: um bom, um com erro de formato e um com erros de
+conteúdo. Se os três voltarem com o status certo, o handler está redondo.</p>
+<pre class="term">$ curl -i -X POST http://localhost:3000/api/pedidos \
+    -H "content-type: application/x-www-form-urlencoded" \
+    -d 'sabor=pao'
+
+HTTP/1.1 415 Unsupported Media Type
+content-type: application/json
+
+{"erro":"envie JSON"}
+
+$ curl -i -X POST http://localhost:3000/api/pedidos \
+    -H "content-type: application/json" \
+    -d '{"sabor":"","quantidade":-1}'
+
+HTTP/1.1 422 Unprocessable Content
+content-type: application/json
+
+{"erro":"dados inválidos","campos":{"sabor":"informe o sabor","quantidade":"quantidade inválida"}}</pre>
+<p>Leia o segundo bloco com atenção: os dois erros no mesmo corpo, cada um com o nome do campo que o front
+precisa pintar. É esse formato que permite ao formulário mostrar “informe o sabor” embaixo da caixa do
+sabor e “quantidade inválida” embaixo da caixa da quantidade, sem adivinhar nada.</p>
+<p>Um cuidado de leitura: quando a resposta é 422, o corpo é <em>esperado</em> e faz parte do contrato.
+Quando a resposta é 400 por corpo ilegível, o corpo também é seu, mas não repita nele o texto que o cliente
+mandou — em vez de “erro perto de <code>sabor=pao</code>”, escreva “envie o corpo em JSON”. O primeiro
+vaza o que o cliente escreveu para o log de todo mundo.</p>
+<p>E, para fechar o trio, o mesmo pedido com os campos corrigidos. Não há nada de especial na resposta
+além do status certo e do objeto criado — e é exatamente esse tédio que você quer num caminho feliz:</p>
+<pre class="term">$ curl -i -X POST http://localhost:3000/api/pedidos \
+    -H "content-type: application/json" \
+    -d '{"sabor":"pão de queijo","quantidade":2}'
+
+HTTP/1.1 201 Created
+content-type: application/json
+location: /api/pedidos/41
+
+{"pedido":{"id":41,"sabor":"pão de queijo","quantidade":2}}</pre>
+
+<h2>9. Validar à mão ou com uma biblioteca</h2>
+<p>O que você escreveu até aqui — um <code>if</code> por campo, acumulando num objeto — resolve a padaria
+inteira e tem a vantagem de ser legível por quem nunca viu uma biblioteca. Quando o corpo começa a ter
+quinze campos e regras que se cruzam, vale chamar ajuda. A biblioteca mais usada no ecossistema é o
+<strong>Zod</strong>: você descreve o formato uma vez e ela devolve os erros prontos.</p>
+<pre class="syntax">import { z } from "zod";
+
+const esquema = z.object({
+  sabor: z.string().trim().min(1, "informe o sabor"),
+  quantidade: z.coerce.number().int().positive("quantidade inválida")
+});
+
+const resultado = esquema.safeParse(corpo);
+if (!resultado.success) {
+  const campos = {};
+  for (const problema of resultado.error.issues) {
+    campos[problema.path[0]] = problema.message;
+  }
+  return Response.json({ erro: "dados inválidos", campos }, { status: 422 });
+}
+const dados = resultado.data;   // limpo, convertido e tipado</pre>
+<p>Repare que a resposta final é a mesma do validador à mão: <code>erro</code> e <code>campos</code>. Essa é
+a vantagem de definir o contrato antes: a biblioteca pode mudar, o formato da resposta não. E repare no
+<code>coerce</code>, que é o <code>Number()</code> da seção anterior embutido na regra, e no
+<code>trim()</code>, que faz a limpeza junto com a conferência.</p>
+<p>Se você não quer instalar nada, não instale. O validador à mão tem uma qualidade que biblioteca nenhuma
+tem: você lê e entende. O importante é que exista <em>algum</em> ponto único que decide se o corpo serve,
+para que a regra não fique espalhada em três <code>if</code> que ninguém sabe se estão atualizados.</p>
+
+<h2>10. O que não pode sair numa mensagem de erro</h2>
+<p>A mensagem de erro é uma resposta como qualquer outra: vai para o navegador de quem chamou e pode
+acabar num log, num print e num ticket de suporte. Por isso, três coisas nunca entram nela. Primeiro: o
+texto cru do erro do banco, que costuma trazer nome de tabela, de coluna e às vezes o valor gravado.
+Segundo: o corpo original do cliente, que pode ter telefone, endereço e senha. Terceiro: o caminho do
+servidor, como <code>/home/ana/padaria/.next/…</code> — é um mapa para quem quer atacar.</p>
+<p>Escreva mensagens para pessoas, não para depuradores. “informe o sabor” ajuda; “TypeError: Cannot read
+properties of undefined (reading 'trim')” assusta e conta como o seu código é feito. O detalhe técnico vai
+para o log, com um identificador, e a resposta leva só o identificador: “erro 7f3a, tente de novo em
+instantes”. Quem estiver investigando cruza os dois lados.</p>
+<p>Um último limite que é validação também: o tamanho. Um corpo de cinquenta megabytes com um campo de
+texto não é um pedido, é um ataque de cansaço. O Next não impõe um teto pequeno por padrão; se a sua rota
+só aceita um pedido de padaria, confira <code>corpo.itens.length</code> antes de percorrer a lista e
+responda 413 ou 422 com uma frase clara. Barato de escrever, e evita o dia em que o servidor da Ana fica
+sem memória por causa de um pedido com um milhão de pãezinhos.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a validação do sabor</p>
+<div class="ex-code">const campos = {};
+if (!corpo.sabor || !corpo.sabor.<input data-answer="trim">()) {
+  campos.sabor = "informe o sabor";
+}
+if (Object.keys(campos).length) {
+  return Response.json({ erro: "dados inválidos", campos }, { status: <input data-answer="422"> });
+}</div>
+<p class="ex-dica">Dica: o método que tira os espaços das pontas de um texto é <code>trim</code>, e o status
+de “o conteúdo não passou na validação” é <code>422</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O cliente mandou um formulário para uma rota que só
+aceita JSON. Qual é a resposta mais precisa?</p>
+<label><input type="radio" name="q1"> 500, porque o handler lançou uma exceção</label>
+<label><input type="radio" name="q1"> 415, porque o formato do corpo não é suportado</label>
+<label><input type="radio" name="q1"> 201, aceitando o formulário do mesmo jeito</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Por que devolver todos os erros de campo juntos?</p>
+<label><input type="radio" name="q2"> porque o HTTP só permite um corpo por resposta</label>
+<label><input type="radio" name="q2"> porque o Next recusa um erro por vez</label>
+<label><input type="radio" name="q2"> para a pessoa corrigir tudo numa rodada só</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que <code>Number("2abc")</code> devolve?</p>
+<label><input type="radio" name="q3"> <code>NaN</code>, que precisa ser recusado na validação</label>
+<label><input type="radio" name="q3"> <code>2</code>, cortando o que vem depois</label>
+<label><input type="radio" name="q3"> um erro de sintaxe, antes de rodar</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O corpo é a única parte da requisição que o cliente escreve, então ele entra no sistema só depois de
+conferido. Leia com o método que casa com o <code>content-type</code> — <code>json()</code>,
+<code>text()</code>, <code>formData()</code>, <code>arrayBuffer()</code> —, sempre com
+<code>await</code> e sempre uma vez só, porque o fluxo não volta. Formato errado é <code>415</code>; corpo
+ilegível é <code>400</code>; conteúdo que não passa na validação é <code>422</code>; conflito com o estado
+atual é <code>409</code>. Para cada campo, pergunte presença, tipo, faixa, formato e tamanho, e acumule os
+recados num objeto <code>campos</code> para devolver todos de uma vez — o formulário agradece. Antes de
+gravar, normalize: <code>trim()</code> no texto, <code>Number()</code> no número (e
+<code>Number.isFinite</code> depois), <code>Array.isArray()</code> antes de percorrer lista. Monte o objeto
+de gravação campo por campo, em vez de espalhar o corpo inteiro. E nunca devolva o erro cru do banco, o
+corpo do cliente ou o caminho do servidor: escreva uma frase para pessoas e guarde o detalhe técnico no
+log.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -226,6 +226,11 @@ export default async function Produto({ params }) {
 moderno, os parâmetros chegam embrulhados e é preciso <code>await</code> antes de ler. Quem esquece o
 <code>await</code> vê a tela escrever <code>[object Promise]</code> ou simplesmente não achar o valor. A
 regra é curta: se o componente é <code>async</code>, use <code>const { slug } = await params</code>.</p>
+<p>Uma observação sobre o painel da caixa: ele imprime a tabela de rotas do motor do guia, que não simula a
+gravação de arquivos e marca toda rota com colchete como dinâmica (<code>ƒ</code>). No build de export de
+verdade, essa mesma rota sai como estática, com a lista de caminhos gerados logo abaixo. Quem prova que o
+endereço virou pasta é o <code>ls out</code> na sua máquina — e é para isso que serve o
+<code>generateStaticParams</code>.</p>
 <p>Uma recomendação prática: quando o catálogo é pequeno e fixo, a lista pode vir de um array no próprio
 arquivo. Quando vem de um banco, o banco precisa estar acessível <em>no momento do build</em> — o build
 é, afinal, quem lê os dados e congela o resultado. Isso explica um erro clássico de produção: o build
@@ -376,13 +381,6 @@ responsabilidade pelo peso: mande imagens já redimensionadas, nos formatos mode
 meio. Escrever <code>src="/public/pao.jpg"</code> é o erro número um de quem está começando, e o sintoma
 é uma imagem quebrada só no servidor.</p>
 
-<div class="cenario">
-<p class="cen-titulo">A imagem funciona no dev e desaparece no servidor</p>
-<p>No <code>npm run dev</code> a foto aparecia. Depois do export, um quadrado vazio. O código dizia
-<code>&lt;img src="/public/pao.jpg" /&gt;</code>: no ambiente de desenvolvimento o Next é tolerante com
-esse caminho, na pasta exportada não — o arquivo publicado é <code>out/pao.jpg</code>, e o navegador
-pediu <code>/public/pao.jpg</code>. O conserto é remover o pedaço <code>public</code> do endereço.</p>
-</div>
 
 <p>Fontes têm sorte melhor: o <code>next/font</code> baixa e organiza os arquivos durante o build, então
 funcionam no export sem nenhum ajuste. O mesmo vale para o CSS: ele sai em arquivos dentro de

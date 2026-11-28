@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSRF | Guia Next.js</title>
+<meta name="description" content="CSRF na padaria da Ana: o cookie que viaja sozinho, por que confirmar pedido por link é perigoso, o token anti-CSRF, SameSite, Server Actions e conferência de origem.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>CSRF: o pedido que a Ana não <span class="hl">fez</span></h1>
+<p class="intro">O painel da padaria mostra os pedidos do dia e cada um tem um botão “confirmar”. A Ana abre,
+confirma, fecha. Certa tarde ela abriu uma página de receitas, voltou ao painel e encontrou três pedidos
+confirmados que ela nunca tocou. Não houve senha digitada, não houve invasão: o navegador dela fez exatamente o
+que a página de receitas mandou, e levou junto o cookie de sessão da padaria. Esse é o CSRF
+(<em>cross-site request forgery</em>), o ataque em que o seu site obedece a um pedido feito por outro site.
+Nesta aula a Ana aprende por que o cookie viaja sozinho, por que a ação nunca pode morar num link, o que é o
+token e como conferir a origem do pedido no Next.js.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o navegador envia o cookie de sessão para qualquer site que peça uma URL sua.</li>
+  <li>Por que confirmar pedido com <code>&lt;a&gt;</code> de GET é o erro que abre a porta.</li>
+  <li>Como funciona o token anti-CSRF e por que ele muda a cada sessão.</li>
+  <li>O que <code>HttpOnly</code>, <code>Secure</code> e <code>SameSite</code> fazem no cookie.</li>
+  <li>O que as Server Actions do Next já protegem sozinhas e o que continua por sua conta.</li>
+  <li>Como conferir <code>Origin</code> e <code>Referer</code> no servidor e o que revisar antes de publicar.</li>
+</ul>
+</div>
+
+<h2>1. O que é CSRF: o pedido que você não fez</h2>
+<p>Toda sessão de usuário na web se apoia numa ideia simples: o servidor entrega um cookie ao navegador e o
+navegador devolve esse cookie em cada pedido para o mesmo site. É o que faz a Ana continuar logada sem digitar a
+senha a cada clique. O problema é que “cada pedido para o mesmo site” é uma regra do navegador, não do seu
+código: se qualquer página aberta na mesma aba disparar um pedido para <code>loja.test</code>, o navegador
+anexa o cookie da padaria nele, sem perguntar a ninguém de onde o pedido veio.</p>
+<p>Repare no que isso significa. O atacante não consegue <em>ler</em> a resposta — a política de mesma origem
+impede que um site leia o conteúdo de outro. Mas ele não precisa ler: precisa <strong>agir</strong>. Um
+formulário escondido, uma imagem com endereço esperto ou um script de três linhas bastam para disparar um
+pedido de mudança de estado. O servidor recebe o cookie válido, não distingue o pedido do atacante de um pedido
+legítimo e executa a ação.</p>
+<p>Isso explica por que o CSRF é chamado de “falsificação de pedido” e não de “roubo de senha”. A vítima é quem
+tem a sessão; o alvo é a ação. Confirmar um pedido, trocar o e-mail da conta, mudar a senha, apagar um produto
+— qualquer rota que altere dados de forma previsível serve.</p>
+<p>E aqui está a parte que tranquiliza: o CSRF tem uma defesa estrutural, e o Next.js dos últimos anos já vem
+com metade dela ligada. O que você precisa é não desfazer a outra metade — e é sobre isso que esta aula
+trata.</p>
+
+<h2>2. O cookie que viaja sozinho</h2>
+<p>Vale conhecer os quatro objetos que participam do ataque, porque quase todos os erros vêm de confundir um
+com o outro. Eles aparecem juntos em qualquer revisão de segurança de formulário.</p>
+<dl class="anatomy">
+<dt>Cookie de sessão</dt>
+<dd>O bilhete que o servidor entrega depois do login: um identificador opaco, sem significado para quem lê. O
+navegador guarda e devolve em todo pedido para aquele domínio.</dd>
+<dt>Política de mesma origem</dt>
+<dd>A regra do navegador que impede um site de <em>ler</em> a resposta de outro. Ela não impede o envio do
+pedido, e é por isso que ela sozinha não resolve CSRF.</dd>
+<dt>Token anti-CSRF</dt>
+<dd>Um valor imprevisível que o servidor coloca dentro do formulário e confere no recebimento. Só quem viu a
+página tem o token; outro site não consegue adivinhá-lo nem lê-lo.</dd>
+<dt>Origin</dt>
+<dd>O cabeçalho que o navegador envia dizendo de qual site o pedido partiu. O servidor pode recusar pedidos
+que não vieram do próprio domínio.</dd>
+</dl>
+<p>A confusão mais comum é achar que o cookie protege a ação. Ele identifica quem está pedindo, não quem
+autorizou o pedido. O token é o que autoriza: ele prova que o pedido nasceu de uma página que o servidor
+entregou àquela sessão, e não de uma página qualquer aberta na mesma aba.</p>
+<p>Há uma analogia que ajuda: o cookie é o crachá que abre a porta do prédio; o token é a assinatura no
+formulário. Se alguém pegar o seu crachá emprestado, ainda falta a assinatura. O CSRF é justamente o ataque de
+quem tem o crachá — porque o navegador o entrega — mas não tem a assinatura.</p>
+
+<h2>3. Confirmar pedido com um link é um presente para o atacante</h2>
+<p>O jeito mais rápido de criar um CSRF é o mais natural de escrever: uma página que lista os pedidos e, em
+cada linha, um link “confirmar” apontando para <code>/pedido/7/confirmar</code>. O clique faz um GET, o servidor
+vê a sessão, confirma o pedido e devolve a lista. Funciona perfeitamente — e é uma armadilha por três motivos.</p>
+<p>Primeiro, um link pode ser aberto por qualquer coisa: um <code>&lt;img src="…"&gt;</code> numa página de
+receitas, um <em>prefetch</em> do navegador, um robô de indexação. Segundo, ações de mudança de estado em GET
+podem ser repetidas sem intenção: recarregar a página dispara de novo. Terceiro, o GET não tem corpo, então não
+há onde colocar um token — a ação vira um endereço, e endereço não tem assinatura.</p>
+<p>A correção tem duas partes. A ação muda para <code>POST</code>, dentro de um <code>&lt;form&gt;</code>, e o
+formulário carrega o token num campo escondido. O servidor confere o token antes de qualquer coisa. É a
+diferença entre “qualquer um que conheça o endereço confirma” e “só quem recebeu o formulário daquela sessão
+confirma”.</p>
+
+<div class="trynext" data-goal="texto:method=&quot;post&quot;;;texto:name=&quot;csrf&quot;">
+  <p class="try-task">Troque o link de confirmação por um formulário: <code>method="post"</code>, apontando
+  para <code>/pedido/confirmar</code>, com um campo escondido <code>name="csrf"</code> valendo
+  <code>tok-ana</code> e um botão “Confirmar pedido”.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Pedidos() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Pedidos do dia&lt;/h1&gt;
+      &lt;p&gt;Pedido 7 — 2 pães e 1 café&lt;/p&gt;
+      &lt;a href="/pedido/7/confirmar"&gt;Confirmar pedido&lt;/a&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Pedidos do dia&lt;/h1&gt;&lt;p&gt;Pedido 7 — 2 pães e 1 café&lt;/p&gt;&lt;a href="/pedido/7/confirmar"&gt;Confirmar pedido&lt;/a&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Pedidos() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Pedidos do dia&lt;/h1&gt;
+      &lt;p&gt;Pedido 7 — 2 pães e 1 café&lt;/p&gt;
+      &lt;form method="post" action="/pedido/confirmar"&gt;
+        &lt;input type="hidden" name="csrf" value="tok-ana" /&gt;
+        &lt;input type="hidden" name="pedido" value="7" /&gt;
+        &lt;button type="submit"&gt;Confirmar pedido&lt;/button&gt;
+      &lt;/form&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Leia a saída da solução: o HTML tem <code>&lt;form method="post"&gt;</code> e um campo
+<code>name="csrf"</code> invisível. Um site de fora pode até criar um formulário apontando para
+<code>/pedido/confirmar</code>, mas não conhece o valor do token — e sem ele o servidor recusa. Esse é o
+coração da defesa, e ele não depende de JavaScript nenhum funcionando no navegador.</p>
+
+<h2>4. O token que só a sua página conhece</h2>
+<p>O token precisa de três propriedades, e falhar em qualquer uma delas derruba a defesa. A primeira é ser
+<strong>imprevisível</strong>: gerado pelo servidor com um gerador criptográfico, no mínimo 16 bytes
+aleatórios. Um contador, um horário ou o id do usuário não servem — são adivinháveis. A segunda é estar
+<strong>amarrado à sessão</strong>: o servidor confere se o token recebido é o mesmo que emitiu para aquela
+sessão. A terceira é ser <strong>de uso único ou rotativo</strong> por formulário, para reduzir a janela em
+que uma cópia serve.</p>
+<p>Existem dois desenhos comuns. No primeiro, o token é guardado no servidor, associado à sessão: o formulário
+recebe o valor e o servidor compara com o que tem guardado. No segundo, chamado de dupla submissão, o token não
+é guardado: ele vai num cookie e também no campo do formulário, e o servidor confere se os dois coincidem. O
+segundo é mais simples e mais frágil, porque depende de o atacante não conseguir escrever cookies no domínio —
+e, para isso, o cookie precisa ser <code>HttpOnly</code>.</p>
+<p>Na prática, você quase nunca escreve esse código à mão no Next.js: as Server Actions já fazem a conferência
+de origem e o framework cuida do transporte do valor. Mesmo assim vale entender o mecanismo, porque é ele que
+você vai reproduzir quando escrever um Route Handler ou quando integrar um formulário que não passa por
+action.</p>
+<div class="cenario">
+<p class="cen-titulo">O token que era o nome do usuário</p>
+<p>Num projeto antigo, o token anti-CSRF era o apelido do usuário — fácil de lembrar, fácil de conferir. Um
+visitante curioso notou o padrão, criou a própria conta com o apelido de outra pessoa e conseguiu confirmar um
+pedido que não era dele. O token não precisa ser secreto para sempre: precisa ser impossível de adivinhar por
+quem não recebeu o formulário.</p>
+</div>
+
+<h2>5. O cookie de sessão: <code>HttpOnly</code>, <code>Secure</code> e <code>SameSite</code></h2>
+<p>Três atributos do cookie mudam o jogo, e nenhum deles exige mudar o código da página. O
+<code>HttpOnly</code> impede que o JavaScript da página leia o valor: um XSS pode até rodar, mas não consegue
+pegar o crachá. O <code>Secure</code> faz o cookie viajar só por HTTPS, o que impede que ele apareça numa rede
+aberta. E o <code>SameSite</code> diz em que situações o navegador envia o cookie quando o pedido parte de
+outro site.</p>
+<p>O <code>SameSite</code> merece atenção porque é a defesa que mais mudou nos últimos anos. Com
+<code>Strict</code>, o cookie não acompanha nenhum pedido vindo de fora — nem o clique num link de outro site,
+o que faz a pessoa “sair” da sessão ao chegar. Com <code>Lax</code>, o cookie acompanha navegação de topo (clicar
+num link), mas não acompanha formulários, imagens e chamadas de outro site: é o padrão atual dos navegadores e
+o que bloqueia a maior parte dos CSRF por POST. Com <code>None</code>, o cookie acompanha tudo, e o site fica
+dependendo só do token.</p>
+<p>O terminal abaixo mostra a resposta de um login com os atributos no lugar. Repare que o valor do cookie não
+diz nada sobre a Ana: é um identificador opaco, e é assim que deve ser.</p>
+<pre class="term">ana@notebook:~/padaria$ curl -i -s http://192.0.2.10:3000/api/login -d "usuario=ana&amp;senha=..."
+HTTP/1.1 200 OK
+set-cookie: sessao=9f2c.a71b4e; Path=/; HttpOnly; Secure; SameSite=Lax
+content-type: text/html; charset=utf-8
+vary: RSC, Next-Router-State-Tree
+x-powered-by: Next.js
+</pre>
+<p>Leia o <code>set-cookie</code> como uma frase: o nome e o valor, depois o caminho em que vale, depois as
+três travas. Um cookie de sessão sem <code>HttpOnly</code> é um crachá que qualquer script da página consegue
+copiar; sem <code>SameSite</code>, é um crachá que acompanha qualquer pedido, inclusive os de outros sites. Na
+caixa abaixo, o painel de depuração imprime a linha do cookie sem nenhuma das duas travas.</p>
+
+<div class="trynext" data-goal="texto:HttpOnly;;texto:SameSite=Lax">
+  <p class="try-task">Complete a linha do <code>Set-Cookie</code> que o painel imprime: além de
+  <code>Path=/</code>, o cookie de sessão precisa de <code>HttpOnly</code> e de
+  <code>SameSite=Lax</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const linha = "sessao=9f2c.a71b4e; Path=/";
+
+export default function Depuracao() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cookie de sessão&lt;/h1&gt;
+      &lt;p&gt;set-cookie: {linha}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Cookie de sessão&lt;/h1&gt;&lt;p&gt;set-cookie: sessao=9f2c.a71b4e; Path=/&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const linha = "sessao=9f2c.a71b4e; Path=/; HttpOnly; Secure; SameSite=Lax";
+
+export default function Depuracao() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cookie de sessão&lt;/h1&gt;
+      &lt;p&gt;set-cookie: {linha}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>A tabela abaixo resume o que cada valor de <code>SameSite</code> bloqueia. Ela é a resposta para a pergunta
+“preciso mesmo de token se já tenho <code>Lax</code>?” — e a resposta honesta é sim, porque defesa em
+profundidade existe justamente para o dia em que uma camada falhar.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>SameSite</th><th>Cookie em link de fora</th><th>Cookie em formulário de fora</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>Strict</code></td><td>não envia</td><td>não envia</td><td>painel administrativo, banco, área interna</td></tr>
+<tr><td><code>Lax</code></td><td>envia</td><td>não envia</td><td>loja e site público: é o padrão dos navegadores</td></tr>
+<tr><td><code>None</code></td><td>envia</td><td>envia</td><td>só quando um serviço externo precisa do cookie</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. Server Actions: a proteção que já vem ligada</h2>
+<p>Uma Server Action é uma função que roda no servidor e é chamada a partir de um formulário. O Next gera um
+identificador para essa action no build e, a cada pedido, confere o cabeçalho <code>Origin</code> contra o
+domínio do próprio site. Pedido de outra origem é recusado antes de a função rodar. Isso cobre o caso clássico
+de CSRF sem você escrever nada.</p>
+<p>Essa proteção tem limites que você precisa conhecer. Ela compara origens, então depende de o cabeçalho
+estar presente e correto; navegadores antigos e clientes que montam pedidos na mão podem não enviar
+<code>Origin</code>. Ela não substitui a autorização: um usuário logado sem permissão continua sem permissão,
+mesmo com a origem certa. E ela não vale para Route Handlers, que são endpoints HTTP comuns e não têm essa
+conferência automática.</p>
+<p>Por isso a regra prática é: ação que muda estado mora em Server Action ou em Route Handler <code>POST</code>,
+nunca em GET. Se for action, você ganha a conferência de origem de graça e ainda pode conferir o token quando
+quiser reforçar. Se for handler, você mesmo confere <code>Origin</code>, exige o token e valida a permissão do
+usuário antes de gravar.</p>
+<p>Há um detalhe de sintaxe que confunde: a action não precisa de <code>fetch</code> nem de endereço. O
+formulário aponta para a função e o Next resolve o resto. Menos código no meio, menos chance de esquecer uma
+conferência.</p>
+
+<h2>7. <code>Origin</code> e <code>Referer</code>: a conferência do servidor</h2>
+<p>Se você escrever um Route Handler, a conferência de origem é sua. A regra é curta: para pedidos que mudam
+estado, aceite apenas quando o <code>Origin</code> for exatamente o seu domínio. Não use “contém”: um endereço
+como <code>https://loja.test.malicioso.test</code> contém o seu domínio e não é o seu site. Compare o valor
+inteiro, incluindo esquema e porta quando a porta importar.</p>
+<p>O <code>Referer</code> serve como segunda opinião, com dois cuidados: ele pode vir ausente (por política de
+privacidade ou por escolha do usuário) e pode vir reduzido a apenas a origem. Por isso a ordem é
+<code>Origin</code> primeiro, <code>Referer</code> só se o primeiro faltar, e recusa quando nenhum dos dois
+permite a conclusão. Para formulário interno do próprio site, isso nunca atrapalha.</p>
+<p>O terminal abaixo mostra a diferença entre um pedido de fora e um pedido do próprio site, no mesmo endpoint.
+O que separa os dois é uma linha de código — e a resposta 403.</p>
+<pre class="term">ana@notebook:~/padaria$ curl -i -s -X POST http://192.0.2.10:3000/pedido/confirmar \
+  -H "Origin: https://site-malicioso.test" -d "pedido=7&amp;csrf=tok-ana"
+HTTP/1.1 403 Forbidden
+content-type: text/plain; charset=utf-8
+
+origem não permitida
+ana@notebook:~/padaria$ curl -i -s -X POST http://192.0.2.10:3000/pedido/confirmar \
+  -H "Origin: https://loja.test" -d "pedido=7&amp;csrf=tok-ana"
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+
+pedido 7 confirmado
+</pre>
+<p>Repare que o token estava certo nos dois pedidos. O que mudou foi a origem, e é exatamente por isso que as
+duas conferências existem: o token prova que o pedido saiu de uma página sua; a origem prova que ele saiu do
+seu site. Uma sozinha falha em casos que a outra cobre.</p>
+<p>Na caixa abaixo, o endpoint de confirmação não confere nada. Sua tarefa é criar a página de confirmação em
+<code>/pedido/confirmar</code> que recusa quando a origem não é a da padaria — e o pedido que chega na caixa vem
+de um site malicioso.</p>
+
+<div class="trynext" data-goal="rota:/pedido/confirmar;;texto:Origem bloqueada" data-rota="/pedido/confirmar">
+  <p class="try-task">Crie <code>app/pedido/confirmar/page.jsx</code>. Ele recebe a origem do pedido na
+  constante <code>origem</code> e só mostra <code>Pedido 7 confirmado</code> quando ela for
+  <code>https://loja.test</code>. Caso contrário, mostra <code>Origem bloqueada</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Inicio() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Inicio() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/pedido/confirmar/page.jsx
+const origem = "https://site-malicioso.test";
+
+export default function Confirmar() {
+  if (origem !== "https://loja.test") {
+    return &lt;p&gt;Origem bloqueada&lt;/p&gt;;
+  }
+  return &lt;p&gt;Pedido 7 confirmado&lt;/p&gt;;
+}</pre>
+</div>
+
+<h2>8. Quando o CSRF não vem de um formulário</h2>
+<p>Formulário é o caso mais citado e não é o único. Uma tag de imagem com o endereço da ação dispara um GET
+assim que a página carrega — e a resposta nem precisa ser uma imagem válida. Um iframe escondido faz o mesmo
+com formulários. Um <em>fetch</em> de outro site não consegue ler a resposta, mas consegue enviar o pedido
+quando o cookie permite. E existe ainda o caso mais bobo e mais comum: uma rota que apaga um produto quando
+alguém abre o endereço, porque “era mais fácil”.</p>
+<p>A lista de cuidados que fecha essas portas é curta. Ação de escrita só em <code>POST</code> (ou
+<code>PUT</code>/<code>DELETE</code>), nunca em <code>GET</code>. Nada de ação em link, em imagem ou em
+<em>prefetch</em>. Confirmação de operação destrutiva pedindo um clique explícito, com o nome do item na tela.
+E um Route Handler que confere origem, token e permissão antes de tocar no banco.</p>
+<div class="cenario">
+<p class="cen-titulo">O e-mail com o botão de cancelar</p>
+<p>A Ana mandou uma newsletter com um botão “cancelar meu pedido”. O botão era um link para
+<code>/pedido/7/cancelar</code>, e o cancelamento acontecia no GET. Um cliente clicou sem querer, o pedido foi
+cancelado, e o estrago foi só financeiro. Poderia ter sido pior: o mesmo endereço podia estar dentro de uma
+imagem numa página qualquer, e o cancelamento aconteceria sem ninguém clicar. A newsletter seguinte trouxe um
+link para uma página de confirmação e um formulário com POST.</p>
+</div>
+<p>Existe um caso legítimo de pedido de fora: o webhook de um serviço de pagamento avisando que o Pix caiu.
+Ele não tem cookie de sessão e não pode ter token. A defesa ali é outra — assinatura do corpo com um segredo
+compartilhado, conferida antes de qualquer processamento. Não misture os dois mundos: webhook se autentica por
+assinatura, formulário de usuário se autentica por sessão mais token.</p>
+<p>Vale ainda lembrar do <em>logout</em>. Sair da conta por GET é chato, mas de baixo risco; trocar a senha por
+GET é grave. Classifique cada rota que muda algo e trate todas as que importam com o mesmo rigor.</p>
+
+<h2>9. A revisão de dez minutos antes de publicar</h2>
+<p>Antes de cada publicação, três perguntas resolvem quase tudo. Primeira: quais rotas mudam dados? Liste as
+que chamam <code>INSERT</code>, <code>UPDATE</code> ou <code>DELETE</code> e confira o método de cada uma.
+Segunda: alguma delas é alcançável por link, imagem ou formulário de outro site? Se sim, há trabalho a fazer.
+Terceira: o cookie de sessão tem as três travas? Um <code>set-cookie</code> sem <code>HttpOnly</code> e
+<code>SameSite</code> é o começo de quase todo incidente.</p>
+<p>Depois, procure no código as construções que facilitam o erro: <code>&lt;a href=</code> apontando para rota
+de ação, <code>method="get"</code> em formulário que grava, e handlers que respondem a GET alterando estado.
+Uma busca por <code>method="get"</code> na pasta <code>app</code> leva segundos e encontra o que ninguém lembra
+que existe.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que conferir</th><th>Onde olhar</th><th>Sinal de problema</th></tr></thead>
+<tbody>
+<tr><td>Método das ações</td><td>formulários e Route Handlers</td><td><code>GET</code> gravando no banco</td></tr>
+<tr><td>Token no formulário</td><td>o HTML gerado da página</td><td>não há campo <code>csrf</code></td></tr>
+<tr><td>Origem conferida</td><td>o handler ou a action</td><td>não há comparação com <code>Origin</code></td></tr>
+<tr><td>Cookie de sessão</td><td>a resposta do login</td><td>sem <code>HttpOnly</code> ou sem <code>SameSite</code></td></tr>
+<tr><td>Permissão do usuário</td><td>a função que grava</td><td>confia só no fato de estar logado</td></tr>
+</tbody>
+</table>
+</div>
+<p>Um teste manual vale mais que a lista: abra um arquivo HTML na sua máquina, escreva um formulário apontando
+para a sua rota de ação e abra no navegador. Se o pedido passar, você acabou de reproduzir o ataque no seu
+próprio site — com a diferença de que quem descobriu foi você.</p>
+
+<h2>10. Se acontecer: o que olhar e o que trocar</h2>
+<p>Um CSRF confirmado é um incidente de integridade: alguém conseguiu que o sistema aceitasse uma ação em nome
+de outra pessoa. O primeiro passo é descobrir <em>o que</em> foi feito, não <em>quem</em> fez. Vá ao log de
+acesso do período, filtre pela rota afetada e veja quantos pedidos chegaram com origem diferente. A partir daí
+dá para medir o estrago: quantos pedidos confirmados, quantos cancelados, quantos e-mails trocados.</p>
+<p>O segundo passo é conter: desligar a rota, exigir confirmação manual dos casos afetados, avisar quem
+precisa saber. O terceiro é consertar de verdade — método correto, token, conferência de origem, cookie com as
+travas — e adicionar o teste que reproduz o ataque, para que ele não volte. O quarto é revisar as rotas
+parecidas: se uma estava errada, as vizinhas provavelmente também estão.</p>
+<p>Não é preciso girar todas as chaves, como no caso de um segredo vazado, mas as sessões abertas merecem
+atenção se houver suspeita de que alguém conseguiu ler o cookie. E vale escrever, no mesmo lugar em que você
+guarda o procedimento de segredos, o que fazer neste caso: no meio do incidente ninguém inventa um plano bom.</p>
+<div class="cenario">
+<p class="cen-titulo">O pedido que veio de dentro</p>
+<p>Depois de um susto, a Ana revisou o painel e encontrou outra porta: o botão de confirmar era um
+<code>&lt;button&gt;</code> que chamava uma rota por <code>fetch</code> com <code>GET</code>. Como o cookie
+acompanhava, qualquer script rodando na página conseguia confirmar pedidos. Não era CSRF clássico — era a
+mesma lição com outra roupa: ação que muda estado precisa de método próprio, token e conferência. Ela trocou
+para <code>POST</code> e nunca mais precisou pensar no assunto.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o atributo do formulário</p>
+<div class="ex-code">&lt;form <input data-answer="method">="post" action="/pedido/confirmar"&gt;
+  &lt;input type="hidden" name="csrf" value="tok-ana" /&gt;
+  &lt;button type="submit"&gt;Confirmar pedido&lt;/button&gt;
+&lt;/form&gt;</div>
+<p class="ex-dica">Dica: é o atributo que diz ao navegador para mandar os campos no corpo do pedido, e não na
+URL. Sem ele o formulário faz GET, e GET não deveria mudar nada.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Por que a política de mesma origem, sozinha, não impede o
+CSRF?</p>
+<label><input type="radio" name="q1"> porque ela só vale para HTTPS</label>
+<label><input type="radio" name="q1"> porque ela impede ler a resposta, não enviar o pedido</label>
+<label><input type="radio" name="q1"> porque os navegadores modernos a desligaram</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. Qual é a função do token anti-CSRF?</p>
+<label><input type="radio" name="q2"> provar que o pedido saiu de uma página que o servidor entregou àquela sessão</label>
+<label><input type="radio" name="q2"> esconder o id do pedido de quem visita o site</label>
+<label><input type="radio" name="q2"> substituir a senha em pedidos de escrita</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">3. O que a Server Action do Next confere automaticamente?</p>
+<label><input type="radio" name="q3"> a permissão do usuário para aquela ação</label>
+<label><input type="radio" name="q3"> o token guardado no banco</label>
+<label><input type="radio" name="q3"> a origem do pedido contra o domínio do site</label>
+</div>
+
+<h2>Resumo</h2>
+<p>CSRF é o site obedecendo a um pedido feito por outra página: o navegador anexa o cookie de sessão porque o
+destino é o seu domínio, e o servidor não distingue o pedido do atacante de um pedido legítimo. A política de
+mesma origem não resolve, porque ela limita leitura, não envio. A defesa começa no desenho da rota: ação que
+muda estado só em <code>POST</code> (ou <code>PUT</code>/<code>DELETE</code>), nunca em link, imagem ou
+<code>GET</code>. Depois vem o token imprevisível, amarrado à sessão e conferido no servidor, dentro de um
+campo escondido do formulário. O cookie de sessão ganha <code>HttpOnly</code>, <code>Secure</code> e
+<code>SameSite=Lax</code>, que barra a maior parte dos pedidos vindos de fora. No Next, a Server Action já
+confere <code>Origin</code>; o Route Handler não, e é você quem compara origem, token e permissão. Webhook se
+autentica por assinatura, não por cookie. Se acontecer, meça o log, contenha a rota, conserte o desenho e
+escreva o teste. Na próxima aula o assunto é a camada que fica acima de tudo isso: os cabeçalhos que o
+servidor manda em cada resposta e que dizem ao navegador o que ele pode e não pode fazer.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

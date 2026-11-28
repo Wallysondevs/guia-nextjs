@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Route Handlers | Guia Next.js</title>
+<meta name="description" content="Route Handlers: o arquivo route.js, os métodos GET e POST, a resposta em JSON, params e query string, os códigos de status e a diferença das Server Actions.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Route <span class="hl">Handlers</span></h1>
+<p class="intro">O catálogo da padaria agora tem um aplicativo de entregas. Ele não sabe nada de React, não vê
+formulário nenhum e precisa dos produtos em JSON, num endereço que qualquer programa consiga chamar. Nesta aula
+a Ana escreve a API dela dentro do próprio projeto: um arquivo <code>route.js</code> que responde
+<code>GET</code>, <code>POST</code> e o que mais precisar, na pasta que vira o endereço — e aprende quando usar
+isso em vez de uma Server Action.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um Route Handler e o que o nome <code>route.js</code> faz com a rota.</li>
+  <li>Como escrever <code>GET</code> e <code>POST</code> e devolver JSON com o status certo.</li>
+  <li>Como ler <code>params</code> e a query string dentro do handler.</li>
+  <li>A diferença entre Route Handler e Server Action, e quando escolher cada um.</li>
+  <li>O que o <code>next build</code> mostra sobre as rotas de API.</li>
+  <li>Os erros que aparecem no primeiro endpoint — inclusive o do <code>page.jsx</code> vizinho.</li>
+</ul>
+</div>
+
+<h2>1. O aplicativo que precisa de JSON</h2>
+<p>O aplicativo de entregas é feito por outra pessoa, em outra linguagem, e roda no celular do entregador. Ele
+não renderiza JSX, não envia formulário e não tem sessão de navegador. O que ele sabe fazer é uma coisa só:
+chamar um endereço e ler a resposta. Para conversar com a padaria, ele precisa de um endereço que devolva dados
+— não uma página com botões.</p>
+<p>Server Action não serve para isso. Action é um acordo entre o seu formulário e o seu servidor: o React monta
+um <code>POST</code> especial, com cabeçalhos próprios, e espera de volta um estado para redesenhar a tela. Quem
+não é a sua tela não tem como montar essa chamada, e nem deveria precisar.</p>
+<p>O Route Handler é a porta pública. Você cria um arquivo com o nome reservado <code>route.js</code>, exporta
+funções com o nome dos métodos HTTP e recebe uma <code>Request</code> e devolve uma <code>Response</code>. Nada
+de JSX, nada de componente: função entra, resposta sai. É a mesma ideia de API que você vê em qualquer
+documentação de serviço web.</p>
+
+<h2>2. A pasta é o endereço, o arquivo é a porta</h2>
+<p>A convenção é a mesma do resto do App Router. Uma pasta dentro de <code>app</code> vira segmento de
+endereço; o arquivo <code>route.js</code> transforma aquele segmento numa API. Então
+<code>app/api/produtos/route.js</code> responde em <code>/api/produtos</code>, e
+<code>app/api/produtos/[id]/route.js</code> responde em <code>/api/produtos/7</code>. A pasta <code>api</code>
+não é obrigatória — é convenção do guia, e ajuda a separar o que é página do que é dado.</p>
+<p>Dentro do arquivo, cada função exportada é um método. <code>export async function GET()</code> atende
+<code>GET</code>; <code>export async function POST(request)</code> atende <code>POST</code>. Método sem função
+exportada responde <code>405 Method Not Allowed</code> — e essa é uma resposta correta, não um bug.</p>
+
+<dl class="anatomy">
+<dt>app/api/produtos/route.js</dt>
+<dd>O arquivo. O nome <code>route</code> é reservado: é ele que diz “aqui não há página, há um endpoint”.</dd>
+<dt>export async function GET(request)</dt>
+<dd>O método. Recebe a <code>Request</code> com URL, cabeçalhos e, nos métodos com corpo,
+<code>request.json()</code> para ler o que veio.</dd>
+<dt>{ params }</dt>
+<dd>O segundo argumento, com os valores dinâmicos da URL. É uma promessa: <code>const { id } = await
+params</code>.</dd>
+<dt>Response.json(dados, { status })</dt>
+<dd>A resposta. Transforma o objeto em JSON, com o cabeçalho <code>content-type: application/json</code> e o
+status que você escolher.</dd>
+</dl>
+
+<h2>3. O primeiro endpoint</h2>
+<p>Comece pelo mais simples possível: uma lista fixa e um <code>GET</code> que devolve JSON. O código não tem
+mistério, mas repare em dois detalhes — a função é <code>async</code> mesmo sem <code>await</code> (todo handler
+é assíncrono por convenção) e o status é declarado explicitamente.</p>
+
+<pre class="file" data-file="app/api/produtos/route.js">import { NextResponse } from "next/server";
+import { listarProdutos, criarProduto } from "../../../db/produtos";
+
+export async function GET() {
+  const produtos = await listarProdutos();
+  return NextResponse.json(produtos);
+}
+
+export async function POST(request) {
+  const corpo = await request.json();
+
+  if (!corpo.nome) {
+    return NextResponse.json({ erro: "Informe o nome do produto" }, { status: 400 });
+  }
+
+  const produto = await criarProduto(corpo);
+  return NextResponse.json(produto, { status: 201 });
+}</pre>
+
+<p>O <code>NextResponse</code> é o <code>Response</code> do navegador com dois ou três atalhos a mais. Para
+devolver JSON, <code>NextResponse.json</code> e o <code>Response.json</code> nativo fazem a mesma coisa; o guia
+usa o do Next porque ele permite encadear cabeçalhos e cookies com mais conforto. O status, esse, é
+obrigatório pensar: <code>200</code> é “aqui está”, <code>201</code> é “criei”, <code>400</code> é “o pedido
+veio errado”, <code>404</code> é “não existe”, <code>500</code> é “eu quebrei”.</p>
+
+<p>Um handler também precisa de <code>try/catch</code>, e não é excesso de zelo: qualquer coisa que fale com
+banco, disco ou serviço externo pode falhar, e a falha não tratada vira uma resposta feia, com o rastro de erro
+do framework dentro. O padrão é curto — <code>try</code> em volta do trabalho, <code>catch</code> registrando no
+terminal e devolvendo <code>{ erro: "Não foi possível listar agora" }</code> com status <code>500</code>. Quem
+consome recebe uma frase que entende; você fica com o detalhe no log.</p>
+
+<div class="trynext" data-goal="rota:/api/produtos">
+  <p class="try-task">O handler está em <code>app/produtos/route.js</code> e por isso responde em
+  <code>/produtos</code>, não em <code>/api/produtos</code>. Mova o endpoint para a pasta certa.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/route.js
+export async function GET() {
+  return Response.json([{ id: 1, nome: "Pão francês" }]);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/api/produtos/route.js
+export async function GET() {
+  return Response.json([{ id: 1, nome: "Pão francês" }]);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>A tabela de rotas da caixa mostra os dois mundos convivendo: <code>/</code>, que é uma página, e
+<code>/api/produtos</code>, que é um endpoint. O que distingue os dois não é o símbolo da tabela, e sim o que
+cada um devolve: HTML ou JSON. O símbolo conta outra história — se a rota depende da requisição
+(<code>ƒ</code>) ou se pode ser resolvida antes dela (<code>○</code>).</p>
+
+<h2>4. <code>params</code>: o número no fim da URL</h2>
+<p>Um endpoint de lista é útil; um endpoint de item é necessário. Para responder
+<code>/api/produtos/7</code>, você cria a pasta <code>[id]</code> dentro de <code>api/produtos</code> e escreve
+outro <code>route.js</code>. O nome entre colchetes é a chave do objeto <code>params</code>, e o valor chega
+como texto — mesmo que seja numérico na URL.</p>
+<p>Como no <code>page.jsx</code>, <code>params</code> é uma promessa: <code>const { id } = await params</code>.
+Esquecer o <code>await</code> é o erro que aparece como <code>undefined</code> no console e uma resposta
+<code>404</code> que você não escreveu.</p>
+
+<div class="trynext" data-goal="rota:/api/produtos/[id]">
+  <p class="try-task">O aplicativo de entregas precisa buscar um produto só. Crie o endpoint dinâmico, com a
+  pasta entre colchetes, para que a rota apareça na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/api/produtos/route.js
+export async function GET() {
+  return Response.json([{ id: 1, nome: "Pão francês" }]);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/api/produtos/route.js
+export async function GET() {
+  return Response.json([{ id: 1, nome: "Pão francês" }]);
+}
+
+// app/api/produtos/[id]/route.js
+export async function GET(request, { params }) {
+  const { id } = await params;
+  const produto = await buscarProduto(id);
+
+  if (!produto) {
+    return Response.json({ erro: "Produto não encontrado" }, { status: 404 });
+  }
+
+  return Response.json(produto);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Repare que as duas rotas aparecem na tabela e que a dinâmica ganha o símbolo <code>ƒ</code>: ela é montada a
+cada pedido, porque o número chega na hora. Na prática todo handler que lê <code>params</code>, cabeçalho ou
+query é dinâmico — o símbolo só confirma o que você já sabia.</p>
+
+<h2>5. A resposta é um contrato</h2>
+<p>Quem consome a API — o aplicativo do entregador, o site, um script — combina com você um formato. Se o
+handler devolve <code>{ id, nome, preco }</code>, quem consome pode contar com esses três campos. Mudar o
+formato sem avisar quebra o outro lado, e é por isso que a resposta merece cuidado de contrato: nomes estáveis,
+tipos estáveis, e nada de campo que aparece só às vezes.</p>
+<p>O status faz parte do contrato. Devolver <code>200</code> com <code>{ erro: "não encontrado" }</code> dentro
+obriga quem consome a olhar o corpo para saber se deu certo. Devolver <code>404</code> deixa o próprio HTTP
+avisar, e o cliente trata o erro no lugar certo.</p>
+
+<div class="trynext" data-goal="texto:R$ 4,50">
+  <p class="try-task">O handler passou a devolver <code>preco</code>, mas a página que mostra o catálogo esqueceu
+  de exibir o campo. Mostre o preço do pão de queijo no formato <code>R$ 4,50</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+const resposta = [
+  { id: 1, nome: "Pão francês", preco: 0.9 },
+  { id: 2, nome: "Pão de queijo", preco: 4.5 }
+];
+
+export default function Produtos() {
+  return (
+    &lt;ul&gt;
+      {resposta.map((produto) =&gt; (
+        &lt;li key={produto.id}&gt;{produto.nome}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+const resposta = [
+  { id: 1, nome: "Pão francês", preco: 0.9 },
+  { id: 2, nome: "Pão de queijo", preco: 4.5 }
+];
+
+export default function Produtos() {
+  return (
+    &lt;ul&gt;
+      {resposta.map((produto) =&gt; (
+        &lt;li key={produto.id}&gt;
+          {produto.nome} — R$ {produto.preco.toFixed(2).replace(".", ",")}
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. Query string: filtrar sem criar pasta</h2>
+<p>Nem tudo precisa de rota nova. Filtrar por categoria, paginar ou ordenar cabe na URL como parâmetro de
+consulta: <code>/api/produtos?categoria=paes</code>. No handler, você lê com
+<code>new URL(request.url).searchParams</code> ou, no Next, com
+<code>request.nextUrl.searchParams</code> — os dois devolvem o mesmo objeto, com <code>get</code>,
+<code>getAll</code> e <code>has</code>.</p>
+<p>A diferença entre caminho e consulta é de significado: o caminho diz <em>o que</em> você quer; a consulta diz
+<em>como</em> você quer. <code>/api/produtos/7</code> é o produto 7;
+<code>/api/produtos?categoria=paes</code> é a lista de pães. Criar uma pasta para cada filtro seria criar uma
+rota para cada combinação — e elas são infinitas.</p>
+
+<div class="trynext" data-goal="texto:2 produtos">
+  <p class="try-task">O handler recebe <code>?categoria=paes</code> e devolve a lista inteira. Use o
+  <code>searchParams</code> para filtrar e a página deve contar dois produtos.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/api/produtos/route.js
+const produtos = [
+  { id: 1, nome: "Pão francês", categoria: "paes" },
+  { id: 2, nome: "Pão de queijo", categoria: "paes" },
+  { id: 3, nome: "Café coado", categoria: "bebidas" }
+];
+
+export async function GET(request) {
+  return Response.json(produtos);
+}
+
+// app/produtos/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", categoria: "paes" },
+  { id: 2, nome: "Pão de queijo", categoria: "paes" },
+  { id: 3, nome: "Café coado", categoria: "bebidas" }
+];
+
+export default function Produtos() {
+  const url = new URL("http://loja.test/api/produtos?categoria=paes");
+  const lista = produtos;
+
+  return &lt;p&gt;{lista.length} produtos&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+├ ○ /api/produtos
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;3 produtos&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/api/produtos/route.js
+const produtos = [
+  { id: 1, nome: "Pão francês", categoria: "paes" },
+  { id: 2, nome: "Pão de queijo", categoria: "paes" },
+  { id: 3, nome: "Café coado", categoria: "bebidas" }
+];
+
+export async function GET(request) {
+  const categoria = new URL(request.url).searchParams.get("categoria");
+  const lista = categoria
+    ? produtos.filter((produto) =&gt; produto.categoria === categoria)
+    : produtos;
+
+  return Response.json(lista);
+}
+
+// app/produtos/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", categoria: "paes" },
+  { id: 2, nome: "Pão de queijo", categoria: "paes" },
+  { id: 3, nome: "Café coado", categoria: "bebidas" }
+];
+
+export default function Produtos() {
+  const url = new URL("http://loja.test/api/produtos?categoria=paes");
+  const categoria = url.searchParams.get("categoria");
+  const lista = categoria
+    ? produtos.filter((produto) =&gt; produto.categoria === categoria)
+    : produtos;
+
+  return &lt;p&gt;{lista.length} produtos&lt;/p&gt;;
+}</pre>
+</div>
+
+<h2>7. Route Handler ou Server Action?</h2>
+<p>As duas coisas rodam no servidor e as duas recebem dados do cliente, então a dúvida é legítima. A diferença
+está em quem chama. A action é chamada pelo seu próprio formulário, dentro da sua aplicação, e devolve um estado
+que a sua tela sabe desenhar. O handler é chamado por qualquer programa — o aplicativo do entregador, um
+webhook de meio de pagamento, um script de migração — e devolve uma resposta HTTP completa.</p>
+<p>Uma regra de bolso que resolve quase todos os casos: <em>se quem chama é uma tela sua, use action; se quem
+chama é de fora, use handler</em>. E há um caso em que o handler é obrigatório mesmo sendo chamado de dentro: o
+webhook. Um serviço externo manda uma requisição <code>POST</code> e espera um <code>200</code> rápido; ele não
+sabe montar o cabeçalho especial de uma action.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Método</th><th>Para que serve</th><th>Corpo na resposta</th><th>Repetir a chamada muda algo?</th></tr></thead>
+<tbody>
+<tr><td><code>GET</code></td><td>ler dados</td><td>a lista ou o item</td><td>não, é só leitura</td></tr>
+<tr><td><code>POST</code></td><td>criar algo</td><td>o item criado</td><td>sim, cria de novo</td></tr>
+<tr><td><code>PUT</code> / <code>PATCH</code></td><td>atualizar</td><td>o item atualizado</td><td>não, o resultado é o mesmo</td></tr>
+<tr><td><code>DELETE</code></td><td>apagar</td><td>vazio ou o id apagado</td><td>não, depois da primeira some</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. O <code>page.jsx</code> vizinho</h2>
+<p>Um erro que aparece no primeiro dia: você cria o endpoint em <code>app/api/produtos/route.js</code> e, ao
+mesmo tempo, uma página em <code>app/api/produtos/page.jsx</code>. O Next reclama — as duas coisas disputam o
+mesmo endereço. Um segmento pode ter página ou handler, nunca os dois.</p>
+<p>Também vale saber que <code>route.js</code> não se mistura com <code>layout.jsx</code>: handler não tem
+layout, não tem casca, não tem HTML. Ele devolve o corpo cru, e isso é a definição de API.</p>
+
+<p>Existe ainda uma diferença de vizinhança que confunde: um handler pode conviver com outros arquivos
+reservados do mesmo segmento, como <code>layout.jsx</code> — mas o layout não o embrulha. Ele simplesmente
+ignora o layout, porque layout é casca de página. Já <code>loading.jsx</code> e <code>error.jsx</code> também
+não valem para handlers: o tempo de resposta é seu, e o erro é o seu <code>try/catch</code>.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O handler e a página no mesmo endereço</p>
+<p>O projeto tinha <code>app/produtos/route.js</code> e <code>app/produtos/page.jsx</code>. O build parou com
+uma mensagem sobre rotas conflitantes e o endereço <code>/produtos</code>. O conserto é decidir: a página vai
+para <code>app/produtos/page.jsx</code> e a API para <code>app/api/produtos/route.js</code> — cada uma no seu
+segmento.</p>
+</div>
+
+<h2>9. Cuidados de uma API aberta</h2>
+<p>Endpoint é porta. Toda porta precisa de fechadura proporcional ao que guarda. Os três cuidados que valem
+desde o primeiro dia são: validar o corpo antes de gravar, limitar quem pode chamar quando o dado é sensível e
+não devolver mais do que o necessário.</p>
+<p>O segundo é o mais esquecido. Um <code>GET</code> que devolve a lista de pedidos com nome, telefone e endereço
+dos clientes é um vazamento esperando para acontecer — qualquer pessoa com a URL lê tudo. Se a API é para o
+aplicativo do entregador, ela precisa de um token; se é para o site, talvez nem precise existir como API: uma
+Server Action resolve, sem endereço público.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O corpo vazio derrubou o handler</p>
+<p>Um cliente chamou o <code>POST</code> sem corpo, e o <code>await request.json()</code> lançou antes de
+qualquer validação: a resposta foi <code>500</code> e o log mostrou um erro de sintaxe de JSON. Leia o corpo
+dentro de um <code>try/catch</code> e devolva <code>400</code> com “corpo inválido”. Quem chamou errado precisa
+saber que errou, e não que o servidor quebrou.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A chave do banco foi para o JSON</p>
+<p>O handler devolvia <code>NextResponse.json(process.env)</code> durante um teste de depuração. O JSON saiu com a
+senha do banco dentro, e o teste ficou em produção por duas semanas. Variável de ambiente sem
+<code>NEXT_PUBLIC_</code> nunca vai para a resposta; para depurar, imprima no terminal do servidor, que só você
+vê.</p>
+</div>
+
+<p>O terceiro cuidado é o tamanho da resposta. Uma lista de dez mil produtos devolvida de uma vez trava o
+aplicativo do entregador e consome a franquia de dados dele. Paginação não é luxo de API grande: é
+<code>?pagina=2&amp;limite=20</code> lido no handler, com <code>slice</code> na lista e um campo
+<code>total</code> na resposta para quem consome saber quantas páginas existem. E, se a API vai ser chamada de
+outro domínio, prepare-se para os cabeçalhos de CORS — assunto da aula de
+<code>cors-e-headers.html</code>, que fecha este grupo.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Erro comum</th><th>O que aparece</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td><code>route.js</code> com <code>page.jsx</code> na mesma pasta</td><td>erro de rota conflitante no build</td><td>separar em <code>api/</code></td></tr>
+<tr><td>esqueceu o <code>await params</code></td><td><code>id</code> indefinido e 404</td><td><code>const { id } = await params</code></td></tr>
+<tr><td>devolveu objeto em vez de <code>Response</code></td><td>erro dizendo que a resposta não é válida</td><td><code>Response.json(dados)</code></td></tr>
+<tr><td>status <code>200</code> para erro</td><td>o cliente não detecta a falha</td><td><code>{ status: 400 }</code> ou <code>404</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. Testando com o terminal</h2>
+<p>API se testa sem navegador. O <code>curl</code> manda a requisição e imprime a resposta crua — é o teste mais
+honesto que existe, porque mostra exatamente o que o aplicativo do entregador vai receber.</p>
+
+<pre class="term">$ curl -s http://localhost:3000/api/produtos
+
+[{"id":1,"nome":"Pão francês","preco":0.9},{"id":2,"nome":"Pão de queijo","preco":4.5}]
+</pre>
+
+<p>Sem <code>-s</code>, o <code>curl</code> também imprime a barra de progresso; com <code>-i</code>, mostra os
+cabeçalhos junto com o corpo, o que é o jeito de conferir o status e o <code>content-type</code>. Um
+<code>GET</code> que devolve <code>200</code> e <code>application/json</code> está respondendo como prometeu.</p>
+
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully
+ ✓ Generating static pages (3/3)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /api/produtos
+└ ƒ /api/produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+
+<p>A tabela do build é o mapa da sua API. Cada linha é um endereço que existe, com o símbolo dizendo se ele pode
+ser resolvido no build (<code>○</code>) ou se depende da requisição (<code>ƒ</code>). No Next 15 em diante, um
+handler que lê a requisição — query string, cabeçalho, cookie — sai como <code>ƒ</code>; para forçar o
+<code>○</code> existe <code>export const dynamic = "force-static"</code>. Se um endpoint que você escreveu não
+aparece aqui de jeito nenhum, ele não existe — quase sempre porque o arquivo não se chama
+<code>route.js</code> ou está fora de <code>app</code>.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o endpoint de criação</p>
+<div class="ex-code">// app/api/produtos/route.js
+export async function <input data-answer="POST">(request) {
+  const corpo = await request.<input data-answer="json">();
+
+  if (!corpo.nome) {
+    return Response.json({ erro: "Informe o nome" }, { status: <input data-answer="400"> });
+  }
+
+  const produto = await criarProduto(corpo);
+  return Response.json(produto, { status: <input data-answer="201"> });
+}</div>
+<p class="ex-dica">Dica: o método que cria é o mesmo que o formulário usa para enviar; o corpo de uma requisição
+JSON se lê com o método que leva o nome do formato; e os dois status são “pedido errado” e “criei”.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que transforma uma pasta em endpoint?</p>
+<label><input type="radio" name="q1"> um arquivo <code>page.jsx</code> na pasta</label>
+<label><input type="radio" name="q1"> um arquivo <code>route.js</code> na pasta</label>
+<label><input type="radio" name="q1"> uma pasta chamada <code>api</code> na raiz</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Quando usar um Route Handler em vez de Server Action?</p>
+<label><input type="radio" name="q2"> sempre que houver formulário</label>
+<label><input type="radio" name="q2"> quando a página precisa buscar dados no banco</label>
+<label><input type="radio" name="q2"> quando quem chama é de fora da aplicação</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Como ler o <code>id</code> de <code>/api/produtos/7</code>?</p>
+<label><input type="radio" name="q3"> <code>const { id } = await params</code></label>
+<label><input type="radio" name="q3"> <code>request.params.id</code></label>
+<label><input type="radio" name="q3"> <code>document.location.id</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Route Handler é a API dentro do App Router: um arquivo <code>route.js</code> na pasta que vira o endereço, com
+uma função exportada por método HTTP — <code>GET</code>, <code>POST</code>, <code>PUT</code>,
+<code>DELETE</code>. A função recebe a <code>Request</code> e devolve uma <code>Response</code>, quase sempre com
+<code>Response.json</code> e um status que diz a verdade: <code>200</code> para leitura, <code>201</code> para
+criação, <code>400</code> para pedido inválido, <code>404</code> para o que não existe. Os valores dinâmicos
+chegam em <code>params</code>, que é uma promessa e pede <code>await</code>; os filtros chegam na query string,
+lida com <code>searchParams</code>. Diferente da Server Action, o handler serve quem está fora — aplicativo,
+script, webhook —, e por isso precisa de validação e de fechadura. E um segmento não pode ter
+<code>route.js</code> e <code>page.jsx</code> ao mesmo tempo. Na próxima aula você aprofunda o
+<code>GET</code>, que já apareceu aqui, e vê as variações de leitura de dados que uma API de verdade precisa.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

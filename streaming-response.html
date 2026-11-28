@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resposta em streaming | Guia Next.js</title>
+<meta name="description" content="Resposta em streaming no Next.js: devolver um ReadableStream de uma route handler, usar TextEncoder, fechar com close, ler no cliente com getReader e servir SSE.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Resposta em <span class="hl">streaming</span></h1>
+<p class="intro">O relatório do dia na padaria demora: são vendas, estoque e encomendas, e cada pedaço vem de
+uma consulta diferente. Hoje a Ana espera tudo ficar pronto para responder, e o painel do caixa fica
+olhando uma tela branca por três segundos. Nesta aula ela muda a rota para entregar cada pedaço assim que
+ele sai do forno — <em>streaming</em> — e aprende que devolver um <code>ReadableStream</code> é diferente de
+devolver um texto, que alguém precisa fechar o cano no fim, e que existe um formato de evento, o SSE, feito
+para isso.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que muda entre devolver o texto inteiro e devolver um fluxo.</li>
+  <li>Como montar um <code>ReadableStream</code> com <code>enqueue</code> e <code>close</code>.</li>
+  <li>Por que <code>TextEncoder</code> entra na história: o fluxo carrega bytes.</li>
+  <li>Como ler o fluxo no cliente com <code>getReader</code> e <code>TextDecoder</code>.</li>
+  <li>O que é SSE e como escrever um evento <code>data:</code>.</li>
+  <li>Os headers que impedem o proxy de engolir o seu streaming.</li>
+  <li>Quando o streaming atrapalha em vez de ajudar.</li>
+</ul>
+</div>
+
+<h2>1. Balde e cano: a diferença que muda a espera</h2>
+<p>Uma resposta comum é um balde: o servidor enche até a boca e só então entrega. O cliente recebe tudo de
+uma vez, e até o último byte chegar ele não vê nada. Uma resposta em streaming é um cano: cada pedaço que
+fica pronto sai na hora, e o cliente começa a usar o primeiro antes de o último existir.</p>
+<p>Isso muda uma medida que você vai ouvir muito: o <em>time to first byte</em>, o tempo até o primeiro
+byte. Num balde, ele é igual ao tempo total — se a resposta leva três segundos, o primeiro byte chega em
+três segundos. Num cano, o primeiro byte chega assim que o primeiro pedaço fica pronto, e o resto continua
+chegando. Para quem está do outro lado, a sensação é de velocidade, mesmo que o total seja o mesmo.</p>
+<p>O HTTP sempre permitiu isso: a resposta é dividida em pedaços (<em>chunks</em>), e o cabeçalho
+<code>transfer-encoding: chunked</code> avisa que o tamanho é desconhecido. O que o Next.js faz é dar a você
+uma API do JavaScript para escrever nesse cano — o <code>ReadableStream</code>, que já existe no navegador e
+no Node, e que é o mesmo objeto que você usaria para ler um arquivo grande em pedaços.</p>
+<p>Três situações da padaria pedem streaming: um relatório em que cada bloco depende de uma consulta lenta,
+um acompanhamento ao vivo (“chegaram 3 pedidos, agora 4”) e qualquer resposta gerada palavra por palavra,
+como as de inteligência artificial. Em todas elas, o valor está em <strong>começar antes</strong>, não em
+terminar mais rápido.</p>
+
+<h2>2. O esqueleto: <code>new ReadableStream</code></h2>
+<p>Um <code>ReadableStream</code> nasce com uma função <code>start</code>, que recebe um
+<code>controller</code>. O controller é o seu botão de escrever: <code>enqueue</code> empurra um pedaço,
+<code>close</code> avisa que acabou. E o handler devolve uma <code>Response</code> cujo corpo é esse fluxo,
+em vez de um texto.</p>
+<pre class="syntax">// app/api/relatorio/route.js
+export async function GET() {
+  const partes = ["Pão francês: 12\n", "Café: 3\n", "Broa: 5\n"];
+  const encoder = new TextEncoder();
+  const fluxo = new ReadableStream({
+    start(controller) {
+      for (const parte of partes) {
+        controller.enqueue(encoder.encode(parte));
+      }
+      controller.close();
+    }
+  });
+  return new Response(fluxo, {
+    headers: { "content-type": "text/plain; charset=utf-8" }
+  });
+}</pre>
+<p>Repare em três coisas que costumam passar batido. A primeira: <code>enqueue</code> recebe
+<strong>bytes</strong>, não texto. Por isso o <code>TextEncoder</code> — ele transforma a string em
+<code>Uint8Array</code> no formato UTF-8, que é o que trafega. A segunda: <code>close</code> é obrigatório.
+Sem ele, o cliente fica esperando um fim que nunca chega, o navegador gira o indicador de carregamento e a
+conexão fica aberta até o servidor desistir. A terceira: o <code>start</code> pode ser
+<code>async</code>, e é aí que o streaming fica útil — você pode <code>await</code> entre um pedaço e outro.</p>
+<dl class="anatomy">
+<dt>new ReadableStream({ start })</dt>
+<dd>Cria o fluxo. O corpo do <code>start</code> é quem escreve os pedaços.</dd>
+<dt>controller.enqueue(bytes)</dt>
+<dd>Empurra um pedaço. Só bytes entram; texto passa antes pelo <code>TextEncoder</code>.</dd>
+<dt>controller.close()</dt>
+<dd>Fecha o cano. Sem isso, a resposta nunca termina e o cliente espera para sempre.</dd>
+<dt>new Response(fluxo, { headers })</dt>
+<dd>Devolve o fluxo como corpo. O <code>content-type</code> e o <code>cache-control</code> vão aqui.</dd>
+<dt>res.body.getReader()</dt>
+<dd>Do outro lado: o cliente lê pedaço por pedaço, como quem bebe do cano.</dd>
+<dt>new TextDecoder()</dt>
+<dd>Transforma os bytes de volta em texto, com acento e tudo.</dd>
+</dl>
+<p>Uma armadilha de tamanho: o <code>content-type</code> do exemplo tem charset. Sem ele, um acento pode
+chegar trocado no cliente que não adivinha UTF-8. Coloque sempre
+<code>text/plain; charset=utf-8</code>, ou o tipo específico do que você está mandando.</p>
+
+<h2>3. O que o cliente faz com isso</h2>
+<p>Do outro lado, ninguém chama <code>await res.text()</code> esperando ver o streaming acontecer — esse
+método espera o fim e devolve tudo junto, o que anula o ganho. Para acompanhar de verdade, o cliente pega o
+leitor do corpo e lê em laço, decodificando cada pedaço:</p>
+<pre class="syntax">const res = await fetch("/api/relatorio");
+const leitor = res.body.getReader();
+const decodificador = new TextDecoder();
+let texto = "";
+for (;;) {
+  const passo = await leitor.read();
+  if (passo.done) break;
+  texto += decodificador.decode(passo.value, { stream: true });
+  console.log("chegou um pedaço:", texto.length, "caracteres");
+}
+console.log("acabou:", texto);</pre>
+<p>O laço tem duas saídas: <code>passo.done</code> verdadeiro, quando o servidor fechou o cano, ou uma
+exceção, quando a conexão caiu no meio. Repare no <code>{ stream: true }</code> do
+<code>decode</code>: ele avisa que o pedaço pode terminar no meio de um caractere acentuado e que o
+decodificador deve guardar os bytes restantes para o próximo. Sem essa opção, um “ã” cortado ao meio vira
+lixo — e o bug só aparece com acento, o que torna a caçada divertida.</p>
+<p>Na caixa abaixo, o painel faz exatamente esse laço e conta quantos pedaços chegaram. Hoje a rota devolve
+um texto só, então o contador marca 1. Sua tarefa é montar o fluxo com três pedaços.</p>
+
+<div class="trynext" data-goal="texto:pedacos: 3">
+  <p class="try-task">O painel lê a resposta com <code>getReader</code>, mas chega um pedaço só, porque a
+  rota devolve o texto inteiro de uma vez. Monte um <code>ReadableStream</code> com os três pedaços — no
+  handler e no painel — e rode: o contador tem de marcar <code>pedacos: 3</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/relatorio/route.js
+export async function GET() {
+  const partes = ["Pão francês: 12\n", "Café: 3\n", "Broa: 5\n"];
+  return new Response(partes.join(""), {
+    headers: { "content-type": "text/plain; charset=utf-8" }
+  });
+}
+
+// app/page.jsx
+const partes = ["Pão francês: 12\n", "Café: 3\n", "Broa: 5\n"];
+
+async function GET() {
+  return new Response(partes.join(""), {
+    headers: { "content-type": "text/plain; charset=utf-8" }
+  });
+}
+
+export default async function Painel() {
+  const res = await GET();
+  const leitor = res.body.getReader();
+  const decodificador = new TextDecoder();
+  let texto = "";
+  let pedacos = 0;
+  for (;;) {
+    const passo = await leitor.read();
+    if (passo.done) break;
+    pedacos += 1;
+    texto += decodificador.decode(passo.value, { stream: true });
+  }
+  return (
+    &lt;div&gt;
+      &lt;p&gt;content-type: {res.headers.get("content-type")}&lt;/p&gt;
+      &lt;p&gt;pedacos: {pedacos}&lt;/p&gt;
+      &lt;pre&gt;{texto}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/relatorio
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;content-type: text/plain; charset=utf-8&lt;/p&gt;&lt;p&gt;pedacos: 1&lt;/p&gt;&lt;pre&gt;Pão francês: 12
+Café: 3
+Broa: 5
+&lt;/pre&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/relatorio/route.js
+export async function GET() {
+  const partes = ["Pão francês: 12\n", "Café: 3\n", "Broa: 5\n"];
+  const encoder = new TextEncoder();
+  const fluxo = new ReadableStream({
+    start(controller) {
+      for (const parte of partes) controller.enqueue(encoder.encode(parte));
+      controller.close();
+    }
+  });
+  return new Response(fluxo, {
+    headers: { "content-type": "text/plain; charset=utf-8" }
+  });
+}
+
+// app/page.jsx
+const partes = ["Pão francês: 12\n", "Café: 3\n", "Broa: 5\n"];
+const encoder = new TextEncoder();
+
+async function GET() {
+  const fluxo = new ReadableStream({
+    start(controller) {
+      for (const parte of partes) controller.enqueue(encoder.encode(parte));
+      controller.close();
+    }
+  });
+  return new Response(fluxo, {
+    headers: { "content-type": "text/plain; charset=utf-8" }
+  });
+}
+
+export default async function Painel() {
+  const res = await GET();
+  const leitor = res.body.getReader();
+  const decodificador = new TextDecoder();
+  let texto = "";
+  let pedacos = 0;
+  for (;;) {
+    const passo = await leitor.read();
+    if (passo.done) break;
+    pedacos += 1;
+    texto += decodificador.decode(passo.value, { stream: true });
+  }
+  return (
+    &lt;div&gt;
+      &lt;p&gt;content-type: {res.headers.get("content-type")}&lt;/p&gt;
+      &lt;p&gt;pedacos: {pedacos}&lt;/p&gt;
+      &lt;pre&gt;{texto}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Como nas aulas anteriores, o mesmo corpo vive em dois lugares: no <code>route.js</code>, que é o handler,
+e na função do painel, que executa o código e mostra a resposta — o motor da caixa não abre um servidor
+HTTP. Aqui isso ajuda duas vezes, porque você vê o fluxo dos dois lados: quem escreve e quem lê.</p>
+
+<h2>4. Esperar entre um pedaço e outro</h2>
+<p>O streaming só mostra o seu valor quando existe <em>tempo</em> entre os pedaços. Se os três dados saem da
+mesma consulta, o cliente recebe os três no mesmo instante e não ganha nada. O ganho aparece quando cada
+pedaço depende de algo lento: uma consulta pesada, um serviço externo, um modelo de linguagem gerando
+palavra por palavra.</p>
+<p>Para esperar, o <code>start</code> vira <code>async</code> e você usa <code>await</code> entre os
+<code>enqueue</code>s. O detalhe importante é que o warning do JavaScript sobre <code>await</code> dentro
+de um laço aparece, mas aqui é intencional: você <strong>quer</strong> esperar, porque cada pedaço é uma
+etapa.</p>
+<pre class="syntax">const fluxo = new ReadableStream({
+  async start(controller) {
+    for (const etapa of etapas) {
+      const resultado = await consultar(etapa);
+      controller.enqueue(encoder.encode(`${etapa}: ${resultado}\n`));
+    }
+    controller.close();
+  }
+});</pre>
+<p>Um cuidado com erro dentro do <code>start</code>: se a consulta do segundo pedaço falhar, você não pode
+mais responder com status 500 — o cabeçalho já foi enviado junto com o primeiro pedaço. O corpo passa a ser
+a única comunicação possível, então escreva um pedaço de erro (<code>erro: falha ao consultar estoque</code>)
+e feche o fluxo. Quem lê vê a mensagem no meio do relatório e entende que parou ali.</p>
+<div class="cenario">
+<p class="cen-titulo">O painel fica girando para sempre</p>
+<p>Faltou <code>controller.close()</code>. O cliente recebeu todos os pedaços e continua esperando o fim que
+não vem; o <code>passo.done</code> nunca fica verdadeiro. Se o seu laço de leitura não termina, olhe o
+handler antes de acusar a rede. É o erro número um de quem escreve o primeiro stream.</p>
+</div>
+
+<h2>5. SSE: o formato de evento que todo mundo já usa</h2>
+<p>Mandar texto puro funciona para um relatório, mas fica pobre para acompanhar um painel ao vivo. Para isso
+existe o <strong>Server-Sent Events</strong>, o SSE: um formato de texto simples, servido com o
+content-type <code>text/event-stream</code>, em que cada mensagem é um bloco começado por
+<code>data:</code> e terminado por uma linha em branco.</p>
+<pre class="syntax">// app/api/avisos/route.js
+export async function GET() {
+  const encoder = new TextEncoder();
+  const fluxo = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode("data: chegou pedido 1\n\n"));
+      controller.enqueue(encoder.encode("data: chegou pedido 2\n\n"));
+      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      controller.close();
+    }
+  });
+  return new Response(fluxo, {
+    headers: {
+      "content-type": "text/event-stream",
+      "cache-control": "no-store",
+      connection: "keep-alive"
+    }
+  });
+}</pre>
+<p>São três convenções e nenhuma delas é opcional. Primeiro: o <code>data:</code> no começo de cada linha de
+dados. Segundo: as <strong>duas</strong> quebras de linha no fim de cada evento — é a linha em branco que
+diz “este evento acabou”. Terceiro: o content-type <code>text/event-stream</code>, sem o qual o navegador
+trata aquilo como texto comum e não dispara evento nenhum.</p>
+<p>O <code>[DONE]</code> no último evento não é regra do SSE; é um combinado que virou costume no mercado
+(aparece nas APIs de modelos de linguagem) para o cliente saber que pode fechar a conexão sem achar que
+perdeu algo. Você pode usar outro marcador — só use sempre o mesmo.</p>
+<p>No cliente, o SSE tem uma API própria, o <code>EventSource</code>, que reconecta sozinho quando a conexão
+cai. A limitação é que ele só faz GET, não manda header de autorização e não aceita corpo. Quando você
+precisa de POST ou de um token, o caminho é o <code>fetch</code> com leitor, como na seção 3 — mesmo
+formato de texto, leitura manual.</p>
+
+<h2>6. Os headers que decidem se o streaming chega</h2>
+<p>Você pode escrever o stream perfeito e não ver diferença nenhuma, porque alguém no caminho guardou tudo
+antes de repassar. Isso tem nome — <em>buffering</em> — e acontece em três lugares comuns: o proxy
+reverso, o servidor de compressão e o próprio cliente.</p>
+<p>No nginx e em outros proxies, o padrão é acumular a resposta antes de mandar. O header
+<code>X-Accel-Buffering: no</code> pede que ele não faça isso para aquela resposta. A compressão gzip
+também acumula pedaços para comprimir melhor; para SSE e para relatórios ao vivo, mandar
+<code>cache-control: no-store</code> e o header do proxy já resolve na maioria dos casos.</p>
+<p>No <code>curl</code>, o buffering é do próprio programa: sem a flag <code>-N</code> ele pode segurar a
+saída até o fim. No <code>fetch</code> do navegador não há buffer, mas o <code>await res.text()</code> se
+comporta como se houvesse — ele espera tudo. Use o leitor.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Header</th><th>Valor</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td><code>content-type</code></td><td><code>text/plain; charset=utf-8</code></td><td>relatório em texto, sem acento trocado</td></tr>
+<tr><td><code>content-type</code></td><td><code>text/event-stream</code></td><td>liga o modo SSE no navegador</td></tr>
+<tr><td><code>cache-control</code></td><td><code>no-store</code></td><td>resposta pela metade não se guarda</td></tr>
+<tr><td><code>X-Accel-Buffering</code></td><td><code>no</code></td><td>pede ao nginx para repassar pedaço a pedaço</td></tr>
+<tr><td><code>connection</code></td><td><code>keep-alive</code></td><td>mantém a conexão aberta durante a transmissão</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="trynext" data-goal="texto:content-type: text/event-stream;;texto:data: Pão francês">
+  <p class="try-task">O painel mostra <code>content-type: text/plain</code> e o texto corrido, sem eventos:
+  um <code>EventSource</code> não entenderia nada. Sirva o mesmo conteúdo em SSE — content-type
+  <code>text/event-stream</code> e cada linha começando com <code>data:</code> seguida de uma linha em
+  branco — nos dois lugares.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/avisos/route.js
+export async function GET() {
+  const encoder = new TextEncoder();
+  const fluxo = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode("Pão francês: 12\n"));
+      controller.enqueue(encoder.encode("Café: 3\n"));
+      controller.close();
+    }
+  });
+  return new Response(fluxo, {
+    headers: { "content-type": "text/plain; charset=utf-8" }
+  });
+}
+
+// app/page.jsx
+const avisos = ["Pão francês: 12", "Café: 3"];
+const encoder = new TextEncoder();
+
+async function GET() {
+  const fluxo = new ReadableStream({
+    start(controller) {
+      for (const aviso of avisos) controller.enqueue(encoder.encode(aviso + "\n"));
+      controller.close();
+    }
+  });
+  return new Response(fluxo, {
+    headers: { "content-type": "text/plain; charset=utf-8" }
+  });
+}
+
+export default async function Painel() {
+  const res = await GET();
+  const leitor = res.body.getReader();
+  const decodificador = new TextDecoder();
+  let texto = "";
+  for (;;) {
+    const passo = await leitor.read();
+    if (passo.done) break;
+    texto += decodificador.decode(passo.value, { stream: true });
+  }
+  return (
+    &lt;div&gt;
+      &lt;p&gt;content-type: {res.headers.get("content-type")}&lt;/p&gt;
+      &lt;pre&gt;{texto}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/avisos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;content-type: text/plain; charset=utf-8&lt;/p&gt;&lt;pre&gt;Pão francês: 12
+Café: 3
+&lt;/pre&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/avisos/route.js
+export async function GET() {
+  const encoder = new TextEncoder();
+  const fluxo = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode("data: Pão francês: 12\n\n"));
+      controller.enqueue(encoder.encode("data: Café: 3\n\n"));
+      controller.close();
+    }
+  });
+  return new Response(fluxo, {
+    headers: { "content-type": "text/event-stream", "cache-control": "no-store" }
+  });
+}
+
+// app/page.jsx
+const avisos = ["Pão francês: 12", "Café: 3"];
+const encoder = new TextEncoder();
+
+async function GET() {
+  const fluxo = new ReadableStream({
+    start(controller) {
+      for (const aviso of avisos) controller.enqueue(encoder.encode("data: " + aviso + "\n\n"));
+      controller.close();
+    }
+  });
+  return new Response(fluxo, {
+    headers: { "content-type": "text/event-stream", "cache-control": "no-store" }
+  });
+}
+
+export default async function Painel() {
+  const res = await GET();
+  const leitor = res.body.getReader();
+  const decodificador = new TextDecoder();
+  let texto = "";
+  for (;;) {
+    const passo = await leitor.read();
+    if (passo.done) break;
+    texto += decodificador.decode(passo.value, { stream: true });
+  }
+  return (
+    &lt;div&gt;
+      &lt;p&gt;content-type: {res.headers.get("content-type")}&lt;/p&gt;
+      &lt;pre&gt;{texto}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. O pedaço que avisa que acabou</h2>
+<p>Todo protocolo de fluxo inventa um jeito de dizer “cheguei ao fim”. O SSE usa o
+<code>[DONE]</code> que virou costume; o seu relatório pode usar uma linha <code>FIM</code>; um chat pode
+mandar um evento <code>event: fim</code>. O motivo é sempre o mesmo: <code>close()</code> fecha a conexão,
+mas não explica se o fim foi de sucesso ou de queda. Um marcador explícito no corpo resolve a dúvida.</p>
+<p>Parece redundante — se o <code>done</code> do leitor fica verdadeiro, então acabou. Mas “acabou” e
+“acabou bem” são coisas diferentes na cabeça de quem consome: um proxy que cai no último segundo, um
+servidor que reinicia no meio, e o cliente recebe o <code>done</code> com o texto pela metade. Com o
+marcador, ele sabe que faltou.</p>
+<p>Na caixa abaixo o relatório não termina com o marcador. A sua tarefa é acrescentar o último pedaço
+<code>FIM</code> antes do <code>close()</code>.</p>
+
+<div class="trynext" data-goal="texto:FIM">
+  <p class="try-task">O relatório entrega os dois produtos e fecha o fluxo sem avisar que terminou. Envie
+  mais um pedaço com <code>FIM</code> antes do <code>close()</code>, nos dois lugares, e rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/relatorio/route.js
+export async function GET() {
+  const partes = ["Pão francês: 12\n", "Café: 3\n"];
+  const encoder = new TextEncoder();
+  const fluxo = new ReadableStream({
+    start(controller) {
+      for (const parte of partes) controller.enqueue(encoder.encode(parte));
+      controller.close();
+    }
+  });
+  return new Response(fluxo, {
+    headers: { "content-type": "text/plain; charset=utf-8" }
+  });
+}
+
+// app/page.jsx
+const partes = ["Pão francês: 12\n", "Café: 3\n"];
+const encoder = new TextEncoder();
+
+async function GET() {
+  const fluxo = new ReadableStream({
+    start(controller) {
+      for (const parte of partes) controller.enqueue(encoder.encode(parte));
+      controller.close();
+    }
+  });
+  return new Response(fluxo, {
+    headers: { "content-type": "text/plain; charset=utf-8" }
+  });
+}
+
+export default async function Painel() {
+  const res = await GET();
+  const leitor = res.body.getReader();
+  const decodificador = new TextDecoder();
+  let texto = "";
+  for (;;) {
+    const passo = await leitor.read();
+    if (passo.done) break;
+    texto += decodificador.decode(passo.value, { stream: true });
+  }
+  return (
+    &lt;div&gt;
+      &lt;p&gt;pedacos: {texto.split("\n").length - 1}&lt;/p&gt;
+      &lt;pre&gt;{texto}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/relatorio
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;pedacos: 2&lt;/p&gt;&lt;pre&gt;Pão francês: 12
+Café: 3
+&lt;/pre&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/relatorio/route.js
+export async function GET() {
+  const partes = ["Pão francês: 12\n", "Café: 3\n"];
+  const encoder = new TextEncoder();
+  const fluxo = new ReadableStream({
+    start(controller) {
+      for (const parte of partes) controller.enqueue(encoder.encode(parte));
+      controller.enqueue(encoder.encode("FIM\n"));
+      controller.close();
+    }
+  });
+  return new Response(fluxo, {
+    headers: { "content-type": "text/plain; charset=utf-8" }
+  });
+}
+
+// app/page.jsx
+const partes = ["Pão francês: 12\n", "Café: 3\n"];
+const encoder = new TextEncoder();
+
+async function GET() {
+  const fluxo = new ReadableStream({
+    start(controller) {
+      for (const parte of partes) controller.enqueue(encoder.encode(parte));
+      controller.enqueue(encoder.encode("FIM\n"));
+      controller.close();
+    }
+  });
+  return new Response(fluxo, {
+    headers: { "content-type": "text/plain; charset=utf-8" }
+  });
+}
+
+export default async function Painel() {
+  const res = await GET();
+  const leitor = res.body.getReader();
+  const decodificador = new TextDecoder();
+  let texto = "";
+  for (;;) {
+    const passo = await leitor.read();
+    if (passo.done) break;
+    texto += decodificador.decode(passo.value, { stream: true });
+  }
+  return (
+    &lt;div&gt;
+      &lt;p&gt;pedacos: {texto.split("\n").length - 1}&lt;/p&gt;
+      &lt;pre&gt;{texto}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. Vendo o streaming no terminal</h2>
+<p>No <code>curl</code>, o streaming tem uma flag própria: <code>-N</code>, que desliga o buffer do próprio
+<code>curl</code> e mostra cada pedaço na hora em que chega. Sem ela, você vê o texto certo e conclui que
+não funcionou — quando o problema era só a tela.</p>
+<pre class="term">$ curl -N http://localhost:3000/api/relatorio
+
+Pão francês: 12
+Café: 3
+Broa: 5
+FIM
+
+$ curl -i http://localhost:3000/api/avisos
+
+HTTP/1.1 200 OK
+content-type: text/event-stream
+cache-control: no-store
+
+data: chegou pedido 1
+
+data: chegou pedido 2</pre>
+<p>No primeiro comando, as linhas aparecem uma a uma conforme o servidor as envia — em um relatório com
+consultas lentas, você vê a primeira linha e depois uma pausa. No segundo, repare nas linhas em branco entre
+os eventos: é o que o <code>EventSource</code> usa como separador. Se as linhas em branco desaparecerem do
+seu código, o cliente recebe tudo como um evento só, e o bug parece “o SSE não funciona”.</p>
+<p>Para conferir o efeito do tempo, o log do <code>npm run dev</code> ajuda: uma resposta em streaming
+aparece com a duração total até o último pedaço, e não até o primeiro. Quem mede “quanto tempo para o
+primeiro byte” precisa de outra ferramenta — o <code>curl -w</code>, por exemplo, com
+<code>time_starttransfer</code>:</p>
+<pre class="term">$ curl -N -s -o /dev/null \
+    -w "primeiro byte: %{time_starttransfer}s\ntotal: %{time_total}s\n" \
+    http://localhost:3000/api/relatorio
+
+primeiro byte: 0.212s
+total: 1.208s</pre>
+<p>Esses dois números são a prova de que o streaming está funcionando: o primeiro byte chegou em duas
+décimas e a resposta só terminou um segundo depois. Compare com a versão de antes, que esperava tudo para
+responder — nela os dois números seriam praticamente iguais, porque o primeiro byte só sai quando o último
+pedaço está pronto.</p>
+
+<h2>9. Quando o streaming atrapalha</h2>
+<p>Streaming é uma ferramenta, não uma promoção. Em três casos ele piora a vida. O primeiro: respostas
+pequenas e prontas. Um JSON de dois produtos não ganha nada em pedaços, e perde a possibilidade de ser
+cacheado. O segundo: respostas que precisam de cache. Um fluxo não tem tamanho nem fim previsível, então
+guardá-lo é complicado e quase nunca vale. O terceiro: páginas que buscadores precisam ler inteiras. Um
+relatório em pedaços é ótimo para humano e um problema para indexação.</p>
+<p>Há também um custo de complexidade. Do outro lado, quem consome precisa do laço de leitura, da
+decodificação e do tratamento de queda no meio; a mensagem de erro do servidor deixa de bastar, porque o
+status já foi enviado. Se a sua resposta leva menos de um segundo, o ganho de percepção é pequeno e o custo
+de manutenção é real.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Situação</th><th>Streaming?</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>lista de produtos para o cardápio</td><td>não</td><td>resposta pequena, e cabe em cache</td></tr>
+<tr><td>relatório com cinco consultas lentas</td><td>sim</td><td>o primeiro bloco já é útil</td></tr>
+<tr><td>painel de pedidos ao vivo</td><td>sim (SSE)</td><td>o cliente acompanha sem recarregar</td></tr>
+<tr><td>texto gerado palavra por palavra</td><td>sim</td><td>o usuário lê enquanto chega</td></tr>
+<tr><td>download de arquivo grande</td><td>sim</td><td>não cabe na memória de uma vez</td></tr>
+<tr><td>resposta que será cacheada por CDN</td><td>não</td><td>fluxo não combina com cache</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. As armadilhas do primeiro stream</h2>
+<p>Quem escreve o primeiro fluxo comete quase sempre os mesmos erros, e todos aparecem como “não funciona”,
+sem mensagem. Vale conhecer os quatro antes de perder a tarde.</p>
+<div class="cenario">
+<p class="cen-titulo">Esqueci o <code>close()</code> e o navegador gira</p>
+<p>O sinal é o indicador de carregamento que nunca para e o <code>passo.done</code> que nunca fica
+verdadeiro. O <code>close()</code> é obrigatório em todo caminho do <code>start</code>, inclusive no
+<code>catch</code>. Se você chamar <code>enqueue</code> depois do <code>close</code>, o erro é outro —
+<em>Invalid state</em> —, e significa que o cano já estava fechado.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Mandei texto e o cliente recebeu bytes esquisitos</p>
+<p><code>enqueue</code> quer bytes. Quem manda string direto vê o navegador reclamar que o valor não é um
+<code>Uint8Array</code>. O <code>TextEncoder</code> existe para isso, e ele não é caro: crie um só, fora do
+laço, e reuse. No cliente, o par é o <code>TextDecoder</code>, com <code>{ stream: true }</code>.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Funciona no <code>curl</code> e não no navegador</p>
+<p>Provavelmente é o proxy: em produção, o nginx acumula a resposta antes de repassar. Acrescente
+<code>X-Accel-Buffering: no</code> e <code>cache-control: no-store</code>. Se você usa compressão no Next,
+lembre que comprimir pedaços pequenos costuma segurar a saída: para SSE, desligue a compressão daquela
+rota.</p>
+</div>
+<p>Um quinto caso merece nome próprio: o erro no meio. Depois do primeiro byte, o status 200 já foi. A
+única forma de avisar é pelo corpo — mande um evento de erro e feche. E não tente “consertar” com
+<code>controller.error()</code> sem combinar com o cliente: ele vê a conexão cair e não sabe se foi o
+servidor ou a rede. Um <code>data: {"erro":"estoque offline"}</code> é mais útil do que um silêncio.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o fluxo do relatório</p>
+<div class="ex-code">const fluxo = new ReadableStream({
+  start(controller) {
+    controller.<input data-answer="enqueue">(encoder.encode("Pão francês: 12\n"));
+    controller.<input data-answer="close">();
+  }
+});
+return new Response(fluxo, { headers: { "content-type": "text/event-stream" } });</div>
+<p class="ex-dica">Dica: o método que empurra um pedaço de bytes é <code>enqueue</code>, e o que avisa que a
+resposta terminou é <code>close</code>. Sem o segundo, o cliente espera para sempre.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que <code>controller.enqueue</code> recebe?</p>
+<label><input type="radio" name="q1"> uma string, que o Next converte sozinho</label>
+<label><input type="radio" name="q1"> bytes, como os que o <code>TextEncoder</code> produz</label>
+<label><input type="radio" name="q1"> um objeto JSON, que vira um evento</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual content-type liga o modo SSE no navegador?</p>
+<label><input type="radio" name="q2"> <code>text/plain</code></label>
+<label><input type="radio" name="q2"> <code>application/json</code></label>
+<label><input type="radio" name="q2"> <code>text/event-stream</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Por que o painel ficou girando para sempre?</p>
+<label><input type="radio" name="q3"> faltou <code>controller.close()</code> no fim do fluxo</label>
+<label><input type="radio" name="q3"> o <code>TextDecoder</code> foi criado dentro do laço</label>
+<label><input type="radio" name="q3"> o header <code>cache-control</code> estava errado</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Streaming é trocar o balde pelo cano: o cliente recebe cada pedaço assim que ele fica pronto, e o tempo
+até o primeiro byte deixa de ser o tempo total. No Next, isso é devolver uma <code>Response</code> cujo
+corpo é um <code>ReadableStream</code>, criado com uma função <code>start</code> que recebe o
+<code>controller</code>: <code>enqueue</code> empurra bytes — sempre com <code>TextEncoder</code> — e
+<code>close</code> fecha o cano, obrigatoriamente, em todos os caminhos. Do outro lado, o cliente lê com
+<code>res.body.getReader()</code> num laço até <code>passo.done</code>, decodificando com
+<code>TextDecoder</code> e <code>{ stream: true }</code> para não cortar acento no meio. Entre os pedaços,
+<code>await</code> é o que dá sentido ao fluxo. Para eventos, use SSE: content-type
+<code>text/event-stream</code>, cada mensagem começando com <code>data:</code> e terminando com uma linha em
+branco, mais um marcador de fim combinado como <code>[DONE]</code>. Cuide dos headers
+(<code>no-store</code>, <code>X-Accel-Buffering: no</code>) e lembre que, depois do primeiro byte, o status
+já foi: erro se comunica pelo corpo. E não transmita o que é pequeno, cacheável ou precisa ser lido inteiro
+— aí o balde é melhor.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSR, SSG e ISR | Guia Next.js</title>
+<meta name="description" content="SSR, SSG e ISR no Next.js: quando o HTML nasce, o que cada símbolo do build quer dizer, generateStaticParams, o que torna uma rota dinâmica e como escolher para a padaria.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>SSR, SSG e <span class="hl">ISR</span></h1>
+<p class="intro">A Ana tem três páginas na padaria e um problema diferente em cada uma. O cardápio quase nunca
+muda, mas é aberto mil vezes por dia. O estoque muda a cada fornada e precisa estar certo. As ofertas mudam de
+hora em hora e ninguém quer pagar o preço de montar a página a cada visita. As três soluções têm nomes
+esquisitos — SSG, SSR e ISR — e a diferença entre elas é uma só pergunta: <em>em que momento o HTML é
+montado?</em> Nesta aula a Ana aprende a responder essa pergunta olhando a tabela do build.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Os três momentos em que uma página pode ser montada: no build, no pedido e no build com prazo.</li>
+  <li>O que os símbolos <code>○</code>, <code>●</code> e <code>ƒ</code> da tabela do build querem dizer.</li>
+  <li>Como declarar <code>revalidate</code> e o que o número significa na prática.</li>
+  <li>O que torna uma rota dinâmica sem você pedir.</li>
+  <li>Para que serve o <code>generateStaticParams</code> e o que acontece com ids desconhecidos.</li>
+  <li>Como escolher a estratégia certa para cada página da padaria.</li>
+</ul>
+</div>
+
+<h2>1. Os três momentos em que o HTML nasce</h2>
+<p>Toda página da web chega ao navegador como HTML. A pergunta que separa as três estratégias é <em>quando</em>
+esse HTML foi escrito. No <strong>SSG</strong> (Static Site Generation), ele é escrito uma vez, no momento do
+build, e o mesmo arquivo é servido para todo mundo até você publicar de novo. No <strong>SSR</strong> (Server
+Side Rendering), ele é escrito a cada pedido, na hora, com os dados daquele instante. No <strong>ISR</strong>
+(Incremental Static Regeneration), ele é escrito no build e reescrito de tempos em tempos — ou sob demanda —,
+sem novo deploy.</p>
+<p>Pense na padaria. O cartaz do cardápio na parede é SSG: foi impresso uma vez, está lá, e serve para todos os
+clientes. O atendente que responde “tem pão quente agora?” é SSR: a resposta é montada na hora, com o estado da
+fornada daquele minuto. O quadro de ofertas do dia é ISR: foi impresso de manhã e é trocado de hora em hora,
+sem refazer a loja inteira. Nenhuma das três é melhor que as outras: cada uma responde a uma pergunta
+diferente.</p>
+<p>E existe um detalhe que confunde muita gente: no Next.js moderno, <em>você não escolhe nada</em> na maior
+parte do tempo. Você escreve a página, usa ou não APIs dinâmicas, e o Next deduz a estratégia. As escolhas
+explícitas — <code>revalidate</code>, <code>dynamic</code>, <code>generateStaticParams</code> — existem para os
+casos em que a dedução não basta. É por isso que a tabela do build é o melhor documento do seu site: ela mostra
+o que o Next decidiu.</p>
+
+<h2>2. SSG: o HTML nasce no build</h2>
+<p>Uma página é estática quando o Next consegue montá-la sem nada que só exista no momento do pedido. Sem
+cookie, sem cabeçalho, sem parâmetro desconhecido, sem busca marcada como “sempre nova”. Nesse caso, o
+<code>next build</code> executa o seu componente, gera um arquivo HTML e o coloca em <code>.next</code>. No ar,
+servir essa página é entregar um arquivo: não há componente rodando, não há consulta ao banco, não há espera.</p>
+<p>O ganho é grande e vale entender de onde ele vem. O HTML já está pronto, então o primeiro byte chega
+rapidíssimo; o conteúdo pode ser guardado em cache na borda da rede, perto de quem pediu; e o servidor não
+gasta CPU para montar a mesma página mil vezes. O preço é a idade: a página é tão nova quanto o último build. Se
+o preço do pão mudou às 10h e o site foi publicado às 8h, o preço velho fica no ar até alguém publicar de
+novo.</p>
+<p>Para a padaria, SSG é a escolha natural de tudo o que é vitrine: o cardápio, a página “sobre”, o horário de
+funcionamento, a lista de produtos com foto e descrição. São dados que mudam pouco e são iguais para todo mundo
+— exatamente o perfil de uma página estática.</p>
+<pre class="term">$ npx next build
+
+ ✓ Compiled successfully in 1822ms
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /cardapio
+└ ○ /sobre
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand</pre>
+<p>O <code>○</code> na frente de cada rota é a assinatura do estático. Se a sua página é SSG e aparece
+<code>ƒ</code>, alguma coisa nela é dinâmica sem você perceber — e a seção 6 mostra quais são as suspeitas.</p>
+
+<h2>3. SSR: o HTML nasce a cada pedido</h2>
+<p>Uma página é dinâmica quando o Next não consegue montá-la antes do pedido, porque ela depende de algo que só
+existe ali: o cookie de quem entrou, o cabeçalho da requisição, o parâmetro da URL que não está numa lista
+fechada, a consulta que precisa ser sempre nova. Nesse caso, cada visita executa o componente no servidor,
+monta o HTML e responde. O <code>ƒ</code> na tabela é a assinatura.</p>
+<p>O ganho é a atualidade: o estoque que a Ana vê é o estoque daquele minuto, e o painel mostra o nome de quem
+está logado porque leu o cookie agora. O preço é o custo por visita — CPU no servidor para cada pessoa — e a
+impossibilidade de guardar o HTML em cache compartilhado, já que ele pode ser diferente para cada um.</p>
+<p>Existe um mal-entendido comum aqui: “SSR é mais seguro”. Não é. As duas estratégias entregam HTML ao
+navegador; a diferença é quando. Segurança é decidida por checagem de sessão e de permissão, não pelo momento
+da renderização. O que SSR garante é <em>frescor</em>, e só isso.</p>
+<p>Na padaria, SSR é o lugar do estoque, do painel de pedidos e de tudo que mostra dado de uma pessoa. É também
+o lugar onde a página precisa esperar a consulta antes de desenhar — e onde vale caprichar no
+<code>loading.jsx</code>, porque o visitante vai esperar de verdade.</p>
+
+<h2>4. ISR: SSG com prazo de validade</h2>
+<p>O ISR resolve o caso do meio: a página é igual para todos, mas envelhece. A receita é simples — escreva uma
+página estática e acrescente uma linha declarando de quanto em quanto tempo ela pode ser refeita:</p>
+<pre class="term">// app/ofertas/page.jsx
+export const revalidate = 60;   // segundos
+
+export default async function Ofertas() {
+  const ofertas = await buscarOfertasDoDia();
+  return (
+    &lt;ul&gt;
+      {ofertas.map((o) =&gt; &lt;li key={o.id}&gt;{o.nome} — R$ {o.preco}&lt;/li&gt;)}
+    &lt;/ul&gt;
+  );
+}</pre>
+<p>O comportamento é mais esperto do que parece. O build gera a página e guarda. Durante 60 segundos, todo
+mundo recebe o mesmo HTML, sem consulta nenhuma. Passados os 60, a próxima visita recebe o HTML antigo — e, nos
+bastidores, o Next monta uma versão nova. A visita seguinte já recebe a nova. Essa técnica tem nome próprio,
+<em>stale-while-revalidate</em>: servir o velho enquanto o novo é preparado. Ninguém espera, e a página nunca
+fica velha por muito tempo.</p>
+<p>O número é uma expectativa, não um cronômetro. Ninguém refaz a página a cada 60 segundos se ninguém a visita;
+a revalidação acontece na primeira visita depois do prazo. Com <code>revalidate = false</code>, a página só é
+refeita quando alguém pede a revalidação explicitamente — o assunto da próxima aula. Com
+<code>revalidate = 0</code>, ela é sempre dinâmica.</p>
+
+<div class="trynext" data-goal="texto:○ /cardapio;;texto:Cardápio da semana">
+  <p class="try-task">O cardápio da padaria está em <code>/menu</code>, mas os cartazes e o QR code da loja
+  apontam para <code>/cardapio</code>. A página é estática e deve continuar assim. Coloque o endereço em
+  <code>/cardapio</code>, sem mudar o conteúdo, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/menu/page.jsx
+export const dynamic = "force-static";
+
+const itens = [
+  { id: 1, nome: "Pão francês", preco: "0,80" },
+  { id: 2, nome: "Pão de queijo", preco: "3,50" },
+  { id: 3, nome: "Café", preco: "4,00" }
+];
+
+export default function Menu() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cardápio da semana&lt;/h1&gt;
+      &lt;ul&gt;
+        {itens.map((i) =&gt; (
+          &lt;li key={i.id}&gt;{i.nome} — R$ {i.preco}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /menu
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /menu ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Cardápio da semana&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Pão francês — R$ 0,80&lt;/li&gt;&lt;li&gt;Pão de queijo — R$ 3,50&lt;/li&gt;&lt;li&gt;Café — R$ 4,00&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/cardapio/page.jsx
+export const dynamic = "force-static";
+
+const itens = [
+  { id: 1, nome: "Pão francês", preco: "0,80" },
+  { id: 2, nome: "Pão de queijo", preco: "3,50" },
+  { id: 3, nome: "Café", preco: "4,00" }
+];
+
+export default function Menu() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cardápio da semana&lt;/h1&gt;
+      &lt;ul&gt;
+        {itens.map((i) =&gt; (
+          &lt;li key={i.id}&gt;{i.nome} — R$ {i.preco}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. A tabela do build, símbolo por símbolo</h2>
+<p>A tabela que o <code>next build</code> imprime é o raio-X do site. Cada linha é uma rota, e o símbolo à
+esquerda diz de que forma ela é entregue. Aprender a ler essa tabela vale mais do que qualquer configuração:
+ela mostra a decisão final, aquela que vai valer em produção.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Símbolo</th><th>Nome</th><th>Quando o HTML nasce</th><th>Sinal de que</th></tr></thead>
+<tbody>
+<tr><td><code>○</code></td><td>Static</td><td>no build, uma vez</td><td>página de vitrine, igual para todos</td></tr>
+<tr><td><code>●</code></td><td>SSG com parâmetros</td><td>no build, um HTML por parâmetro</td><td>existe <code>generateStaticParams</code> com uma lista fechada</td></tr>
+<tr><td><code>ƒ</code></td><td>Dynamic</td><td>a cada pedido</td><td>a página lê cookie, cabeçalho ou parâmetro fora da lista</td></tr>
+</tbody>
+</table>
+</div>
+<p>Duas páginas podem ser idênticas na tela e ter símbolos diferentes. Isso não é detalhe de vaidade: é o que
+explica por que uma abre em 40 ms e a outra em 300 ms, por que uma aguenta uma promoção no Instagram e a outra
+pede servidor maior. Quando a Ana abre o build e vê <code>ƒ /estoque</code>, ela sabe que aquela página vai
+executar em cada visita; quando vê <code>○ /cardapio</code>, sabe que é um arquivo parado esperando ser
+entregue.</p>
+<p>Se a sua página de vitrine aparece com <code>ƒ</code>, não saia mudando tudo: descubra o que a tornou
+dinâmica. A seção seguinte é a lista de suspeitos.</p>
+
+<h2>6. O que torna uma rota dinâmica sem você pedir</h2>
+<p>O Next não pergunta a sua opinião: ele olha o que a página faz. Se ela usa qualquer coisa que só existe no
+momento do pedido, a página vira dinâmica. Conhecer a lista evita horas de surpresa — e evita também o oposto,
+ficar “forçando” uma página estática que não pode ser estática.</p>
+<p>O primeiro suspeito é o <strong>cookie</strong>. Ler <code>cookies()</code> significa “quero saber de quem é
+este pedido”, e uma página que depende de quem pediu não pode ser a mesma para todos. O segundo é o
+<strong>cabeçalho</strong>, com <code>headers()</code>: mesmo raciocínio. O terceiro é o
+<strong><code>searchParams</code></strong>: a mesma rota, com <code>?pagina=2</code>, tem conteúdo diferente, e
+o build não tem como enumerar todas as combinações.</p>
+<p>O quarto é a <strong>busca sem cache</strong>: um <code>fetch</code> com <code>cache: "no-store"</code> ou
+com <code>revalidate: 0</code> diz “esse dado nunca pode ser reaproveitado”, e a página inteira herda a
+decisão. O quinto é o <strong>parâmetro sem lista</strong>: uma rota <code>/produtos/[id]</code> sem
+<code>generateStaticParams</code> não tem como ser pré-gerada, porque o build não sabe quais ids existem. O
+sexto é a configuração explícita, <code>export const dynamic = "force-dynamic"</code>, que é o
+“eu sei o que estou fazendo” — o assunto de uma aula inteira mais adiante.</p>
+<p>Existe uma forma de perguntar isso ao próprio build: rode <code>npx next build</code> e olhe a tabela. Se a
+rota que você jurava estática saiu <code>ƒ</code>, use a lista acima como roteiro de leitura do arquivo. Na
+maioria dos casos, é um <code>cookies()</code> no meio de um componente de layout.</p>
+
+<h2>7. <code>generateStaticParams</code>: a lista de ids que o build conhece</h2>
+<p>A rota <code>/produtos/[id]</code> tem um problema: no build, o Next não sabe quantos produtos existem. A
+solução é entregar a lista. A função <code>generateStaticParams</code> devolve um array de objetos, e cada
+objeto é um conjunto de valores de parâmetro que merece um HTML próprio.</p>
+<pre class="term">// app/produtos/[id]/page.jsx
+export async function generateStaticParams() {
+  const produtos = await listarProdutos();
+  return produtos.map((p) =&gt; ({ id: String(p.id) }));
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const produto = await buscarProduto(id);
+  if (!produto) notFound();
+  return &lt;h1&gt;{produto.nome}&lt;/h1&gt;;
+}</pre>
+<p>Com essa função, o build gera um HTML por produto e a tabela mostra <code>●</code>. O ganho é o mesmo do
+SSG: entrega de arquivo. A diferença é que o parâmetro passou a ser conhecido — e o Next pode pré-gerar. Note o
+<code>String(p.id)</code>: os parâmetros da URL são sempre texto, e comparar número com texto é uma fonte
+clássica de “não encontrei”.</p>
+<p>Falta decidir o que acontece com um id que não está na lista. O padrão é gerar a página na primeira visita e
+guardá-la — útil quando o catálogo cresce toda hora. Se você quer fechar a porta, existe
+<code>export const dynamicParams = false</code>: aí, um id fora da lista vira <code>404</code>. Para o cardápio
+da padaria, que tem uma dúzia de itens fixos, fechar a porta é a escolha certa. Para um marketplace, seria
+abrir.</p>
+
+<p>Os quatro nomes que aparecem dentro de uma página com parâmetro merecem uma lista fixa. Eles são a
+diferença entre uma rota que o build consegue preparar e uma que só existe no pedido.</p>
+
+<dl class="anatomy">
+<dt>export default async function</dt>
+<dd>O componente. Sendo <code>async</code>, pode esperar a consulta antes de devolver o HTML.</dd>
+<dt>generateStaticParams</dt>
+<dd>Devolve a lista de valores de parâmetro que o build deve preparar. Cada objeto é um HTML.</dd>
+<dt>export const revalidate</dt>
+<dd>Quantos segundos o HTML pode ficar parado antes de ser refeito. Só vale em página que o build consegue
+pré-gerar.</dd>
+<dt>export const dynamicParams</dt>
+<dd><code>true</code> (padrão) gera na primeira visita o id que não estava na lista; <code>false</code> responde
+<code>404</code>.</dd>
+<dt>export const dynamic</dt>
+<dd>A escolha explícita entre <code>"auto"</code>, <code>"force-static"</code> e <code>"force-dynamic"</code>.
+É o assunto da aula sobre <code>dynamic</code> e <code>force-static</code>.</dd>
+</dl>
+
+<div class="trynext" data-goal="rota:/produtos/[id];;texto:Pão francês" data-rota="/produtos/1">
+  <p class="try-task">A caixa abre em <code>/produtos/1</code>. A pasta do produto foi criada como
+  <em>catch-all</em>, então o endereço virou <code>/produtos/[...slug]</code> e o parâmetro chega como uma
+  lista. Transforme em um parâmetro só, chamado <code>id</code>, e faça o produto aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[...slug]/page.jsx
+const produtos = [
+  { id: "1", nome: "Pão francês", preco: "0,80" },
+  { id: "2", nome: "Pão de queijo", preco: "3,50" },
+  { id: "3", nome: "Café", preco: "4,00" }
+];
+
+export default async function Produto({ params }) {
+  const { slug } = await params;
+  const produto = produtos.find((p) =&gt; p.id === slug);
+
+  if (!produto) return &lt;p&gt;Produto não encontrado&lt;/p&gt;;
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;{produto.nome}&lt;/h1&gt;
+      &lt;p&gt;R$ {produto.preco}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[...slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[...slug] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Produto não encontrado&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+const produtos = [
+  { id: "1", nome: "Pão francês", preco: "0,80" },
+  { id: "2", nome: "Pão de queijo", preco: "3,50" },
+  { id: "3", nome: "Café", preco: "4,00" }
+];
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const produto = produtos.find((p) =&gt; p.id === id);
+
+  if (!produto) return &lt;p&gt;Produto não encontrado&lt;/p&gt;;
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;{produto.nome}&lt;/h1&gt;
+      &lt;p&gt;R$ {produto.preco}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. O que a escolha muda para quem visita</h2>
+<p>As três estratégias produzem o mesmo HTML visível e experiências bem diferentes. Quem organiza a decisão em
+uma tabela costuma acertar mais rápido, porque as perguntas certas aparecem: o dado é igual para todos? Quanto
+tempo de atraso é aceitável? Quantas visitas por minuto?</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Estratégia</th><th>Dado igual para todos?</th><th>Atraso aceitável</th><th>Custo por visita</th><th>Na padaria</th></tr></thead>
+<tbody>
+<tr><td>SSG</td><td>sim</td><td>até o próximo deploy</td><td>quase zero</td><td>cardápio, sobre, contato</td></tr>
+<tr><td>ISR</td><td>sim</td><td>de segundos a horas</td><td>quase zero</td><td>ofertas, lista de produtos</td></tr>
+<tr><td>SSR</td><td>não</td><td>zero: o dado é do pedido</td><td>uma renderização por visita</td><td>estoque, painel, pedidos</td></tr>
+</tbody>
+</table>
+</div>
+<p>A primeira coluna é a pergunta que decide quase tudo. Se o dado é igual para todos, você pode pré-gerar; se
+depende de quem pediu, não pode. A segunda coluna é o ajuste fino: entre pré-gerar e gerar a cada pedido existe
+o “pré-gerar e atualizar”, que é o ISR. A terceira coluna é a conta que ninguém faz no começo: uma página SSR
+visitada mil vezes por minuto é mil renderizações por minuto, e isso custa servidor.</p>
+<p>O erro mais comum de quem está começando é achar que precisa escolher uma estratégia para o site inteiro. Não
+precisa, e quase nunca é o caso. O site da padaria mistura as três sem nenhum constrangimento: cardápio
+estático, ofertas com prazo, estoque dinâmico. O Next resolve cada rota separadamente, e a tabela do build mostra
+a mistura lado a lado.</p>
+
+<h2>9. Os erros que o build não avisa</h2>
+<p>Alguns enganos não produzem erro: produzem uma página que funciona e mente. Estes quatro aparecem em quase
+todo projeto que mistura dados com cache.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A data de hoje congelada no build</p>
+<p>A página mostra “atualizado em {new Date().toLocaleDateString()}” e é estática. O build roda na terça, e
+durante um mês todos os visitantes leem “terça”. Não é bug do Next: é o comportamento correto de uma página
+estática. Conserto: mover a data para o servidor a cada pedido (SSR) ou colocar a página em ISR com
+<code>revalidate</code> curto.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O carrinho dentro de uma página estática</p>
+<p>A página do carrinho foi escrita sem ler cookie e virou SSG. O primeiro visitante vê o carrinho dele; o
+segundo vê o mesmo HTML, com os itens do primeiro. Esse é o pior tipo de vazamento, porque não parece
+vazamento. Conserto: carrinho, painel e qualquer dado pessoal precisam de SSR — e a leitura do cookie é o que
+garante isso.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O <code>revalidate</code> que não revalida</p>
+<p>A Ana colocou <code>export const revalidate = 60</code> na página de ofertas, mas a página também lê
+<code>cookies()</code> para mostrar o nome da pessoa. A rota virou dinâmica, e o <code>revalidate</code> deixou
+de ter efeito: cada visita consulta o banco. Conserto: separar as duas coisas — o nome da pessoa em um
+componente próprio, e a lista de ofertas em uma página estática.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O build verde com dado velho</p>
+<p>Tudo compila, a tabela mostra <code>○</code>, o site abre rápido. Só que o preço do pão mudou no banco e a
+página continua mostrando o antigo, porque ninguém publicou de novo. Conserto: escolher ISR para dados que
+mudam sem deploy, ou revalidação sob demanda — que é exatamente o assunto da próxima aula.</p>
+</div>
+
+<h2>10. Escolhendo a estratégia para a padaria</h2>
+<p>Com as três na cabeça, a decisão vira um roteiro de quatro perguntas. A primeira: o dado é igual para todo
+mundo? Se não, é SSR e pronto. A segunda: se é igual, ele muda sem um novo deploy? Se não muda, SSG. A
+terceira: se muda, com que frequência e com quanto atraso o cliente se importa? Se o atraso de um minuto serve,
+ISR com <code>revalidate</code>. A quarta: se o atraso não serve de jeito nenhum, existe revalidação sob demanda
+para o momento exato da mudança.</p>
+<p>Aplique à padaria. O cardápio é SSG: muda quando a Ana quer, e ela publica. As ofertas são ISR de 60
+segundos: ninguém morre com uma oferta de um minuto atrás. O estoque é SSR: “tem pão quente” tem de ser verdade
+na hora. O painel de pedidos é SSR, porque cada pedido é de uma pessoa. E a página inicial é um híbrido: o
+esqueleto e o texto são estáticos; a lista de ofertas vem de um componente com ISR; o “bom dia, Ana” vem de um
+componente que lê o cookie.</p>
+<p>Essa mistura é o normal, e o Next foi feito para ela. O que não se deve fazer é escolher a estratégia pelo
+gosto. Escolha pela pergunta: <em>quando este HTML precisa nascer?</em> Se a resposta for “hoje, uma vez”, é
+SSG; “sempre, agora”, é SSR; “de vez em quando”, é ISR.</p>
+<p>Uma última ferramenta, para quando a página precisa ser dinâmica por um motivo que não é dado nenhum:
+<code>connection()</code>, de <code>next/server</code>, avisa ao Next que a renderização deve esperar o pedido
+chegar. Serve para páginas que mostram algo como “seu acesso começou agora” sem ler cookie. Na dúvida, prefira
+a leitura de cookie, que é mais explícita sobre a intenção.</p>
+
+<div class="trynext" data-goal="rota:/estoque/[dia];;texto:Estoque de segunda" data-rota="/estoque/segunda">
+  <p class="try-task">O estoque da padaria depende do dia: na segunda há fornada extra, no domingo não há. A
+  caixa abre em <code>/estoque/segunda</code> e hoje só existe a página fixa <code>/estoque</code>. Crie o
+  endereço por dia e mostre o dia que veio no parâmetro.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/estoque/page.jsx
+export const dynamic = "force-dynamic";
+
+export default function Estoque() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Estoque de hoje&lt;/h1&gt;
+      &lt;p&gt;Pão francês: 40 unidades&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /estoque
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /estoque ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Estoque de hoje&lt;/h1&gt;&lt;p&gt;Pão francês: 40 unidades&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/estoque/[dia]/page.jsx
+export const dynamic = "force-dynamic";
+
+export default async function Estoque({ params }) {
+  const { dia } = await params;
+
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Estoque de {dia}&lt;/h1&gt;
+      &lt;p&gt;Pão francês: 40 unidades&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a lista de parâmetros</p>
+<div class="ex-code">export async function <input data-answer="generateStaticParams">() {
+  const produtos = await listarProdutos();
+  return produtos.map((p) =&gt; ({ <input data-answer="id">: String(p.id) }));
+}</div>
+<p class="ex-dica">Dica: o nome da função é fixo e é o que o build procura. A chave do objeto devolvido tem de
+ser o mesmo nome da pasta entre colchetes — <code>[id]</code> pede <code>id</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o símbolo <code>ƒ</code> na tabela do build
+indica?</p>
+<label><input type="radio" name="q1"> que a página falhou no build</label>
+<label><input type="radio" name="q1"> que a página é montada a cada pedido</label>
+<label><input type="radio" name="q1"> que a página é estática e foi gerada uma vez</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. <code>export const revalidate = 60</code> quer dizer o
+quê?</p>
+<label><input type="radio" name="q2"> que a página recarrega sozinha a cada 60 segundos</label>
+<label><input type="radio" name="q2"> que o banco é consultado 60 vezes por minuto</label>
+<label><input type="radio" name="q2"> que o HTML pode ser refeito depois de 60 segundos</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual das leituras abaixo torna a rota dinâmica?</p>
+<label><input type="radio" name="q3"> <code>cookies()</code>, porque o HTML passa a depender de quem pediu</label>
+<label><input type="radio" name="q3"> <code>import</code> de um componente qualquer</label>
+<label><input type="radio" name="q3"> um <code>console.log</code> dentro do componente</label>
+</div>
+
+<h2>Resumo</h2>
+<p>A diferença entre SSG, SSR e ISR é uma pergunta: quando o HTML nasce. Estático nasce no build, é servido como
+arquivo e é igual para todos — ótimo para cardápio, sobre e contato. Dinâmico nasce a cada pedido, porque
+depende de cookie, cabeçalho, parâmetro ou consulta sem cache — necessário para estoque, painel e carrinho. ISR
+nasce no build e é refeito de tempos em tempos com <code>revalidate</code>, servindo o velho enquanto prepara o
+novo. A tabela do build é o raio-X: <code>○</code> estático, <code>●</code> pré-gerado a partir de uma lista de
+parâmetros, <code>ƒ</code> dinâmico. <code>generateStaticParams</code> entrega ao build os ids que ele não pode
+adivinhar, e <code>dynamicParams = false</code> fecha a porta para ids fora da lista. A escolha se faz por
+pergunta, não por gosto, e o site inteiro pode — deve — misturar as três. Na próxima aula, o ISR ganha o
+controle manual: revalidar no instante em que o dado muda, sem esperar o relógio.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

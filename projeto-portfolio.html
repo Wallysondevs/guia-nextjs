@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portfólio | Guia Next.js</title>
+<meta name="description" content="Projeto guiado: o portfólio da Ana em Next.js — rotas, layout, lista com map, página de cada trabalho, imagens leves, metadados e a entrega final.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Projeto: o <span class="hl">portfólio</span> da Ana</h1>
+<p class="intro">Chegou a hora de juntar tudo. A Ana faz bolos e pães por encomenda e vive recebendo pedido por
+mensagem, com foto espalhada em três conversas diferentes. O projeto deste capítulo é o portfólio dela: três
+páginas, um arquivo de dados, imagens leves e um endereço para mandar a quem perguntar “você tem foto do
+bolo?”. Você vai construir do começo ao fim, com um ponto de conferência em cada etapa, e no final vai ter um
+site que pode ser publicado hoje.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>A definir o escopo de um portfólio antes de escrever a primeira linha.</li>
+  <li>Como montar o mapa de rotas e arquivos das três páginas.</li>
+  <li>Um layout raiz com cabeçalho e rodapé que aparecem em tudo.</li>
+  <li>Uma lista de trabalhos com <code>map</code> e a prop <code>key</code> no lugar certo.</li>
+  <li>Uma rota dinâmica <code>[slug]</code> que abre o trabalho certo pelo endereço.</li>
+  <li>Imagens leves, metadados e acessibilidade — e o checklist de entrega.</li>
+</ul>
+</div>
+
+<h2>1. O que o portfólio precisa fazer</h2>
+<p>Portfólio não é site pessoal. Site pessoal é sobre você; portfólio é sobre o trabalho, e existe para uma
+coisa só: fazer alguém pedir um orçamento. Toda decisão de tela responde a essa pergunta — “isto ajuda a
+pessoa a encomendar?” — e o que não ajuda fica de fora. Na padaria, quem visita quer ver bolo bonito, saber
+se entrega no bairro e encontrar um jeito de falar com a Ana.</p>
+<p>Com esse critério, o escopo fica pequeno e terminável: uma home que diz quem ela é e o que faz, uma lista
+com os trabalhos, uma página por trabalho com fotos e detalhes, e o contato no rodapé de todas as páginas.
+Nada de blog, nada de carrinho, nada de login. Escopo pequeno entregue é infinitamente melhor do que escopo
+grande abandonado — e esta é a primeira lição de projeto que vale para a vida inteira.</p>
+<p>Vale escrever o critério de sucesso em uma frase, porque ele decide o resto: <em>quem abrir o site no
+celular, na fila do banco, entende em dez segundos o que a Ana faz e consegue falar com ela sem rolar a página
+até o fim</em>. Se o site cumpre isso, está pronto. Se tem animação bonita e o telefone escondido, não
+está.</p>
+
+<h2>2. O mapa de rotas e arquivos</h2>
+<p>Toda página deste guia repete a mesma ideia, e o projeto não é diferente: pasta vira endereço, arquivo
+reservado vira tela. Três endereços, quatro arquivos, e o mapa está fechado antes de existir código. Fazer
+esse desenho no papel primeiro evita a bagunça de descobrir no meio do caminho que a home e a lista queriam
+ser a mesma página.</p>
+
+<dl class="anatomy">
+<dt>app/layout.jsx</dt>
+<dd>O embrulho de todas as páginas: <code>&lt;html&gt;</code>, <code>&lt;body&gt;</code>, cabeçalho com o
+nome e o menu, rodapé com o contato. Escreve uma vez, aparece em tudo.</dd>
+<dt>app/page.jsx</dt>
+<dd>A home, no endereço <code>/</code>. É a página que responde “quem é você e o que você faz” em dez
+segundos, com uma chamada para ver os trabalhos.</dd>
+<dt>app/projetos/page.jsx</dt>
+<dd>A lista, em <code>/projetos</code>. Lê o arquivo de dados e desenha um cartão por trabalho, com foto,
+título e resumo.</dd>
+<dt>app/projetos/[slug]/page.jsx</dt>
+<dd>A página de um trabalho, em <code>/projetos/vitrine-de-natal</code>. O trecho entre colchetes é o que muda
+de endereço para endereço: o <code>slug</code>.</dd>
+<dt>dados.js</dt>
+<dd>O arquivo com a lista de trabalhos, fora da pasta <code>app</code> para não virar rota. Um array de
+objetos, editado à mão, versionado no git junto com o resto.</dd>
+</dl>
+
+<pre class="term">ana@notebook:~/portfolio$ find app -type f | sort
+app/layout.jsx
+app/page.jsx
+app/projetos/[slug]/page.jsx
+app/projetos/page.jsx</pre>
+
+<p>Quatro arquivos, uma estrutura que cabe na cabeça. Repare no <code>[slug]</code> entre colchetes no nome da
+pasta: é a convenção que diz ao Next “este pedaço do endereço é um valor, não um nome fixo”. A mesma pasta
+atende <code>/projetos/vitrine-de-natal</code> e <code>/projetos/bolo-de-fuba</code>, com o valor disponível
+dentro do componente.</p>
+
+<h2>3. O layout raiz: cabeçalho, rodapé e a fonte</h2>
+<p>Comece pelo layout, porque é ele que dá a sensação de site pronto. O layout raiz devolve
+<code>&lt;html&gt;</code> e <code>&lt;body&gt;</code> — é o único arquivo do projeto com essa
+responsabilidade — e recebe a prop <code>children</code>, que é a página da vez. Cabeçalho e rodapé ficam
+aqui; a página entra no meio.</p>
+<p>Três decisões de projeto, e todas aparecem em qualquer portfólio que funciona. A primeira: o nome da Ana no
+cabeçalho é um link para a home, em todas as páginas, porque é assim que as pessoas voltam. A segunda: o menu
+tem dois itens só — “Trabalhos” e “Contato” — e o contato é uma âncora para o rodapé. A terceira: o rodapé
+traz o jeito de falar com ela, escrito por extenso, sem ícone sem legenda.</p>
+<p>O CSS global entra uma vez, no layout, com <code>import "./globals.css"</code>. Nada de estilo inline
+espalhado pelas páginas: no dia em que a cor mudar, você quer mudar em um lugar. E escolha uma fonte só, com
+tamanho de corpo confortável no celular — 16 px no mínimo, 18 px se o texto for o produto, como é aqui.</p>
+
+<h2>4. A home: quem é a Ana em uma frase</h2>
+<p>A home tem quatro blocos, nesta ordem: uma frase que diz o que ela faz, uma foto do trabalho, três linhas
+de contexto e o botão para os trabalhos. A frase é a parte difícil, porque exige escolha. “Bem-vindo ao meu
+site” não diz nada; “Bolos e pães por encomenda, feitos na padaria da Ana” diz tudo, e cabe numa linha de
+celular.</p>
+<p>O erro clássico de portfólio de quem está começando é encher a home de texto sobre a trajetória. O
+visitante não veio ler biografia: veio ver se o bolo é bonito e se dá para encomendar. Uma foto grande, uma
+frase clara, um caminho para o resto — e pronto. Se a pessoa quiser saber mais, ela clica.</p>
+<p>Estrutura de título importa: um <code>&lt;h1&gt;</code> por página, com o assunto principal. Na home, o
+<code>&lt;h1&gt;</code> é o nome do negócio; nas páginas de trabalho, é o nome do trabalho. Isso vale tanto
+para quem usa leitor de tela quanto para o Google, que usa o mesmo sinal para entender do que a página
+trata.</p>
+
+<div class="trynext" data-goal="texto:Bolos e pães por encomenda" data-rota="/">
+  <p class="try-task">A home abre com o nome e nada mais. Acrescente a frase de apresentação, o parágrafo de
+  contexto e o caminho para a lista de trabalhos — mantendo um único <code>&lt;h1&gt;</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+        &lt;footer&gt;Encomendas: ana@loja.test&lt;/footer&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Ana&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;main&gt;&lt;h1&gt;Ana&lt;/h1&gt;&lt;/main&gt;&lt;footer&gt;Encomendas: ana@loja.test&lt;/footer&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+        &lt;footer&gt;Encomendas: ana@loja.test&lt;/footer&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Bolos e pães por encomenda&lt;/h1&gt;
+      &lt;p&gt;Feitos na padaria da Ana, com encomenda para o fim de semana.&lt;/p&gt;
+      &lt;p&gt;&lt;a href="/projetos"&gt;Ver os trabalhos&lt;/a&gt;&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. A lista de trabalhos, com <code>map</code> e <code>key</code></h2>
+<p>A lista é o coração do portfólio e o primeiro lugar onde você repete o padrão que vai usar em todo projeto:
+um array de dados, um <code>map</code> que transforma cada item em JSX, e uma <code>key</code> estável em cada
+elemento. Sem a chave, o React avisa no console e passa a reaproveitar elementos de forma errada quando a
+lista muda de ordem.</p>
+<p>A chave certa é o <code>slug</code>, que é único por trabalho e não muda quando você troca o título. O
+índice do array serve apenas quando a lista nunca muda — e lista de portfólio muda, porque a Ana acrescenta
+trabalho novo toda semana. Usar índice com lista que cresce é a receita para a foto de um bolo aparecer no
+cartão de outro.</p>
+<p>Do lado visual, cada cartão tem três coisas: a imagem de capa, o título e o resumo de uma linha. A imagem
+precisa de <code>alt</code> descritivo, porque é conteúdo: “bolo de fubá com flores de açúcar”, e não
+“imagem 1”. E o cartão inteiro é um link para a página do trabalho — no celular, ninguém acerta um “saiba
+mais” de 12 px.</p>
+
+<div class="trynext" data-goal="texto:Vitrine de natal" data-rota="/projetos">
+  <p class="try-task">A lista tem um cartão escrito à mão e esquece o segundo trabalho. Desenhe um cartão por
+  item do array, com <code>key</code>, título e resumo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+        &lt;footer&gt;Encomendas: ana@loja.test&lt;/footer&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/projetos/page.jsx
+const trabalhos = [
+  { slug: "bolo-de-fuba", titulo: "Bolo de fubá", resumo: "Encomenda da dona Maria, para o café da tarde." },
+  { slug: "vitrine-de-natal", titulo: "Vitrine de natal", resumo: "Pães e doces da semana de festa." }
+];
+
+export default function Projetos() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Trabalhos&lt;/h1&gt;
+      &lt;article&gt;
+        &lt;h2&gt;Bolo de fubá&lt;/h2&gt;
+        &lt;p&gt;Encomenda da dona Maria, para o café da tarde.&lt;/p&gt;
+      &lt;/article&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /projetos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /projetos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;main&gt;&lt;h1&gt;Trabalhos&lt;/h1&gt;&lt;article&gt;&lt;h2&gt;Bolo de fubá&lt;/h2&gt;&lt;p&gt;Encomenda da dona Maria, para o café da tarde.&lt;/p&gt;&lt;/article&gt;&lt;/main&gt;&lt;footer&gt;Encomendas: ana@loja.test&lt;/footer&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+        &lt;footer&gt;Encomendas: ana@loja.test&lt;/footer&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/projetos/page.jsx
+const trabalhos = [
+  { slug: "bolo-de-fuba", titulo: "Bolo de fubá", resumo: "Encomenda da dona Maria, para o café da tarde." },
+  { slug: "vitrine-de-natal", titulo: "Vitrine de natal", resumo: "Pães e doces da semana de festa." }
+];
+
+export default function Projetos() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Trabalhos&lt;/h1&gt;
+      {trabalhos.map((t) =&gt; (
+        &lt;article key={t.slug}&gt;
+          &lt;h2&gt;&lt;a href={"/projetos/" + t.slug}&gt;{t.titulo}&lt;/a&gt;&lt;/h2&gt;
+          &lt;p&gt;{t.resumo}&lt;/p&gt;
+        &lt;/article&gt;
+      ))}
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. A página de cada trabalho: a rota dinâmica</h2>
+<p>Uma página por trabalho, sem repetir arquivo: é para isso que existe a pasta <code>[slug]</code>. O
+componente recebe <code>params</code>, espera com <code>await</code> — no Next moderno é uma promessa — e usa o
+valor para encontrar o item na lista. Se o endereço não corresponder a nenhum trabalho, a resposta certa é
+<code>notFound()</code>, que devolve o 404 com a sua cara.</p>
+<p>Repare no detalhe que quebra projeto de todo mundo: o valor que vem da URL é sempre <strong>texto</strong>.
+Não adianta comparar com número nem supor que veio capitalizado. <code>vitrine-de-natal</code> chega em
+minúsculas, com hífen, exatamente como está no endereço — e o slug no arquivo de dados tem de ser igual,
+letra por letra.</p>
+<p>A página de um trabalho tem um <code>&lt;h1&gt;</code> com o título, as fotos, um parágrafo contando o que
+foi feito e um caminho de volta para a lista. Esse caminho de volta é obrigatório: sem ele, quem chega pelo
+Google numa página interna não descobre o resto do portfólio — e o resto do portfólio é justamente o que
+vende.</p>
+
+<div class="trynext" data-goal="rota:/projetos/[slug];;texto:Vitrine de natal" data-rota="/projetos/vitrine-de-natal">
+  <p class="try-task">A página abre no endereço certo, mas mostra sempre o primeiro trabalho, porque ignora o
+  <code>slug</code>. Ela abre em <code>/projetos/vitrine-de-natal</code> e precisa mostrar “Vitrine de
+  natal”.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+        &lt;footer&gt;Encomendas: ana@loja.test&lt;/footer&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/projetos/[slug]/page.jsx
+const trabalhos = [
+  { slug: "bolo-de-fuba", titulo: "Bolo de fubá", resumo: "Encomenda da dona Maria, para o café da tarde." },
+  { slug: "vitrine-de-natal", titulo: "Vitrine de natal", resumo: "Pães e doces da semana de festa." }
+];
+
+export default async function Trabalho({ params }) {
+  const { slug } = await params;
+  const t = trabalhos[0];
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;{t.titulo}&lt;/h1&gt;
+      &lt;p&gt;{t.resumo}&lt;/p&gt;
+      &lt;p&gt;&lt;a href="/projetos"&gt;Voltar para os trabalhos&lt;/a&gt;&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /projetos/[slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /projetos/[slug] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;main&gt;&lt;h1&gt;Bolo de fubá&lt;/h1&gt;&lt;p&gt;Encomenda da dona Maria, para o café da tarde.&lt;/p&gt;&lt;p&gt;&lt;a href="/projetos"&gt;Voltar para os trabalhos&lt;/a&gt;&lt;/p&gt;&lt;/main&gt;&lt;footer&gt;Encomendas: ana@loja.test&lt;/footer&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+        &lt;footer&gt;Encomendas: ana@loja.test&lt;/footer&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/projetos/[slug]/page.jsx
+const trabalhos = [
+  { slug: "bolo-de-fuba", titulo: "Bolo de fubá", resumo: "Encomenda da dona Maria, para o café da tarde." },
+  { slug: "vitrine-de-natal", titulo: "Vitrine de natal", resumo: "Pães e doces da semana de festa." }
+];
+
+export default async function Trabalho({ params }) {
+  const { slug } = await params;
+  const t = trabalhos.find((x) =&gt; x.slug === slug) || trabalhos[0];
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;{t.titulo}&lt;/h1&gt;
+      &lt;p&gt;{t.resumo}&lt;/p&gt;
+      &lt;p&gt;&lt;a href="/projetos"&gt;Voltar para os trabalhos&lt;/a&gt;&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. Conteúdo sem banco: um arquivo de dados</h2>
+<p>Portfólio pequeno não precisa de banco. Precisa de um arquivo com a lista, editado à mão, versionado no git
+junto com as fotos. É mais simples de publicar, mais fácil de revisar e não cai. Quando o número de trabalhos
+passar da conta que dá para manter na mão, aí sim vale conversar sobre painel de administração — e esse dia
+pode nunca chegar, o que é ótimo.</p>
+<p>O formato do dado merece atenção, porque ele decide o resto do código. Cada trabalho tem os campos abaixo,
+e todos são texto simples: nada de HTML dentro do dado, nada de caminho absoluto de máquina. A imagem é um
+caminho dentro de <code>public/</code> — <code>/trabalhos/natal.webp</code> — e o resto do site monta a
+URL.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Campo</th><th>Exemplo</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td><code>slug</code></td><td><code>vitrine-de-natal</code></td><td>vira o endereço; sem acento e sem espaço</td></tr>
+<tr><td><code>titulo</code></td><td>Vitrine de natal</td><td>vira o <code>&lt;h1&gt;</code> e o título da aba</td></tr>
+<tr><td><code>resumo</code></td><td>Pães e doces da semana de festa.</td><td>uma linha na lista e a descrição curta</td></tr>
+<tr><td><code>imagem</code></td><td><code>/trabalhos/natal.webp</code></td><td>capa da lista, com <code>alt</code> próprio</td></tr>
+<tr><td><code>data</code></td><td><code>2026-11-20</code></td><td>ordena a lista do mais novo para o mais antigo</td></tr>
+<tr><td><code>tags</code></td><td><code>["encomenda", "festa"]</code></td><td>filtro do futuro, sem custo hoje</td></tr>
+</tbody>
+</table>
+</div>
+<p>Duas regras que evitam dor. Primeira: o <code>slug</code> nunca muda depois de publicado, porque ele é o
+endereço que as pessoas compartilham; mudou, o link antigo responde 404. Segunda: a lista é ordenada pelo
+campo <code>data</code>, e não pela ordem em que os objetos aparecem — assim você acrescenta trabalho novo no
+topo do arquivo sem quebrar nada.</p>
+
+<h2>8. Imagens leves e o celular</h2>
+<p>Portfólio é foto, e foto é peso. A foto que a Ana manda no aplicativo de mensagem tem quatro megabytes e
+foi tirada na vertical, com o bolo no canto. Publicada assim, a página da lista passa de doze megabytes e
+abre em quinze segundos no 4G — tempo suficiente para o visitante desistir antes de ver o primeiro bolo.</p>
+<p>O conserto é sempre o mesmo: exportar para WebP com o lado maior em 1.600 px, qualidade em torno de 80, e
+gerar duas versões — uma para o celular, com 800 px. O Next otimiza imagens servidas pelo componente dele,
+mas o básico é o arquivo já sair certo do editor; nenhuma otimização salva uma foto de 4 MB. Cada imagem da
+lista deve ficar abaixo de 200 KB.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Formato</th><th>Quando usar</th><th>Peso típico</th></tr></thead>
+<tbody>
+<tr><td>WebP</td><td>foto de bolo e de pão, o padrão do site</td><td>60 a 120 KB</td></tr>
+<tr><td>AVIF</td><td>quando o navegador aceita e a foto é grande</td><td>40 a 80 KB</td></tr>
+<tr><td>JPEG</td><td>compatibilidade com navegador antigo</td><td>100 a 200 KB</td></tr>
+<tr><td>PNG</td><td>captura de tela com texto, precisa de nitidez</td><td>200 KB ou mais</td></tr>
+<tr><td>SVG</td><td>logo, ícone e desenho de linha</td><td>poucos KB</td></tr>
+</tbody>
+</table>
+</div>
+<p>Além do peso, três detalhes fazem diferença no celular: <code>alt</code> em toda imagem de conteúdo,
+largura e altura declaradas para a página não “pular” enquanto carrega, e a foto principal da home carregada
+primeiro. O resto pode esperar — é o que o navegador faz sozinho quando você não atrapalha.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A lista levava quatorze segundos para abrir</p>
+<p>Oito fotos de 3 MB cada, todas em tamanho original. O painel de rede do navegador mostrou a conta em
+segundos: 24 MB baixados antes da primeira interação. Depois de exportar tudo em WebP a 1.200 px, o total
+caiu para 680 KB e a página abriu em 1,4 s no mesmo celular — sem mudar uma linha de código.</p>
+</div>
+
+<h2>9. Metadados, acessibilidade e o que o Google vê</h2>
+<p>Metadado é o texto que aparece fora do site: na aba do navegador, no resultado da busca, na prévia do link
+na conversa. É o primeiro contato de muita gente com o portfólio, e é o que a Ana esquece de preencher. Cada
+página precisa de um título próprio, que diga o que ela mostra, e não “Início” em todas.</p>
+<p>Acessibilidade não é um capítulo separado: é o mesmo trabalho feito com cuidado. Um <code>&lt;h1&gt;</code>
+por página, títulos em ordem, <code>alt</code> que descreve a foto, contraste suficiente para ler no sol e
+todo link com texto que faça sentido fora de contexto — “ver o bolo de fubá” em vez de “clique aqui”. Nada
+disso é caro; tudo isso é o que torna o site utilizável por quem não enxerga bem ou está com o celular no
+brilho mínimo.</p>
+
+<dl class="anatomy">
+<dt><code>title</code></dt>
+<dd>O texto da aba e o título azul na busca. Um por página, começando pelo assunto: “Vitrine de natal —
+Padaria da Ana”.</dd>
+<dt><code>description</code></dt>
+<dd>O resumo de duas linhas que aparece embaixo do título na busca. Não muda o ranking sozinho, mas muda o
+clique.</dd>
+<dt><code>&lt;h1&gt;</code></dt>
+<dd>O assunto principal da página, uma vez só. Na lista é “Trabalhos”; no trabalho é o nome dele.</dd>
+<dt><code>alt</code></dt>
+<dd>A descrição da imagem para quem não a vê. Conteúdo do bolo, não “imagem”. Imagem puramente decorativa
+pode ter <code>alt</code> vazio.</dd>
+</dl>
+
+<div class="cenario">
+<p class="cen-titulo">Todas as páginas com o mesmo título na busca</p>
+<p>O projeto tinha um <code>title</code> fixo no layout, e o Google mostrou três resultados idênticos. Quem
+procurava “bolo de fubá” não distinguia a página do trabalho da home. O conserto foi dar a cada página o seu
+próprio título e a sua própria descrição, com o nome do trabalho na frente.</p>
+</div>
+
+<h2>10. Publicar e entregar</h2>
+<p>Com as três páginas prontas, o passo seguinte é o build: o comando que compila, gera o HTML de cada rota e
+mostra a tabela que você já sabe ler. Se a lista de trabalhos for fixa, como aqui, o site inteiro pode ser
+exportado como arquivos estáticos e publicado em qualquer lugar que sirva HTML — barato, rápido e sem
+servidor para cuidar.</p>
+
+<pre class="term">ana@notebook:~/portfolio$ npm run build
+
+ ✓ Compiled successfully in 1.8s
+ ✓ Generating static pages (5/5)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /projetos
+└ ● /projetos/[slug]
+    ├ /projetos/bolo-de-fuba
+    └ /projetos/vitrine-de-natal
+
+○  (Static)  prerendered as static content
+●  (SSG)     prerendered as static HTML (uses generateStaticParams)</pre>
+
+<p>Repare que <code>/projetos/[slug]</code> aparece com os dois endereços embaixo: é o
+<code>generateStaticParams</code> dizendo, no build, quais páginas existem. Sem ele, a rota dinâmica é servida
+na hora da visita; com ele, cada trabalho vira um arquivo pronto, e o site pode ser estático de verdade. É a
+diferença entre “o servidor pensa” e “o arquivo já está lá”.</p>
+<p>Depois de publicar, três conferências de dois minutos. Primeira: abrir o endereço no celular e ver se algo
+rola de lado. Segunda: passar por todos os links, inclusive os do rodapé, e confirmar que nenhum dá 404.
+Terceira: mandar o link para uma pessoa e perguntar o que ela entendeu em dez segundos — o teste mais duro e
+mais útil que existe.</p>
+
+<pre class="term">ana@notebook:~/portfolio$ curl -sI https://ana.portfolio.test/projetos/vitrine-de-natal
+HTTP/2 200
+content-type: text/html; charset=utf-8
+cache-control: public, s-maxage=3600
+ana@notebook:~/portfolio$ curl -s -o /dev/null -w "%{http_code}\n" https://ana.portfolio.test/projetos/nao-existe
+404</pre>
+
+<p>O 200 na página do trabalho e o 404 no endereço inventado são a prova de que a rota dinâmica está fazendo
+seu trabalho. Se o segundo comando devolvesse 200 com a página do primeiro trabalho, você teria o clássico
+“tudo leva para o mesmo lugar” — que confunde o visitante e estraga a indexação.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Conferência</th><th>Como testar</th><th>Pronto quando</th></tr></thead>
+<tbody>
+<tr><td>Links do menu e do rodapé</td><td>clicar em cada um, em cada página</td><td>nenhum 404</td></tr>
+<tr><td>Celular</td><td>janela de 375 px de largura</td><td>nada rola de lado</td></tr>
+<tr><td>Peso das imagens</td><td>painel de rede do navegador</td><td>menos de 200 KB por foto da lista</td></tr>
+<tr><td>Título e descrição</td><td>abrir cada página e olhar a aba</td><td>cada uma tem texto próprio</td></tr>
+<tr><td>Rota inexistente</td><td><code>/projetos/nao-existe</code></td><td>404, e não a página do primeiro trabalho</td></tr>
+<tr><td>Primeira impressão</td><td>mandar o link para alguém</td><td>a pessoa entende o que a Ana faz</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O portfólio publicado mostrava a página 404 na home</p>
+<p>A exportação estática foi publicada numa pasta sem <code>index.html</code> na raiz, e o servidor de arquivos
+não sabia o que entregar em <code>/</code>. O sintoma foi uma home em branco com 404, enquanto as páginas
+internas funcionavam. Conferir o build no seu computador antes de publicar — abrir os arquivos gerados — pega
+esse erro em trinta segundos.</p>
+</div>
+
+<p>Com isso o portfólio está pronto para receber trabalho novo. O ciclo daqui em diante é curto: acrescentar um
+objeto no arquivo de dados, exportar a foto, publicar de novo. Você construiu um projeto pequeno de ponta a
+ponta — rotas, layout, lista, rota dinâmica, imagem, metadado e entrega — e essa é exatamente a forma de todo
+projeto maior que vem depois.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a lista e a rota dinâmica</p>
+<div class="ex-code">{trabalhos.map((t) =&gt; (
+  &lt;article <input data-answer="key">={t.slug}&gt;
+    &lt;a href={"/projetos/" + t.slug}&gt;{t.titulo}&lt;/a&gt;
+  &lt;/article&gt;
+))}
+
+const { slug } = await <input data-answer="params">;</div>
+<p class="ex-dica">Dica: a primeira lacuna é a prop que o React exige em lista; a segunda é o objeto que o
+Next entrega à página e que precisa de <code>await</code> antes de ser lido.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Qual é a chave certa para os cartões da lista?</p>
+<label><input type="radio" name="p1"> o índice do array, porque é sempre único</label>
+<label><input type="radio" name="p1"> o título, porque é o que aparece na tela</label>
+<label><input type="radio" name="p1"> o <code>slug</code>, que é único e não muda</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. O que o <code>slug</code> que chega em <code>params</code>
+tem de ser?</p>
+<label><input type="radio" name="p2"> texto, igual ao do arquivo de dados, letra por letra</label>
+<label><input type="radio" name="p2"> número, porque vem da URL</label>
+<label><input type="radio" name="p2"> um objeto com id e título</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Por que a foto de 4 MB do celular não pode ir direto
+para o site?</p>
+<label><input type="radio" name="p3"> porque o Next recusa arquivos grandes</label>
+<label><input type="radio" name="p3"> porque o visitante espera demais e desiste antes de ver</label>
+<label><input type="radio" name="p3"> porque o Google apaga imagens pesadas</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Portfólio é um site com um objetivo: fazer alguém pedir orçamento. O escopo é curto de propósito — home,
+lista e página de cada trabalho — e o mapa de rotas cabe em quatro arquivos: <code>layout.jsx</code>,
+<code>page.jsx</code>, <code>projetos/page.jsx</code> e <code>projetos/[slug]/page.jsx</code>, mais um arquivo
+de dados fora de <code>app</code>. O layout segura cabeçalho e rodapé; a lista usa <code>map</code> com
+<code>key</code> igual ao <code>slug</code>; a rota dinâmica espera <code>params</code> com
+<code>await</code>, compara texto com texto e devolve 404 quando não encontra. O dado é texto simples, o
+<code>slug</code> nunca muda, e a lista se ordena pela data. As fotos saem em WebP, abaixo de 200 KB, com
+<code>alt</code> de verdade. Cada página tem título e descrição próprios, um <code>&lt;h1&gt;</code> e links
+que fazem sentido fora de contexto. No fim, <code>npm run build</code> mostra a tabela de rotas, o
+<code>generateStaticParams</code> transforma cada trabalho em arquivo, e o checklist de entrega confere celular,
+links, peso e a opinião de alguém de fora. Daqui em diante, cada projeto novo é este mesmo desenho com mais
+peças.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>not-found.jsx | Guia Next.js</title>
+<meta name="description" content="O not-found.jsx do App Router: o 404 do site, o notFound() que a página chama, o 404 por pasta, o status HTTP e um aviso que devolve o cliente à vitrine.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>not-found.jsx: o endereço que <span class="hl">não existe</span></h1>
+<p class="intro">A Ana mandou o endereço da vitrine para uma cliente e errou uma letra: saiu
+<code>loja.test/paez</code> em vez de <code>loja.test/produtos</code>. A cliente clicou e recebeu uma tela
+branca com “404” em letra de sistema, sem o nome da padaria, sem caminho de volta e sem a menor ideia do
+que fazer. Nesta aula a Ana descobre que o Next.js já tem um 404 embutido — é a rota
+<code>/_not-found</code> que aparece em toda tabela de rotas — e aprende a trocar o aviso genérico por uma
+página com a cara da loja, com <code>not-found.jsx</code> e com a função <code>notFound()</code>, que é a
+maneira de uma página dizer “isso aqui não existe” sem inventar erro.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que o Next responde quando o endereço não existe, antes de você escrever nada.</li>
+  <li>Para que serve o <code>app/not-found.jsx</code> e por que ele não precisa de <code>"use client"</code>.</li>
+  <li>Como a página chama <code>notFound()</code> quando o dado não existe.</li>
+  <li>Como dar a uma pasta o seu próprio 404, sem repetir código.</li>
+  <li>Por que o status HTTP <code>404</code> importa para o Google e para o cliente.</li>
+  <li>O que um bom aviso de “não encontrado” precisa oferecer para não virar beco sem saída.</li>
+</ul>
+</div>
+
+<h2>1. Todo site tem um 404, mesmo que você não escreva</h2>
+<p>Digite qualquer endereço inventado no projeto da Ana e aperte Enter. O Next não trava, não mostra
+mensagem de erro de programador e não deixa a tela em branco: ele responde com uma página simples dizendo
+que aquilo não existe, e devolve o código HTTP <code>404</code>. Essa página é o último recurso do
+roteador, e ela existe por padrão — você não precisa criar nada para tê-la.</p>
+<p>A prova está na tabela de rotas do build. Em todo projeto Next aparece uma linha que ninguém escreveu:
+<code>/_not-found</code>. Ela é o par de emergência do roteador. Se o endereço pedido não casa com nenhum
+<code>page.jsx</code>, é essa rota que responde. Guarde o nome com o sublinhado na frente: ele é reservado
+e não deve ser usado nas suas pastas.</p>
+<p>O problema é que o 404 padrão é feio e mudo. Ele não tem o cabeçalho da padaria, não tem link para a
+vitrine e não diz se o pão acabou, se o endereço mudou ou se a cliente digitou errado. Para quem está
+comprando, isso é o fim da conversa. É exatamente esse buraco que o arquivo <code>not-found.jsx</code>
+tapa.</p>
+<p>Antes de continuar, rode o build do projeto e leia a tabela. Repare que a linha do <code>/_not-found</code>
+está lá desde o primeiro dia, ao lado da sua página inicial — e que ela também tem o símbolo de página
+estática, porque o Next já deixou esse HTML pronto no build.</p>
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+
+ ✓ Compiled successfully in 1590ms
+ ✓ Generating static pages (3/3)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+
+<h2>2. O arquivo que desenha o 404 do site</h2>
+<p>Crie <code>app/not-found.jsx</code> e exporte um componente. É o mesmo contrato de sempre: nome
+reservado, <code>export default</code> e uma função que devolve JSX. A partir daí todo endereço que não casa
+com uma página — e todo lugar do site que chamar a função <code>notFound()</code> sem ter um 404 mais
+próximo — passa a mostrar o seu desenho em vez do genérico.</p>
+<p>Uma diferença importante em relação ao <code>error.jsx</code>: aqui não é preciso <code>"use client"</code>.
+O 404 é uma página comum, montada no servidor, que pode inclusive ler dados — a lista dos pães de hoje,
+por exemplo, para oferecer algo no lugar do que não foi achado. Se você colocar
+<code>"use client"</code> por hábito, o arquivo vira componente de cliente e perde a possibilidade de ser
+<code>async</code>; deixe a diretiva de fora, a menos que precise de estado.</p>
+<p>O arquivo também não recebe props. Ele não sabe qual endereço foi pedido, nem qual <code>id</code>
+falhou — de propósito. O 404 é uma resposta genérica do site; detalhes do que faltou ficam na página que
+chamou a função, e é por isso que o aviso bom fala em “esse pão”, e não em “o id 99”.</p>
+<pre class="term">// app/not-found.jsx
+export default function NaoEncontrado() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Não encontramos esta página&lt;/h1&gt;
+      &lt;p&gt;O endereço mudou ou nunca existiu. Os pães de hoje continuam aqui.&lt;/p&gt;
+      &lt;a href="/"&gt;Voltar para a vitrine&lt;/a&gt;
+    &lt;/section&gt;
+  );
+}
+</pre>
+<p>O <code>export default</code> não é enfeite: sem ele o Next para o build. O arquivo entra na lista de
+nomes reservados, e o Next exige que cada um deles exporte um componente como padrão. A caixa abaixo mostra
+a parada acontecendo — e a página voltando depois do conserto.</p>
+
+<div class="trynext" data-goal="texto:Vitrine da padaria">
+  <p class="try-task">A Ana criou o <code>app/not-found.jsx</code> com a função exportada, mas sem a
+  palavra <code>default</code>. O Next não reconhece o componente e nem monta o site. Conserte o
+  <code>export</code> e veja a vitrine voltar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Vitrine da padaria&lt;/h1&gt;;
+}
+
+// app/not-found.jsx
+export function NaoEncontrado() {
+  return &lt;h1&gt;Não encontramos esta página&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The not-found file must export a default React component: app/not-found.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Vitrine da padaria&lt;/h1&gt;;
+}
+
+// app/not-found.jsx
+export default function NaoEncontrado() {
+  return &lt;h1&gt;Não encontramos esta página&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>3. Quando é a página que decide: <code>notFound()</code></h2>
+<p>O 404 automático resolve o endereço que não existe. Mas existe outro caso, mais comum do que parece: o
+endereço existe e o <em>dado</em> não. A rota <code>/produtos/99</code> é perfeitamente válida para o
+roteador — afinal, é a pasta <code>[id]</code> — e mesmo assim não há pão com esse código. Se a página
+devolver um <code>&lt;h1&gt;&lt;/h1&gt;</code> vazio, o cliente vê uma tela sem sentido e o Google indexa
+uma página oca.</p>
+<p>Para esse caso o Next oferece a função <code>notFound()</code>, importada de <code>next/navigation</code>.
+Ela não desenha nada: ela interrompe a renderização daquele segmento e manda o Next montar o
+<code>not-found.jsx</code> mais próximo, com status <code>404</code>. É a diferença entre “a página decidiu
+que não tem” e “a página desistiu porque quebrou” — esta segunda é assunto do <code>error.jsx</code>.</p>
+<p>Repare no nome: é uma função, então se escreve com parênteses, <code>notFound()</code>, e não como um
+componente <code>&lt;NotFound /&gt;</code>. Ela pode ser chamada em Server Component, em
+<code>page.jsx</code>, em <code>layout.jsx</code>, em Route Handler e dentro de uma Server Action. O ponto
+importante é que a chamada aconteça durante a renderização, no servidor; ela lança um erro especial que o
+Next conhece e converte na resposta 404.</p>
+<p>A caixa abaixo é o caso da Ana: a vitrine tem dois pães, e o cliente pediu um código que não está na
+lista. Hoje o componente escreve um título vazio. Faça a página se defender — quando o pão não existir,
+mostre o aviso e o caminho de volta.</p>
+
+<div class="trynext" data-goal="texto:Não encontramos esse pão;;texto:Voltar para a vitrine" data-rota="/produtos/99">
+  <p class="try-task">A caixa abre em <code>/produtos/99</code>, um código que não está na lista, e a
+  página devolve um título vazio. Quando o pão não existir, mostre a frase
+  <em>Não encontramos esse pão</em> e um link <code>Voltar para a vitrine</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+const paes = {
+  "7": "Pão de queijo",
+  "9": "Sonho de creme"
+};
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;{paes[id]}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+const paes = {
+  "7": "Pão de queijo",
+  "9": "Sonho de creme"
+};
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const nome = paes[id];
+
+  if (!nome) {
+    return (
+      &lt;section&gt;
+        &lt;h1&gt;Não encontramos esse pão&lt;/h1&gt;
+        &lt;p&gt;Ele pode ter saído da vitrine hoje.&lt;/p&gt;
+        &lt;a href="/produtos"&gt;Voltar para a vitrine&lt;/a&gt;
+      &lt;/section&gt;
+    );
+  }
+
+  return &lt;h1&gt;{nome}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Duas observações sobre essa solução. A primeira: o <code>if</code> tem de vir <em>antes</em> de usar o
+dado, não depois — em React, o que está depois do <code>return</code> nunca roda, e é isso que evita o
+<code>undefined</code> virar texto. A segunda: o bloco do aviso é o mesmo conteúdo que moraria num
+<code>not-found.jsx</code>. Aqui ele está na página porque a mensagem é específica (“esse pão”); se você
+preferir a resposta genérica, troque o bloco inteiro por <code>notFound()</code>.</p>
+
+<h2>4. Um 404 por pasta: o aviso da seção</h2>
+<p>Assim como o <code>error.jsx</code>, o <code>not-found.jsx</code> vale da pasta onde está para baixo.
+Se a Ana criar <code>app/produtos/not-found.jsx</code>, todo <code>notFound()</code> chamado dentro de
+<code>/produtos</code> — inclusive em <code>/produtos/[id]</code> — mostra esse aviso, com um menu de pães
+e um link que faz sentido ali. O <code>app/not-found.jsx</code> da raiz continua sendo o 404 do site
+inteiro, para endereços que não existem de jeito nenhum.</p>
+<p>A regra é a mesma da fronteira de erro: vale a mais próxima. E há um detalhe que confunde: endereço que
+não casa com nenhuma rota sempre cai no 404 da raiz, nunca no da pasta. O <code>not-found.jsx</code> de uma
+pasta só é acionado quando alguém <em>de dentro dela</em> chama <code>notFound()</code>. Ele não transforma
+a pasta num campo que aceita qualquer coisa; para isso existe o colchete, que é assunto do nível 2.</p>
+<p>Vale a pena ter os dois? Sim, quando a seção tem identidade própria. O 404 da vitrine pode oferecer os
+pães de hoje; o 404 do painel administrativo pode oferecer o link do estoque. Um arquivo por pasta, sem
+repetir o do site inteiro.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Aparece quando</th><th>Precisa de <code>"use client"</code>?</th></tr></thead>
+<tbody>
+<tr><td><code>app/not-found.jsx</code></td><td>o endereço não existe, ou alguém chama <code>notFound()</code> sem um 404 mais próximo</td><td>não</td></tr>
+<tr><td><code>app/produtos/not-found.jsx</code></td><td><code>notFound()</code> é chamado dentro de <code>app/produtos</code></td><td>não</td></tr>
+<tr><td><code>app/error.jsx</code></td><td>um componente abaixo dele lança uma exceção</td><td>sim</td></tr>
+<tr><td><code>app/global-error.jsx</code></td><td>o layout raiz quebra</td><td>sim</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>5. O status <code>404</code> não é decoração</h2>
+<p>Quando alguém chama <code>notFound()</code>, o Next não troca só o desenho: ele responde com o código
+HTTP <code>404</code>. Isso importa por dois motivos. Para o cliente, é o mesmo código que o navegador usa
+para entender que o recurso não existe. Para o Google, é a diferença entre “esta página saiu do ar” e “esta
+página está no ar e é ótima” — um robô que recebe <code>200</code> numa página dizendo “não encontrado”
+pode indexar aquilo como conteúdo real.</p>
+<p>É por isso que devolver um componente com a frase “não encontrado” e status <code>200</code> é um erro
+clássico de site feito à mão. No Next, quem chama <code>notFound()</code> ganha o código certo de graça. A
+diferença aparece no terminal de desenvolvimento e em qualquer ferramenta de inspeção: uma linha
+<code>404</code>, e não <code>200</code>.</p>
+<pre class="term">$ curl -I http://loja.test/paes-de-ontem
+
+HTTP/1.1 404 Not Found
+content-type: text/html; charset=utf-8
+vary: rsc, next-router-state-tree
+
+$ curl -I http://loja.test/produtos/7
+
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+</pre>
+<p>Duas dessas linhas merecem atenção. O <code>404</code> no endereço inventado é o que o
+<code>not-found.jsx</code> produz. O <code>200</code> no produto 7 é o que a página normal produz. Quando o
+status sai errado, o desenho pode até estar bonito, mas o robô de busca e o monitoramento da loja vão
+entender a situação ao contrário — e alguém vai passar a tarde procurando o problema no lugar errado.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Status</th><th>Quando o Next devolve</th><th>O que o cliente vê</th></tr></thead>
+<tbody>
+<tr><td><code>200</code></td><td>a rota existe e o dado veio</td><td>a página normal</td></tr>
+<tr><td><code>404</code></td><td>o endereço não casa com nenhuma pasta, ou alguém chamou <code>notFound()</code></td><td>o <code>not-found.jsx</code></td></tr>
+<tr><td><code>500</code></td><td>um componente lançou erro e não havia fronteira</td><td>o <code>error.jsx</code> ou a página genérica do Next</td></tr>
+<tr><td><code>307</code></td><td>uma página ou action chamou <code>redirect()</code></td><td>a página nova, depois do salto</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. A anatomia de um bom “não encontrado”</h2>
+<p>Um 404 bom faz três coisas e nenhuma quarta: diz o que aconteceu, oferece um caminho e não culpa quem
+chegou. “Não encontramos esta página” é melhor do que “Erro 404”, porque a segunda frase só faz sentido
+para quem programa. Depois da frase, o caminho: os pães de hoje, a vitrine, o contato do balcão. E, se der,
+uma busca — o cliente que digitou <code>paez</code> provavelmente quer pão.</p>
+<p>O tom importa. “Você digitou o endereço errado” é tecnicamente verdade e comercialmente ruim; ninguém
+sabe se errou o endereço ou se o link veio quebrado do WhatsApp. Prefira o neutro: “esse endereço não
+existe mais” ou “essa página saiu da vitrine”. E mantenha o cabeçalho da padaria na tela: o 404 faz parte
+da loja, não é uma tela de sistema.</p>
+<p>A última peça é o link, e ele tem uma regra prática que quase todo mundo esquece: <strong>o endereço do
+link precisa existir</strong>. Um 404 que oferece “voltar para a vitrine” apontando para
+<code>/produtos</code> quando <code>/produtos</code> não existe transforma um beco sem saída em dois. A
+caixa da seção seguinte mostra isso na tabela de rotas.</p>
+
+<dl class="anatomy">
+<dt>Frase de estado</dt>
+<dd>“Não encontramos esta página”. Diz o que aconteceu sem falar em código HTTP.</dd>
+<dt>Uma linha de contexto</dt>
+<dd>“O endereço mudou ou nunca existiu”. Explica sem culpar quem chegou.</dd>
+<dt>Saída principal</dt>
+<dd>Um link para a vitrine, com o texto do que a pessoa ganha ao clicar: “Ver os pães de hoje”.</dd>
+<dt>Uma alternativa</dt>
+<dd>O contato do balcão ou a busca. Serve para quem não quer voltar ao começo.</dd>
+<dt>O cabeçalho do site</dt>
+<dd>O 404 aparece dentro do layout, então o menu continua ali. Deixe o cliente reconhecer a loja.</dd>
+</dl>
+
+<h2>7. O link de volta precisa de um destino</h2>
+<p>Este é o erro que passa despercebido porque a tela fica bonita. A Ana escreveu o 404 com “Voltar para a
+vitrine” apontando para <code>/produtos</code> — só que a pasta <code>produtos</code> ainda não tem
+<code>page.jsx</code>. O link existe, o texto existe, o dedo do cliente clica e cai em outro 404. Do ponto
+de vista dele, o site está quebrado em qualquer direção.</p>
+<p>A tabela de rotas é o juiz. Se <code>/produtos</code> não aparece nela, não existe endereço nenhum ali,
+por mais que o link esteja escrito. Rode o build, procure a linha, confira o símbolo. Duas linhas de
+terminal evitam um bug que o cliente sente e ninguém vê no código.</p>
+<p>Na caixa abaixo, a página do 404 está pronta e o destino é que falta. Crie a página da vitrine e veja o
+endereço nascer na tabela. Repare que a sua página de 404 continua igual: o que muda é o mundo em volta
+dela.</p>
+
+<div class="trynext" data-goal="texto:○ /produtos;;texto:Voltar para a vitrine">
+  <p class="try-task">O aviso de “não encontrado” manda o cliente para <code>/produtos</code>, mas essa
+  rota não existe — quem clicar cai em outro 404. Crie a página da vitrine para o link ter destino e
+  confira a tabela de rotas.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Não encontramos esta página&lt;/h1&gt;
+      &lt;a href="/produtos"&gt;Voltar para a vitrine&lt;/a&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;section&gt;&lt;h1&gt;Não encontramos esta página&lt;/h1&gt;&lt;a href="/produtos"&gt;Voltar para a vitrine&lt;/a&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Não encontramos esta página&lt;/h1&gt;
+      &lt;a href="/produtos"&gt;Voltar para a vitrine&lt;/a&gt;
+    &lt;/section&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pães de hoje&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>8. Server Component: o que o 404 pode fazer</h2>
+<p>Sem <code>"use client"</code>, o <code>not-found.jsx</code> é um Server Component e pode fazer o que
+qualquer página faz no servidor: ler um arquivo, consultar o banco, chamar uma função <code>async</code> e
+esperar com <code>await</code>. Isso abre uma possibilidade útil: em vez de um aviso morto, o 404 pode
+mostrar os três pães mais vendidos do dia. O cliente não achou o que queria, mas sai com uma ideia.</p>
+<p>Cuidado com o custo. O 404 é a página mais visitada de um site com links quebrados; se ele consulta o
+banco inteiro a cada acesso, vira problema de performance. Prefira algo barato e cacheável — uma lista fixa,
+um JSON pequeno, três links. E lembre que o 404 não recebe props: para saber <em>o que</em> a pessoa
+procurava, você precisaria ler a URL com um Client Component, o que raramente vale a pena.</p>
+<p>Se precisar de interatividade — uma busca com campo de texto, por exemplo — aí sim entra
+<code>"use client"</code>, e o componente deixa de poder ser <code>async</code>. A escolha é essa: leitura
+de dados no servidor ou interação no navegador. Para a maioria dos 404 de padaria, servidor e um link
+resolvem.</p>
+
+<h2>9. Os tropeços mais comuns</h2>
+<p>O primeiro é escrever <code>&lt;NotFound /&gt;</code> em vez de chamar a função. Não existe componente
+com esse nome para importar: o que o Next exporta de <code>next/navigation</code> é
+<code>notFound</code>, uma função que interrompe a renderização. Quem tenta desenhar um componente inventado
+recebe um erro de importação e perde tempo procurando o problema no lugar errado.</p>
+<p>O segundo é chamar <code>notFound()</code> dentro de um <code>try/catch</code>. A função funciona
+lançando um erro especial; se o seu <code>catch</code> engolir esse erro, o 404 nunca aparece e a página
+termina de um jeito estranho. Se você precisa de <code>try/catch</code> em volta de uma consulta, chame
+<code>notFound()</code> <em>depois</em> do bloco, com o resultado já em mãos.</p>
+<p>O terceiro é fazer o 404 em toda pasta “por simetria”, sem necessidade. Cada arquivo é mais um lugar
+para manter frases iguais. Comece com um só, na raiz, e crie os das pastas quando o texto precisar ser
+diferente.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O 404 personalizado nunca aparece</p>
+<p>A Ana criou <code>app/Not-Found.jsx</code>, com maiúsculas. O Next só reconhece o nome exato,
+minúsculo e com hífen: <code>not-found.jsx</code>. No Linux, o sistema de arquivos diferencia maiúsculas de
+minúsculas, então o arquivo existe e não serve para nada. Listar a pasta resolve a dúvida em dois
+segundos.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A página devolve 200 dizendo “não encontrado”</p>
+<p>Sem chamar <code>notFound()</code>, o componente que escreve “não encontrado” é só uma página normal.
+O status é <code>200</code> e o robô de busca entende que aquilo é conteúdo. O sintoma aparece semanas
+depois, com páginas vazias indexadas. O conserto é trocar o bloco por <code>notFound()</code> e deixar o
+desenho no <code>not-found.jsx</code>.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O cliente cai em dois 404 seguidos</p>
+<p>O aviso oferece “voltar para a vitrine” e o link aponta para um endereço que também não existe. Nenhum
+erro aparece no terminal, porque o link quebrado não é erro de programação. A conferência é na tabela de
+rotas: todo <code>href</code> interno do seu 404 precisa ter uma linha correspondente ali.</p>
+</div>
+
+<h2>10. Testando os 404 de propósito</h2>
+<p>Não espere o cliente encontrar o buraco. Com o <code>npm run dev</code> rodando, digite um endereço
+inventado no navegador e veja o que acontece: se aparecer o 404 padrão do Next, o seu arquivo não está
+sendo lido; se aparecer o seu, ótimo — confira o cabeçalho, o link e o rodapé. Depois teste o caso do dado
+que falta: abra <code>/produtos/99</code> e veja se a página se defende.</p>
+<p>Há uma pegadinha de desenvolvimento: o Next guarda o resultado compilado em <code>.next</code> e, às
+vezes, um arquivo recém-renomeado continua respondendo pelo nome antigo por alguns segundos. Se o 404 novo
+não aparecer de jeito nenhum, pare o servidor com <code>Ctrl+C</code>, apague <code>.next</code> e suba de
+novo. Antes disso, confira o nome do arquivo: quase sempre é isso.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.1s
+ GET / 200 in 61ms
+ GET /paez 404 in 22ms
+ GET /produtos/99 404 in 31ms
+ GET /produtos/7 200 in 28ms
+</pre>
+<p>Leia essas linhas como um placar. <code>200</code> é página entregue; <code>404</code> é ausência
+avisada. Se o endereço inventado aparece como <code>200</code>, alguma coisa está capturando tudo — um
+catch-all, um middleware ou um <code>not-found.jsx</code> mal colocado. É esse tipo de leitura que
+transforma o terminal de enfeite em ferramenta.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a decisão da página</p>
+<div class="ex-code">// app/produtos/[id]/page.jsx
+import { notFound } from "next/navigation";
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const pao = paes.find((p) =&gt; p.id === id);
+
+  if (!pao) <input data-answer="notFound()">;
+
+  return &lt;h1&gt;{pao.nome}&lt;/h1&gt;;
+}
+
+// o arquivo que desenha o 404 do site inteiro:
+// app/<input data-answer="not-found.jsx"></div>
+<p class="ex-dica">Dica: a primeira resposta é a chamada de função que interrompe a renderização e deixa o
+Next responder com status 404 — com parênteses e tudo. A segunda é o nome reservado do arquivo, em
+minúsculas e com hífen.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Um cliente digitou um endereço que não casa com
+nenhuma pasta de <code>app</code>. Quem desenha a resposta?</p>
+<label><input type="radio" name="q1"> o <code>app/error.jsx</code>, porque houve um erro</label>
+<label><input type="radio" name="q1"> o <code>app/not-found.jsx</code> da raiz</label>
+<label><input type="radio" name="q1"> o <code>app/produtos/not-found.jsx</code>, o mais próximo</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual é a diferença entre devolver um componente escrito
+“não encontrado” e chamar <code>notFound()</code>?</p>
+<label><input type="radio" name="q2"> nenhuma: os dois mostram a mesma tela</label>
+<label><input type="radio" name="q2"> o componente é mais rápido porque não consulta o banco</label>
+<label><input type="radio" name="q2"> só o <code>notFound()</code> responde com status HTTP 404</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Você chamou <code>notFound()</code> dentro de
+<code>app/produtos/[id]/page.jsx</code> e existem dois <code>not-found.jsx</code>, um na raiz e um em
+<code>app/produtos</code>. Qual aparece?</p>
+<label><input type="radio" name="q3"> o de <code>app/produtos</code>, o mais próximo</label>
+<label><input type="radio" name="q3"> o da raiz, que vale para o site inteiro</label>
+<label><input type="radio" name="q3"> os dois, um embaixo do outro</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O Next já responde a endereços inexistentes com um 404 embutido, a rota <code>/_not-found</code> que
+aparece em toda tabela de rotas. Para trocar o desenho, você cria <code>app/not-found.jsx</code>: nome
+reservado, <code>export default</code>, componente de servidor, sem props e sem <code>"use client"</code>.
+Quando o endereço existe mas o dado não, é a página que decide, chamando <code>notFound()</code> —
+importada de <code>next/navigation</code>, com parênteses, fora de qualquer <code>try/catch</code>. A função
+interrompe a renderização, mostra o <code>not-found.jsx</code> mais próximo e responde com status
+<code>404</code>, que é o que o Google e o navegador entendem. Cada pasta pode ter o seu aviso, acionado
+quando alguém de dentro dela chama a função; endereço que não casa com nada cai sempre no 404 da raiz. E um
+bom aviso sempre oferece uma saída que funciona — link conferido na tabela de rotas. Na próxima aula o
+assunto é o terceiro arquivo dessa família: o <code>global-error.jsx</code>, que aparece quando o que
+quebra é o documento inteiro.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

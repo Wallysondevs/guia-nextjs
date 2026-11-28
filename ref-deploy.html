@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploy | Guia Next.js</title>
+<meta name="description" content="Deploy do Next.js para quem nunca publicou: npm run build, npm run start, o que sobe, variáveis de ambiente, tipos de hospedagem, rota de saúde e a conferência depois do envio.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Deploy: a padaria <span class="hl">no ar</span></h1>
+<p class="intro">A Ana já tem o projeto da padaria rodando no notebook e já mostrou o cardápio para meia
+dúvida de clientes — mas todos viram a tela no computador dela. Agora ela quer o endereço
+<code>loja.test</code> funcionando no celular de qualquer pessoa, às sete da manhã, sem que ninguém precise
+abrir o terminal. Este guia de consulta é o mapa desse caminho: o que é deploy, o que o
+<code>build</code> entrega, o que sobe e o que nunca sobe, como as variáveis de ambiente chegam ao servidor,
+que tipos de hospedagem existem e como conferir, depois de publicar, se o site está mesmo de pé.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>A diferença entre <code>localhost:3000</code> e um endereço que o mundo abre.</li>
+  <li>O que <code>npm run build</code> e <code>npm run start</code> fazem, na ordem certa.</li>
+  <li>Quais pastas e arquivos sobem para o servidor — e quais nunca devem subir.</li>
+  <li>Como separar segredo de recado ao criar variáveis de ambiente.</li>
+  <li>As três famílias de hospedagem e o que cada uma exige de você.</li>
+  <li>Como provar que o deploy deu certo: rota de saúde, log e página de erro.</li>
+</ul>
+</div>
+
+<h2>1. Deploy é tirar o site da sua mesa</h2>
+<p>Enquanto o projeto roda com <code>npm run dev</code>, ele vive numa situação confortável e temporária:
+existe só enquanto aquele terminal está aberto, naquele computador, e responde apenas no endereço
+<code>http://localhost:3000</code>. A palavra <em>localhost</em> quer dizer, literalmente, “esta máquina”.
+Se a Ana mandar esse endereço por mensagem para um cliente, o celular do cliente vai tentar abrir
+<em>ele mesmo</em> e não vai achar nada. Não é falta de internet: é o endereço que aponta para dentro.</p>
+<p>Deploy é o nome do trabalho de levar o projeto para um computador que fica ligado o dia inteiro, com um
+nome que qualquer pessoa consegue digitar — no caso da padaria, <code>loja.test</code>. Esse nome é
+traduzido para o número <code>192.0.2.10</code> por um serviço de DNS; você não precisa cuidar disso na
+primeira vez, mas precisa saber que o domínio é uma etiqueta colada no servidor, não uma pasta do projeto.
+Depois do deploy, quem entra no endereço recebe o HTML que o Next montou, sem instalar nada.</p>
+<p>Para quem está começando, o melhor é tratar o deploy como uma receita de bolo com três etapas fixas:
+<strong>build</strong> (transformar o código em algo que o servidor entende), <strong>envio</strong> (levar
+o resultado para o outro computador) e <strong>execução</strong> (ligar o projeto lá e deixá-lo
+respondendo). Cada etapa tem um comando e um jeito de conferir. Quem pula a conferência descobre o
+problema pelo cliente, às sete da manhã, com a fila na porta.</p>
+
+<div class="cenario">
+<p class="cen-titulo">“Na minha máquina funciona”</p>
+<p>É a frase mais famosa do ofício. Ela quase sempre significa uma destas três coisas: o servidor do outro
+lado não está ligado, o arquivo enviado está velho ou a variável de ambiente que existe no seu
+<code>.env.local</code> não existe lá. Antes de suspeitar do código, confira se o processo está de pé no
+servidor com <code>curl -I http://127.0.0.1:3000</code>: se responder <code>200</code>, o problema é do
+domínio para fora; se não responder nada, o problema é o processo.</p>
+</div>
+
+<h2>2. O <code>build</code> é o ensaio geral</h2>
+<p>No modo de desenvolvimento, o Next compila a página quando alguém a pede, com pressa e sem otimizar.
+No deploy é o contrário: você roda <code>npm run build</code> uma vez e o Next compila tudo o que existe,
+confere os arquivos reservados, resolve as rotas e grava o resultado na pasta <code>.next</code>. Se algum
+componente tem erro de sintaxe, se falta o layout raiz, se uma página não exporta o componente padrão, o
+<code>build</code> para ali, com o nome do arquivo e a linha. Esse é o melhor lugar do mundo para descobrir
+um erro: ninguém está olhando.</p>
+<p>Depois do <code>build</code>, o comando que liga o site é <code>npm run start</code> — e não o
+<code>npm run dev</code>. O <code>start</code> não recompila nada, não assiste arquivos e não recarrega
+sozinho: ele serve o que o <code>build</code> gravou. É por isso que a ordem importa. Rodar
+<code>start</code> sem <code>build</code> termina na mensagem “Could not find a production build”; rodar
+<code>build</code> e editar um arquivo depois faz o site no ar continuar mostrando a versão antiga, porque o
+que está no ar é a foto, não o texto.</p>
+<p>A saída do <code>build</code> também é o documento mais honesto do projeto: a tabela de rotas mostra
+cada endereço e um símbolo dizendo como ele é entregue. O círculo <code>○</code> marca o que já virou HTML
+pronto no build; o <code>ƒ</code> marca o que é montado a cada pedido. Saber isso antes de publicar evita a
+surpresa de descobrir, no servidor mais barato, que a página precisa de um processo Node ligado.</p>
+
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+ ✓ Compiled successfully in 1685ms
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /produtos
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+$ npm run start
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Ready in 214ms
+</pre>
+
+<p>Repare na última linha: o servidor de produção avisa que está pronto em 214 milissegundos, porque não
+tem nada para compilar. É essa a sensação que você quer no servidor de verdade — subir rápido e ficar
+quieto. Se o <code>start</code> demorar minutos ou imprimir avisos de compilação, é sinal de que o
+<code>build</code> não rodou como devia.</p>
+
+<p>Vale decorar a diferença entre os três comandos, porque cada um responde a uma pergunta diferente e
+trocar um pelo outro é a origem de metade dos deploys que “não pegam”:</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Comando</th><th>O que faz</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>npm run dev</code></td><td>compila sob demanda, recarrega ao salvar, não otimiza</td><td>enquanto você escreve a página</td></tr>
+<tr><td><code>npm run build</code></td><td>compila tudo de uma vez, confere as rotas e grava <code>.next</code></td><td>antes de publicar e sempre que o código muda</td></tr>
+<tr><td><code>npm run start</code></td><td>serve o que já está em <code>.next</code>, sem recompilar</td><td>no servidor, depois do build</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>3. O que sobe e o que nunca sobe</h2>
+<p>A primeira dúvida de quem publica pela primeira vez é “mando a pasta inteira?”. A resposta é não.
+<code>node_modules</code> chega a centenas de megabytes e é feita de pacotes que o servidor baixa de novo com
+um comando; copiá-la é lento e, pior, pode levar binários compilados para outra arquitetura. O
+<code>.next</code>, ao contrário, é essencial: é o resultado do build. E o <code>.env.local</code> é o
+único arquivo que nunca viaja, porque é nele que ficam as chaves da padaria.</p>
+
+<dl class="anatomy">
+<dt>.next/</dt>
+<dd>O resultado do <code>npm run build</code>: HTML pré-renderizado, pedaços de JavaScript, manifesto de
+rotas. É o coração do deploy; sem ela, o <code>start</code> não tem o que servir.</dd>
+<dt>public/</dt>
+<dd>Arquivos servidos como estão, sem passar pelo compilador: o logotipo da padaria, o
+<code>favicon.ico</code>, o PDF do cardápio. Tudo aqui é público de verdade.</dd>
+<dt>package.json e package-lock.json</dt>
+<dd>A lista de dependências e as versões exatas. O servidor usa os dois para instalar com
+<code>npm ci</code> exatamente o que você testou.</dd>
+<dt>next.config.js</dt>
+<dd>As configurações do projeto. Se você mexeu aqui, o servidor precisa da versão nova antes do
+<code>build</code>.</dd>
+<dt>.env.local</dt>
+<dd>Suas variáveis de ambiente da máquina local. Fica fora do envio e fora do Git: no servidor, os
+mesmos nomes são cadastrados no painel da hospedagem.</dd>
+</dl>
+
+<p>Guarde a regra em uma frase: <strong>sobe o que é resultado, não sobe o que é segredo e não sobe o que se
+baixa de novo</strong>. Resultado é <code>.next</code>, <code>public</code>, <code>package.json</code>,
+<code>package-lock.json</code> e as configurações. Segredo é <code>.env.local</code> e
+<code>.env.production</code>. O que se baixa de novo é <code>node_modules</code>.</p>
+
+<h2>4. Variáveis de ambiente: segredo e recado</h2>
+<p>O projeto da padaria precisa de dois tipos de valor externo. O primeiro é <strong>segredo</strong>: a
+senha do banco, a chave do meio de pagamento, o token do serviço de e-mail. O segundo é
+<strong>recado</strong>: o nome público da loja, o endereço do painel, o identificador de um serviço de
+medida. Os dois entram por variáveis de ambiente, mas com uma diferença que decide a segurança do site.</p>
+<p>Qualquer variável cujo nome começa com <code>NEXT_PUBLIC_</code> é <em>embutida no JavaScript que vai para
+o navegador</em> no momento do build. Isso é ótimo para o recado — <code>NEXT_PUBLIC_NOME_LOJA</code> pode
+ser lida por um componente de cliente — e catastrófico para o segredo: quem abrir o código-fonte da página
+lê o valor. Segredo nunca leva esse prefixo. Ele fica só no servidor e é lido dentro de componentes de
+servidor ou de Route Handlers, que rodam longe do navegador.</p>
+<p>Tem ainda o fator tempo. <code>NEXT_PUBLIC_</code> é colada no build: mudar o valor no painel e não rodar
+o <code>build</code> de novo não muda nada no site. Já a variável sem prefixo é lida quando o código roda, e
+por isso pode ser trocada sem build — mas exige reiniciar o processo para o Next enxergar o valor novo.
+Quando algo “não atualiza” depois de uma troca, é quase sempre uma dessas duas armadilhas.</p>
+
+<h2>5. Três famílias de hospedagem</h2>
+<p>Existem dezenas de empresas vendendo deploy, mas todas cabem em três famílias, e a diferença entre elas
+não está no código do projeto: está em quem liga o processo e quem guarda os arquivos. Escolher a família
+errada é o motivo mais comum de um site que funciona na sua máquina e não funciona no ar.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Família</th><th>O que ela roda</th><th>Precisa de Node?</th><th>Combina com</th></tr></thead>
+<tbody>
+<tr><td>Servidor próprio (VPS)</td><td>uma máquina Linux que você administra; o processo do Next fica ligado dia e noite</td><td>sim, você instala e mantém</td><td>rotas <code>ƒ</code>, banco local, domínio próprio</td></tr>
+<tr><td>Plataforma gerenciada</td><td>o build roda a cada envio de código; a plataforma liga e desliga o que precisa</td><td>sim, mas ela cuida</td><td>projetos que mudam toda semana</td></tr>
+<tr><td>Arquivos estáticos</td><td>só HTML, CSS e JavaScript já prontos, numa pasta servida por qualquer servidor de arquivos</td><td>não</td><td>só rotas <code>○</code>: cardápio, blog, página institucional</td></tr>
+</tbody>
+</table>
+</div>
+<p>A terceira família parece a mais simples, e é — desde que o projeto seja compatível. No Next isso se
+chama export estático e tem regras próprias: tudo o que a página mostra precisa estar decidido no build.
+Se a padaria quer um carrinho que lembra do cliente, um painel com login ou um preço que muda a cada
+minuto, o estático não serve. O caminho completo desse modo está na aula de
+<a href="static-export.html">export estático</a>, e vale ler antes de contratar a hospedagem mais
+barata.</p>
+
+<h2>6. O roteiro do deploy, comando por comando</h2>
+<p>Com a família escolhida, o roteiro é sempre parecido. No servidor, você entra na pasta do projeto, baixa
+as dependências exatas do arquivo de trava com <code>npm ci</code> (não <code>npm install</code>, que pode
+atualizar versões sem avisar), roda o <code>build</code> e só então liga o processo. Nada disso é
+opcional: cada comando existe para garantir que o servidor tem a mesma combinação de código e
+dependências que você testou.</p>
+<pre class="term" data-host="192.0.2.10" data-cwd="~/padaria">
+$ npm ci
+added 312 packages in 8s
+
+$ npm run build
+ ✓ Compiled successfully in 4412ms
+ ✓ Generating static pages (4/4)
+
+$ npm run start
+  ▲ Next.js 16.4.6
+  - Local:        http://127.0.0.1:3000
+
+ ✓ Ready in 231ms
+</pre>
+<p>Repare no endereço <code>127.0.0.1</code>: ele quer dizer que o servidor só aceita conexões feitas de
+dentro dele mesmo. Para o mundo, quem atende é o proxy da hospedagem ou o nginx, que recebe o pedido em
+<code>loja.test</code> e repassa para a porta <code>3000</code>. Se você abrir <code>loja.test</code> no
+navegador e receber erro 502, a ponte está quebrada: ou o processo do Next caiu, ou o proxy está apontando
+para a porta errada. É por isso que a primeira conferência é sempre local, na máquina do servidor.</p>
+<p>Para deixar o processo vivo depois que você fecha o terminal, use o gerenciador de processos do sistema.
+O padrão em servidor Linux é o <code>systemd</code>, com um arquivo de serviço que roda
+<code>npm run start</code>, reinicia sozinho quando o processo morre e guarda o log. Sem isso, o site cai no
+momento em que a sua sessão SSH termina — e você vai passar a manhã inteira achando que o problema é o
+código.</p>
+
+<p>O roteiro inteiro, em forma de conferência, cabe numa folha de papel. Se um item não estiver marcado, o
+deploy ainda não terminou:</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Momento</th><th>O que conferir</th><th>Como saber que está certo</th></tr></thead>
+<tbody>
+<tr><td>antes de enviar</td><td><code>npm run build</code> termina sem erro na sua máquina</td><td>a tabela de rotas aparece com todos os endereços esperados</td></tr>
+<tr><td>ao enviar</td><td>o código novo chegou e o <code>.env.local</code> ficou de fora</td><td>o servidor tem os arquivos, mas não tem as chaves</td></tr>
+<tr><td>no servidor</td><td><code>npm ci</code>, <code>npm run build</code> e o processo ligado</td><td><code>Ready in …</code> e nenhum erro no log</td></tr>
+<tr><td>depois de ligar</td><td>raiz, rota com parâmetro e <code>/status</code> respondem</td><td>as três abrem no navegador, de fora da máquina</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O site abriu, mas só a página inicial</p>
+<p>Quase sempre é build velho. Você enviou o código novo, mas o <code>.next</code> do servidor é o da semana
+passada, então as rotas novas não existem e o Next devolve o 404 dele. A ordem certa é: enviar o código,
+<code>npm ci</code>, <code>npm run build</code> e reiniciar o processo. Se o problema continuar, apague a
+pasta <code>.next</code> e repita o <code>build</code> — cache antigo é a segunda causa mais comum.</p>
+</div>
+
+<h2>7. O embrulho que aparece em todas as páginas</h2>
+<p>Há um tipo de problema que só aparece depois do deploy, e ele nasce de uma escolha de arquitetura: o que
+está no <code>layout.jsx</code> aparece em todas as páginas, o que está no <code>page.jsx</code> aparece só
+naquela. No modo de desenvolvimento, a Ana só abria a página inicial e via tudo certo. No ar, o cliente
+entrou em <code>/produtos</code> e o cabeçalho com o nome e a versão do site tinha desaparecido.</p>
+<p>A caixa abaixo reproduz exatamente esse caso. O <code>&lt;header&gt;</code> está dentro do
+<code>app/page.jsx</code>, então ele existe só na raiz. Abra <code>/produtos</code>, veja a diferença e
+mova o cabeçalho para o layout. Esse é o tipo de conserto que o build repete em todas as rotas — e é
+justamente o que separa um site com cara de site de um punhado de páginas soltas.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana — v1.0" data-rota="/produtos">
+<p class="try-task">A versão no ar aparece só na página inicial. Abra <code>/produtos</code> e o cabeçalho
+sumiu. Tire o <code>&lt;header&gt;</code> do <code>page.jsx</code> e coloque no <code>layout.jsx</code>,
+para o build repetir o nome da padaria em todas as páginas.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;header&gt;Padaria da Ana — v1.0&lt;/header&gt;
+      &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;
+    &lt;/&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês, R$ 14,00 o quilo&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana — v1.0&lt;/header&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana — v1.0&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês, R$ 14,00 o quilo&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>8. A rota de saúde que o monitor procura</h2>
+<p>Depois que o site entra no ar, alguém precisa saber se ele continua de pé — e esse alguém costuma ser um
+serviço de monitoramento, não uma pessoa. A convenção é simples: existe um endereço curto, quase sempre
+<code>/status</code> ou <code>/api/health</code>, que responde rápido e com um texto combinado, tipo
+<code>no ar</code>. O monitor bate nesse endereço de minuto em minuto; se a resposta não chega ou não tem o
+texto, ele manda o alerta.</p>
+<p>A rota de saúde é barata de fazer e cara de não ter. Ela serve para três coisas: avisar antes do cliente
+reclamar, dar ao provedor um alvo para checar antes de mandar tráfego para a máquina nova e permitir que
+você mesmo confira, num comando, se o deploy terminou. O detalhe importante é que ela não deve depender de
+banco nem de serviço externo: se o banco cai, o site já vai reclamar sozinho; a rota de saúde responde
+sobre o processo.</p>
+<p>Na caixa abaixo, a rota existe mas ainda diz o texto da janela de manutenção — o tipo de coisa que fica
+no ar por esquecimento e faz o monitor gritar a noite toda. Troque o texto e rode de novo.</p>
+
+<div class="trynext" data-goal="rota:/status;;texto:no ar" data-rota="/status">
+<p class="try-task">O monitor procura a rota <code>/status</code> e espera ler <code>no ar</code>. Ela já
+existe, mas ainda responde o texto da manutenção. Corrija a página e rode outra vez.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês, R$ 14,00 o quilo&lt;/h1&gt;;
+}
+
+// app/status/page.jsx
+export default function Status() {
+  return &lt;p&gt;em manutenção&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /produtos
+└ ○ /status
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês, R$ 14,00 o quilo&lt;/h1&gt;;
+}
+
+// app/status/page.jsx
+export default function Status() {
+  return &lt;p&gt;no ar — versão 1.0&lt;/p&gt;;
+}</pre>
+</div>
+
+<h2>9. O erro que só aparece no build</h2>
+<p>Existe uma família de erros que o modo de desenvolvimento esconde e o deploy denuncia. O caso clássico é
+o arquivo reservado sem <code>export default</code>: você escreveu <code>export function Status()</code> em
+vez de <code>export default function Status()</code>. No editor, tudo parece certo; o arquivo até abre. Mas
+o Next precisa de um componente padrão para montar a rota, e o <code>build</code> recusa com a frase
+<em>“The page file must export a default React component”</em>.</p>
+<p>Outros membros da mesma família: um <code>bem-vindo.jsx</code> criado fora de <code>app</code>, um
+<code>layout.jsx</code> que devolve <code>&lt;div&gt;</code> em vez de <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>, e a importação de um pacote que você instalou localmente mas esqueceu de colocar
+no <code>package.json</code>. Todos passam pelo seu terminal e param no servidor, porque o servidor só tem
+o que está escrito nas dependências.</p>
+<p>A caixa abaixo reproduz o primeiro caso. Rode e leia a mensagem do motor: é a mesma que o Next real
+devolve no deploy. Depois acrescente o <code>default</code> e rode de novo.</p>
+
+<div class="trynext" data-goal="texto:no ar" data-rota="/status">
+<p class="try-task">O deploy para com a mensagem de que o arquivo da página não exporta um componente
+padrão. Conserte o <code>app/status/page.jsx</code> e rode outra vez.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/status/page.jsx
+export function Status() {
+  return &lt;p&gt;no ar&lt;/p&gt;;
+}</pre>
+<pre class="out">
+⨯ The page file must export a default React component: app/status/page.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/status/page.jsx
+export default function Status() {
+  return &lt;p&gt;no ar&lt;/p&gt;;
+}</pre>
+</div>
+
+<h2>10. Depois do deploy: o que olhar</h2>
+<p>Deploy não termina quando o comando retorna. Termina quando você provou que o site responde no endereço
+público, que as rotas internas abrem e que o log está limpo. A ordem de conferência é sempre a mesma: a
+raiz, uma rota profunda (de preferência uma com parâmetro), a rota de saúde e o log do processo. Quatro
+toques no navegador e um comando resolvem a dúvida.</p>
+<p>Quando algo dá errado, o navegador costuma ser o pior lugar para investigar: ele mostra uma página
+genérica de erro, sem dizer a causa. O log do servidor é que conta a história. Por isso vale conhecer o
+comando de leitura do log do serviço — com <code>systemd</code>, é <code>journalctl -u padaria -n 50</code>
+— e a mensagem “Application error: a server-side exception has occurred”, que aparece no navegador quando
+o componente de servidor quebrou no meio da renderização.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que você vê</th><th>Causa provável</th><th>Onde olhar</th></tr></thead>
+<tbody>
+<tr><td>“não foi possível conectar”</td><td>processo do Next desligado</td><td><code>systemctl status</code> e o log do serviço</td></tr>
+<tr><td>502 ou 503 no domínio</td><td>proxy apontando para a porta errada</td><td>configuração do nginx ou do painel</td></tr>
+<tr><td>404 em rota que existe</td><td>build antigo no servidor</td><td>refaça <code>npm ci</code> e <code>npm run build</code></td></tr>
+<tr><td>“Application error” na página</td><td>exceção em componente de servidor</td><td>log do processo, primeiras linhas do erro</td></tr>
+<tr><td>texto antigo no ar</td><td><code>NEXT_PUBLIC_</code> trocada sem build</td><td>rode o <code>build</code> de novo e reinicie</td></tr>
+</tbody>
+</table>
+</div>
+<p>Guarde também um hábito de gente experiente: antes de publicar a versão nova, anote qual versão está no
+ar. Se a nova der problema, você volta para a anterior em um comando e conserta com calma, em vez de
+improvisar às pressas. Isso se chama rollback, e a única coisa necessária para ter rollback é saber o que
+estava rodando antes.</p>
+
+<div class="cenario">
+<p class="cen-titulo">“Application error”: o erro que o navegador esconde</p>
+<p>A página abre, o HTML vem com a casca do layout e no meio aparece a frase “Application error: a
+server-side exception has occurred”. Isso quer dizer que o componente de servidor lançou uma exceção
+durante a renderização — um <code>await</code> que falhou, uma variável de ambiente que não existe no
+servidor, um <code>undefined</code> lido como objeto. A causa está no log do processo, não no navegador. O
+conserto mais comum em primeiro deploy é cadastrar no painel a variável que só existia no
+<code>.env.local</code>.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o roteiro do build no servidor</p>
+<div class="ex-code">$ npm <input data-answer="ci">            « baixa as dependências do arquivo de trava
+$ npm run <input data-answer="build">     « compila e grava a pasta .next
+$ npm run <input data-answer="start">     « serve o que foi compilado</div>
+<p class="ex-dica">Dica: o primeiro comando instala sem atualizar versões; os outros dois são os dois
+momentos do Next — compilar e servir. Trocar a ordem é o erro de deploy mais comum: servir antes de
+compilar termina em “Could not find a production build”.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que <code>npm run start</code> faz depois do
+<code>build</code>?</p>
+<label><input type="radio" name="q1"> compila o projeto de novo, com recarga automática</label>
+<label><input type="radio" name="q1"> serve o resultado gravado em <code>.next</code>, sem recompilar</label>
+<label><input type="radio" name="q1"> envia os arquivos para a hospedagem escolhida</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. A Ana colocou a senha do banco numa variável
+<code>NEXT_PUBLIC_SENHA_BANCO</code>. Qual é o problema?</p>
+<label><input type="radio" name="q2"> nenhum: o prefixo só muda o nome da variável</label>
+<label><input type="radio" name="q2"> a variável deixa de funcionar no servidor</label>
+<label><input type="radio" name="q2"> o valor vai embutido no JavaScript que chega ao navegador</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. A rota <code>/status</code> aparece com <code>○</code>
+na tabela do build. Isso quer dizer que ela…</p>
+<label><input type="radio" name="q3"> já foi montada no build e é servida como HTML pronto</label>
+<label><input type="radio" name="q3"> só funciona com o servidor de desenvolvimento ligado</label>
+<label><input type="radio" name="q3"> precisa de um banco de dados para responder</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Deploy é levar o projeto de <code>localhost:3000</code> para um computador que fica ligado, com um nome
+que qualquer pessoa digita — para a padaria, <code>loja.test</code> apontando para
+<code>192.0.2.10</code>. O caminho tem três atos: <code>npm run build</code> compila e grava
+<code>.next</code>, o envio leva o resultado (nunca <code>node_modules</code> nem
+<code>.env.local</code>) e <code>npm run start</code> liga o processo. Variável com
+<code>NEXT_PUBLIC_</code> é recado público, colado no build; sem o prefixo, é segredo de servidor. A
+hospedagem pode ser servidor próprio, plataforma gerenciada ou arquivos estáticos — e só a última dispensa
+Node, desde que todas as rotas sejam <code>○</code>. O que o site mostra em todas as páginas mora no
+<code>layout.jsx</code>; o que é só de uma mora no <code>page.jsx</code>. Uma rota <code>/status</code> com
+um texto combinado avisa o monitor antes do cliente. E, quando o navegador só disser “Application error”, a
+resposta está no log do servidor. Depois de publicar, confira raiz, rota profunda, saúde e log — nessa
+ordem.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

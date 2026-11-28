@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fetch no Client Component | Guia Next.js</title>
+<meta name="description" content="fetch dentro de um Client Component: por que o arquivo precisa de use client, o useEffect com useState, os três estados na mão, CORS, chaves secretas e quando buscar no servidor.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>fetch no <span class="hl">Client Component</span></h1>
+<p class="intro">Na aula passada a Ana buscou o cardápio no servidor e a página chegou pronta. Agora a padaria
+quer mais: um botão “atualizar preços” que rebusca sem sair da tela, um campo de busca que filtra enquanto ela
+digita. Isso não existe no Server Component — reage a clique quem roda no navegador. Nesta aula ela escreve
+<code>"use client"</code> na primeira linha, aprende a buscar com <code>useState</code> e
+<code>useEffect</code>, e descobre por que o mesmo <code>fetch</code> que era uma linha no servidor vira uma
+coreografia de três estados no cliente.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Quando um componente precisa mesmo rodar no navegador.</li>
+  <li>Como é o <code>fetch</code> com <code>useState</code> e <code>useEffect</code>, passo a passo.</li>
+  <li>Os três estados obrigatórios: carregando, com dados e com erro.</li>
+  <li>Por que o caminho mais curto ainda é buscar no servidor e passar pronto.</li>
+  <li>O que é CORS e por que ele aparece só no cliente.</li>
+  <li>O que nunca pode ir para o JavaScript do navegador.</li>
+</ul>
+</div>
+
+<h2>1. O botão que precisa do navegador</h2>
+<p>Todo componente do App Router começa como Server Component. Ele roda no servidor, espera o que precisa e
+entrega HTML pronto. Só que existe uma classe de coisa que não dá para fazer antes de o HTML chegar: reagir.
+Clique, digitação, arrastar, escolher uma opção, atualizar um número sem recarregar. Nada disso acontece no
+servidor, porque no servidor não há ninguém para clicar.</p>
+<p>A fronteira é explícita e mora na primeira linha do arquivo: <code>"use client"</code>. Essa linha não é
+comentário nem enfeite — é uma instrução para o compilador. Ela diz: “daqui para baixo, este arquivo é um
+componente de cliente; mande o código para o navegador e monte a interatividade lá”. Sem ela, qualquer
+<code>useState</code> derruba o build com uma mensagem que você vai reconhecer na seção 9.</p>
+<p>O detalhe importante é que <code>"use client"</code> não transforma <em>só</em> o componente principal:
+todo componente importado por ele também vai para o navegador. A diretiva contamina o que está abaixo. É por
+isso que a decisão de onde colocá-la é uma decisão de arquitetura, e não um detalhe de sintaxe: quanto mais
+alto o arquivo, mais JavaScript o visitante baixa.</p>
+
+<h2>2. O que muda quando o fetch roda no navegador</h2>
+<p>O <code>fetch</code> é o mesmo de sempre: uma função que devolve promessa. O que muda é o mundo em volta.
+No servidor não existe CORS, e o endereço precisa ser absoluto. No navegador é o contrário: caminho relativo
+como <code>/api/cardapio</code> funciona (a origem é a própria página) e qualquer domínio diferente precisa
+autorizar a leitura. E há uma diferença de tempo: no servidor a busca acontece antes do HTML; no navegador ela
+acontece depois, o que significa uma segunda ida à rede, com o visitante olhando para a tela.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Assunto</th><th>No Server Component</th><th>No Client Component</th></tr></thead>
+<tbody>
+<tr><td>como espera</td><td><code>await</code> no corpo do componente</td><td><code>useState</code> + <code>useEffect</code></td></tr>
+<tr><td>endereço</td><td>tem de ser absoluto, com <code>https://</code></td><td>relativo (<code>/api/…</code>) funciona</td></tr>
+<tr><td>CORS</td><td>não existe</td><td>existe, e aparece no console do navegador</td></tr>
+<tr><td>segredos</td><td>o código nunca sai do servidor</td><td>tudo o que está no arquivo é público</td></tr>
+<tr><td>cache do Next</td><td>participa do cache de dados</td><td>não participa; quem manda é o navegador</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Guarde a última linha, porque ela volta nas próximas três aulas: o cache que o Next gerencia vale para o que
+acontece no servidor. Um <code>fetch</code> feito no navegador não passa por ali.</p>
+
+<h2>3. A anatomia do fetch no cliente</h2>
+<p>São cinco peças, e a ordem importa. Pular uma delas produz os três sintomas mais comuns: tela eternamente em
+“carregando”, lista que nunca aparece e aviso vermelho no console.</p>
+
+<dl class="anatomy">
+<dt>"use client"</dt>
+<dd>A primeira linha do arquivo, antes de qualquer <code>import</code>. Sem ela, <code>useState</code> e
+<code>useEffect</code> não funcionam.</dd>
+<dt>const [dados, setDados] = useState(null)</dt>
+<dd>O lugar onde a resposta vai morar. Começa <code>null</code> porque ainda não chegou nada — e é esse
+<code>null</code> que diz “carregando”.</dd>
+<dt>useEffect(…, [])</dt>
+<dd>O efeito roda uma vez, depois da primeira renderização. O array vazio é a parte que não pode faltar:
+sem ele, o efeito roda em toda renderização e vira laço infinito.</dd>
+<dt>const res = await fetch("/api/cardapio")</dt>
+<dd>O pedido, agora no navegador. Caminho relativo é permitido; outro domínio precisa de CORS.</dd>
+<dt>setDados(await res.json())</dt>
+<dd>Guardar o resultado no estado faz o componente renderizar de novo — dessa vez com a lista.</dd>
+</dl>
+
+<h2>4. O primeiro fetch com useEffect</h2>
+<p>Veja o arquivo inteiro antes de discutir as partes. Ele tem uma armadilha embutida: a função do
+<code>useEffect</code> <strong>não pode</strong> ser <code>async</code>. Se você escrever
+<code>useEffect(async () =&gt; {…})</code>, o React recebe uma promessa onde esperava nada — e o efeito não
+limpa o que deveria. A saída é declarar uma função <code>async</code> dentro e chamá-la.</p>
+
+<pre class="file" data-file="app/lista.jsx">"use client";
+
+import { useEffect, useState } from "react";
+
+export default function Lista() {
+  const [produtos, setProdutos] = useState(null);
+  const [erro, setErro] = useState(null);
+
+  useEffect(() =&gt; {
+    let cancelado = false;
+
+    async function carregar() {
+      try {
+        const res = await fetch("/api/cardapio");
+        if (!res.ok) throw new Error("resposta " + res.status);
+        const dados = await res.json();
+        if (!cancelado) setProdutos(dados);
+      } catch (e) {
+        if (!cancelado) setErro(e.message);
+      }
+    }
+
+    carregar();
+    return () =&gt; { cancelado = true; };
+  }, []);
+
+  if (erro) return &lt;p&gt;Não foi possível carregar: {erro}&lt;/p&gt;;
+  if (!produtos) return &lt;p&gt;Carregando o cardápio…&lt;/p&gt;;
+
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+    &lt;/ul&gt;
+  );
+}</pre>
+
+<p>São três detalhes que separam o código de brinquedo do código que não dá problema. O primeiro é o
+<code>cancelado</code>: se a pessoa sair da página antes da resposta chegar, o componente já não existe, e
+chamar <code>setProdutos</code> nele gera aviso. O segundo é o <code>res.ok</code> virado em exceção, para que
+o <code>catch</code> trate os dois tipos de falha do mesmo jeito. O terceiro são os três <code>return</code>
+na ordem certa: erro, vazio, dados.</p>
+<p>E onde isso é usado? Na página que precisa de interatividade. O <code>page.jsx</code> continua sendo
+servidor e apenas desenha o componente:</p>
+
+<pre class="file" data-file="app/page.jsx">import Lista from "./lista";
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Cardápio da padaria&lt;/h1&gt;
+      &lt;Lista /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+
+<div class="warning">
+<strong>Sobre as caixas desta aula</strong>
+<p>As caixas do guia montam o componente como o servidor do Next faz: sem estado e sem efeito, porque não há
+navegador para clicar nem para esperar. Por isso as três missões abaixo treinam o que acontece
+<em>depois</em> que os dados chegam — a prop atravessando a fronteira, o estado vazio e a formatação —, que é
+justamente a parte que dá errado com mais frequência. O <code>useEffect</code> você escreve no editor, no
+projeto, e confere no navegador.</p>
+</div>
+
+<h2>5. Os três estados, agora na mão</h2>
+<p>No servidor, quem cuida do “enquanto espera” é o <code>loading.jsx</code>. No cliente, é você. E não é
+capricho de interface: uma tela que não diz nada enquanto busca dá a impressão de site quebrado, e é a
+diferença entre o visitante esperar dois segundos e ir embora. Por isso os três estados são obrigatórios, não
+opcionais.</p>
+<p>A caixa abaixo pega o pedaço mais esquecido: o instante em que <code>produtos</code> ainda é
+<code>null</code>. Do jeito que está, o componente devolve nada — e a tela fica em branco, sem explicação. Sua
+missão é preencher esse vazio com o aviso de carregamento.</p>
+
+<div class="trynext" data-goal="texto:Carregando o cardápio…">
+  <p class="try-task">Enquanto os dados não chegam, o componente devolve <code>null</code> e a tela fica em
+  branco. Devolva, nesse caso, a frase <code>Carregando o cardápio…</code> e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+// Lista é um componente de cliente: no projeto, o arquivo começa com "use client"
+function Lista({ produtos }) {
+  if (produtos) {
+    return (
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+    );
+  }
+  return null;
+}
+
+export default function Home() {
+  // ainda não chegou resposta: é o primeiro render do componente de cliente
+  return &lt;Lista produtos={null} /&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+// Lista é um componente de cliente: no projeto, o arquivo começa com "use client"
+function Lista({ produtos }) {
+  if (produtos) {
+    return (
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+    );
+  }
+  return &lt;p&gt;Carregando o cardápio…&lt;/p&gt;;
+}
+
+export default function Home() {
+  // ainda não chegou resposta: é o primeiro render do componente de cliente
+  return &lt;Lista produtos={null} /&gt;;
+}</pre>
+</div>
+
+<p>No projeto de verdade, esse mesmo <code>if</code> é o que permite trocar a frase por um esqueleto cinza do
+tamanho da lista. O estado de erro merece o mesmo cuidado: uma frase curta e um botão “tentar de novo”, nunca
+uma tela vazia.</p>
+
+<h2>6. A fronteira: buscar no servidor e entregar pronto</h2>
+<p>Existe um caminho melhor do que buscar no cliente, e ele vale para a maioria das telas: o servidor busca, o
+cliente desenha. Você já viu essa ideia na aula passada; o que muda agora é que o componente que recebe os
+dados pode ser interativo. O Server Component espera a resposta, e o Client Component recebe tudo por
+<code>props</code>, já pronto para o primeiro desenho.</p>
+<p>O ganho é triplo: uma ida à rede em vez de duas, o HTML já sai com o conteúdo (bom para o Google e para
+quem está no 3G) e nenhum segredo atravessa a fronteira. O que não pode acontecer é o clássico: o servidor
+busca, esquece de passar adiante, e o componente filho cai no aviso de “nenhum produto hoje” mesmo com a
+vitrine cheia. O código não dá erro, o console fica limpo, e o cliente jura que a padaria fechou. É o que a
+caixa mostra.</p>
+
+<div class="trynext" data-goal="texto:Pão de queijo">
+  <p class="try-task">O servidor já tem o cardápio na mão, mas não passa a lista adiante: o componente filho
+  recebe vazio e mostra “Nenhum produto hoje”. Passe a lista na prop <code>produtos</code> e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+// Lista é um componente de cliente: no projeto, o arquivo começa com "use client"
+function Lista({ produtos }) {
+  if (!produtos || produtos.length === 0) {
+    return &lt;p&gt;Nenhum produto hoje&lt;/p&gt;;
+  }
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+    &lt;/ul&gt;
+  );
+}
+
+const CARDAPIO = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Pão de queijo" },
+  { id: 3, nome: "Café coado" }
+];
+
+async function buscarCardapio() {
+  return CARDAPIO;
+}
+
+export default async function Home() {
+  const produtos = await buscarCardapio();
+  return &lt;Lista /&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Nenhum produto hoje&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+// Lista é um componente de cliente: no projeto, o arquivo começa com "use client"
+function Lista({ produtos }) {
+  if (!produtos || produtos.length === 0) {
+    return &lt;p&gt;Nenhum produto hoje&lt;/p&gt;;
+  }
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+    &lt;/ul&gt;
+  );
+}
+
+const CARDAPIO = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Pão de queijo" },
+  { id: 3, nome: "Café coado" }
+];
+
+async function buscarCardapio() {
+  return CARDAPIO;
+}
+
+export default async function Home() {
+  const produtos = await buscarCardapio();
+  return &lt;Lista produtos={produtos} /&gt;;
+}</pre>
+</div>
+
+<p>Repare que o componente filho não sabe de onde veio o dado. Ele recebe uma lista e desenha. Amanhã, se a
+busca virar consulta ao banco, ou se um teste passar uma lista falsa, o componente continua igual. Essa
+separação — quem busca e quem desenha — é o que torna a tela fácil de testar.</p>
+
+<h2>7. Formatar no cliente o que o servidor mandou</h2>
+<p>Há um trabalho que só o navegador faz bem: formatar para a pessoa que está olhando. Preço com duas casas e
+vírgula, data no fuso de São Paulo, tamanho em centímetros ou polegadas. Isso é interatividade de leitura, e
+faz sentido no cliente — inclusive porque o fuso de quem visita pode ser outro.</p>
+<p>O erro comum é mandar o número cru para a tela. Ele aparece como <code>6</code>, não como
+<code>R$ 6,00</code>, e o cliente da padaria lê “seis o quê?”. A caixa abaixo tem esse problema; a solução é a
+formatação com <code>toFixed(2)</code> e a troca do ponto pela vírgula, que é o padrão brasileiro.</p>
+
+<div class="trynext" data-goal="texto:R$ 6,00">
+  <p class="try-task">A lista mostra o preço cru, sem casas decimais e sem vírgula. Formate cada preço como
+  moeda brasileira (<code>R$ 6,00</code>) e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+// Lista é um componente de cliente: no projeto, o arquivo começa com "use client"
+function Lista({ produtos }) {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;{p.nome} — R$ {p.preco}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+
+const CARDAPIO = [
+  { id: 1, nome: "Pão francês", preco: 6 },
+  { id: 2, nome: "Pão de queijo", preco: 5 }
+];
+
+export default function Home() {
+  return &lt;Lista produtos={CARDAPIO} /&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês — R$ 6&lt;/li&gt;&lt;li&gt;Pão de queijo — R$ 5&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+// Lista é um componente de cliente: no projeto, o arquivo começa com "use client"
+function Lista({ produtos }) {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;{p.nome} — R$ {p.preco.toFixed(2).replace(".", ",")}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+
+const CARDAPIO = [
+  { id: 1, nome: "Pão francês", preco: 6 },
+  { id: 2, nome: "Pão de queijo", preco: 5 }
+];
+
+export default function Home() {
+  return &lt;Lista produtos={CARDAPIO} /&gt;;
+}</pre>
+</div>
+
+<p>Quando a conta for de dinheiro a sério, troque a gambiarra por
+<code>new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(p.preco)</code>: ele cuida
+do arredondamento, do separador de milhar e do símbolo. Guarde o hábito, porém: número cru na tela é quase
+sempre bug de leitura.</p>
+
+<h2>8. Quando o cliente é a escolha certa</h2>
+<p>Depois de tanto aviso, parece que buscar no cliente é sempre errado. Não é: existem casos em que ele é a
+única opção, e reconhecê-los é o que separa quem sabe escolher de quem decorou regra.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Situação</th><th>Onde buscar</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>cardápio igual para todo mundo</td><td>servidor</td><td>uma busca só, HTML pronto, melhor para o Google</td></tr>
+<tr><td>precisa de botão “atualizar”</td><td>cliente (ou Server Action)</td><td>alguém pediu a nova busca depois do carregamento</td></tr>
+<tr><td>filtro que muda a cada letra</td><td>cliente</td><td>cada tecla é um evento que só existe no navegador</td></tr>
+<tr><td>“meus pedidos”, com login</td><td>servidor, com cookie</td><td>dado pessoal não deve viajar como JSON solto</td></tr>
+<tr><td>status do forno, atualizando sozinho</td><td>cliente, com temporizador</td><td>o pedido se repete de tempos em tempos</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Uma regra de bolso ajuda: se o dado é o mesmo para todos os visitantes, ele pertence ao servidor. Se o dado
+só existe depois de um gesto — clique, tecla, rolagem —, ele pertence ao cliente. E, quando o gesto precisa
+gravar algo, o caminho moderno é a Server Action, que roda no servidor mesmo sendo disparada por um clique.</p>
+
+<h2>9. Os erros que aparecem</h2>
+<p>Os três sintomas abaixo cobrem quase tudo o que dá errado nesta aula. Dois aparecem no terminal, um aparece
+no console do navegador — saber em qual lugar olhar já é metade do conserto.</p>
+
+<div class="cenario">
+<p class="cen-titulo">You're importing a component that needs useState</p>
+<p>A mensagem quer dizer que o arquivo usa <code>useState</code> mas não tem <code>"use client"</code> na
+primeira linha, e nenhum pai dele é cliente. O conserto é uma linha, mas cuidado com o lugar: se você colocar a
+diretiva no <code>layout.jsx</code> raiz, o site inteiro vira cliente. Ponha no componente que precisa, não no
+que embrulha.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O efeito roda para sempre</p>
+<p>O sintoma é a aba travando e o console enchendo de pedidos. A causa é o segundo argumento do
+<code>useEffect</code> faltando — <code>[]</code> — ou uma dependência que muda a cada render, como um objeto
+criado no corpo do componente. Regra: array de dependências com valores primitivos, e o objeto criado fora.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">CORS: o pedido aparece vermelho no console</p>
+<p>Você buscou <code>https://outra-loja.test/api/precos</code> direto do navegador e o console acusou
+<em>blocked by CORS policy</em>. O servidor de lá não autoriza a leitura a partir de
+<code>loja.test</code>. No servidor do Next esse problema não existe. Ou a outra loja libera a origem, ou você
+faz a busca no seu próprio servidor e entrega o resultado ao cliente.</p>
+</div>
+
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully
+Failed to compile.
+
+./app/lista.jsx:4:34
+ReactServerComponentsError:
+
+You're importing a component that needs useState. It only works in a Client
+Component but none of its parents are marked with "use client", so they're
+Server Components by default.
+</pre>
+
+<p>Esse erro de build é uma dádiva: ele diz o arquivo, a linha e o que fazer. Em muitos casos basta adicionar a
+diretiva. O problema é o efeito colateral silencioso — o arquivo passa a ir para o navegador, e tudo o que
+estiver nele também.</p>
+
+<pre class="term">$ npm run dev
+
+ GET / 200 in 118ms
+ GET /api/cardapio 200 in 17ms
+</pre>
+
+<p>Repare na ordem: primeiro o HTML, depois o pedido do dado. Essa segunda linha é a prova de que a busca
+aconteceu no navegador, depois da página. No Server Component, o dado já estaria dentro do HTML e não haveria
+segunda linha.</p>
+
+<h2>10. O que nunca vai para o navegador</h2>
+<p>Quando você marca um arquivo com <code>"use client"</code>, o conteúdo dele é embalado e enviado ao
+visitante. Não é compilado em código de máquina: qualquer pessoa abre as ferramentas do navegador e lê. Isso
+tem consequências diretas para a padaria.</p>
+<p>Nunca coloque no cliente a chave da API de pagamentos, o token do sistema de estoque ou a senha do banco.
+Variáveis de ambiente também não são abrigo: só as que começam com <code>NEXT_PUBLIC_</code> chegam ao cliente,
+e essas são públicas por definição — qualquer um lê. Uma variável sem esse prefixo, usada num componente de
+cliente, vira <code>undefined</code> e o código quebra de um jeito confuso.</p>
+
+<div class="warning">
+<strong>Senha, token e chave ficam no servidor</strong>
+<p>A receita segura é sempre a mesma: o navegador pede ao seu próprio servidor, seu servidor (com a chave
+guardada) pede à API da padaria, e a resposta volta sem segredo nenhum. É uma Route Handler ou uma Server
+Action. Custa um arquivo a mais e economiza o dia em que a chave vaza.</p>
+</div>
+
+<p>E um último conselho de leitura de código: se um componente de cliente precisa buscar algo, procure primeiro
+se o servidor já não tem esse dado. Metade dos <code>useEffect</code> do mundo existe porque ninguém passou a
+prop.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o efeito que busca</p>
+<div class="ex-code">"use client";
+import { useEffect, useState } from "react";
+
+export default function Lista() {
+  const [produtos, setProdutos] = useState(<input data-answer="null">);
+
+  useEffect(() =&gt; {
+    fetch("/api/cardapio")
+      .then((res) =&gt; res.json())
+      .then((dados) =&gt; setProdutos(dados));
+  }, <input data-answer="[]">);
+
+  if (!produtos) return &lt;p&gt;Carregando…&lt;/p&gt;;
+  return &lt;ul&gt;{produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}&lt;/ul&gt;;
+}</div>
+<p class="ex-dica">Dica: o estado começa vazio de propósito, porque ainda não há resposta; e o segundo argumento
+do <code>useEffect</code> é um array sem nada dentro, para o efeito rodar uma vez só. Sem ele, a busca se
+repetiria a cada renderização.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que a linha <code>"use client"</code> faz?</p>
+<label><input type="radio" name="q1"> marca o arquivo como somente leitura</label>
+<label><input type="radio" name="q1"> manda o componente e o que ele importa para rodar no navegador</label>
+<label><input type="radio" name="q1"> desliga o cache do Next para aquela página</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Por que a função passada ao <code>useEffect</code> não pode ser <code>async</code>?</p>
+<label><input type="radio" name="q2"> porque <code>async</code> só existe no servidor</label>
+<label><input type="radio" name="q2"> porque o React proíbe <code>fetch</code> no cliente</label>
+<label><input type="radio" name="q2"> porque o efeito espera uma função de limpeza, e uma promessa não serve como limpeza</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual é a forma mais barata de mostrar o cardápio na tela?</p>
+<label><input type="radio" name="q3"> buscar no servidor e passar o resultado por <code>props</code></label>
+<label><input type="radio" name="q3"> buscar no cliente com <code>useEffect</code> em toda página</label>
+<label><input type="radio" name="q3"> colocar o endereço da API num <code>setInterval</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p><code>"use client"</code> é a fronteira: a partir dela, o arquivo roda no navegador e pode reagir a clique,
+digitação e rolagem. Buscar dados ali exige a coreografia de <code>useState</code> (o valor e o setter),
+<code>useEffect</code> com array de dependências vazio, uma função <code>async</code> interna e os três estados
+na tela: erro, carregando e dados. O <code>fetch</code> do cliente aceita caminho relativo, sofre CORS em outro
+domínio, não usa o cache do Next e nunca pode guardar segredo — tudo o que está no arquivo é público. Para a
+maioria das telas, o caminho melhor continua sendo o servidor buscar e entregar pronto por
+<code>props</code>. E formatar número para gente ler — duas casas, vírgula, moeda — é trabalho de cliente bem
+feito. Na próxima aula você volta ao servidor para entender o que o Next guarda entre um pedido e outro: o
+cache do <code>fetch</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

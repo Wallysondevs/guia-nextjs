@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>revalidate | Guia Next.js</title>
+<meta name="description" content="O revalidate no Next.js: gerar a página uma vez e renovar de tempo em tempo, o prazo em segundos, os extremos 0 e false, o prazo por busca e o que o visitante vê quando vence.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><span class="hl">revalidate</span></h1>
+<p class="intro">A Ana quer uma página rápida como papel e fresca como pão de manhã. As duas coisas parecem
+incompatíveis: página guardada é rápida e velha; página montada a cada pedido é fresca e lenta. O Next resolve
+com um número — <code>revalidate</code> — que diz por quantos segundos o HTML pronto continua valendo. Nesta
+aula a Ana aprende a escolher esse número, a entender a conta que o servidor faz com ele e a explicar por que o
+primeiro visitante depois do vencimento vê a página antiga, e não uma tela de espera.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é ISR — página estática que se renova sozinha.</li>
+  <li>Como declarar <code>export const revalidate = 60</code> e onde essa linha vale.</li>
+  <li>A conta do vencimento: quando o HTML foi gerado, quantos segundos se passaram.</li>
+  <li>O que acontece no instante do vencimento e quem paga a conta.</li>
+  <li>A diferença entre o prazo da rota e o prazo de cada <code>fetch</code>.</li>
+  <li>Os extremos <code>0</code> e <code>false</code> e quando cada um é a resposta certa.</li>
+</ul>
+</div>
+
+<h2>1. Rápido e fresco ao mesmo tempo</h2>
+<p>Existem dois jeitos ingênuos de servir a página do cardápio. O primeiro é montar no build: rápido, mas o
+preço de ontem fica no ar até alguém publicar de novo. O segundo é montar a cada visita: sempre fresco, mas
+cada visita paga a conta da consulta ao sistema da Ana, e a página responde em trezentos milissegundos em vez
+de doze.</p>
+<p>O caminho do meio tem nome antigo no mercado — ISR, <em>Incremental Static Regeneration</em> — e a ideia é
+simples como uma etiqueta de validade. O Next guarda o HTML e cola nele duas informações invisíveis: quando ele
+foi gerado e por quanto tempo vale. Enquanto a validade não vence, todo visitante recebe aquele HTML, sem
+consulta nenhuma. Quando vence, o próximo visitante ainda recebe o HTML guardado — e, por trás, o Next monta
+uma versão nova para os seguintes.</p>
+<p>É por isso que a página é rápida e fresca ao mesmo tempo: ela é estática na maior parte do tempo e se
+renova sozinha, sem deploy. A Ana não precisa mais editar código quando o preço muda; ela espera o prazo, ou
+derruba o cache na hora, que é o assunto da próxima aula.</p>
+
+<h2>2. Os três jeitos de servir a mesma página</h2>
+<p>Antes de mexer no número, vale reconhecer em qual regime a página está. A tabela abaixo é o mapa, e a coluna
+do símbolo é a mesma que aparece no build — você vai olhar isso muitas vezes.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Modo</th><th>Quando o HTML nasce</th><th>Símbolo no build</th><th>Serve para</th></tr></thead>
+<tbody>
+<tr><td>estático</td><td>uma vez, no build</td><td><code>○</code></td><td>endereço, horário, página “sobre”</td></tr>
+<tr><td>ISR com prazo</td><td>no build e de novo, a cada prazo</td><td><code>○</code> com <code>revalidate</code></td><td>cardápio, lista de produtos, blog</td></tr>
+<tr><td>dinâmico</td><td>a cada pedido</td><td><code>ƒ</code></td><td>pedidos do cliente, painel, carrinho</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Repare que o ISR não tem símbolo próprio: ele é um estático com prazo. No build, a página continua
+<code>○</code>; a diferença está na linha de configuração que você escreveu. Já o dinâmico é
+<code>ƒ</code> — e, como você viu na aula de cache, basta uma busca <code>no-store</code> ou um
+<code>cookies()</code> para a rota inteira cair nesse regime.</p>
+
+<h2>3. A configuração de rota</h2>
+<p>A declaração é uma linha exportada do próprio arquivo da página. Não vai dentro do componente: fica no topo
+do arquivo, ao lado dos imports, como um recado para o compilador. Recebe um número em segundos.</p>
+
+<pre class="file" data-file="app/cardapio/page.jsx">export const revalidate = 3600;
+
+export default async function Cardapio() {
+  const res = await fetch("https://loja.test/api/cardapio");
+  const itens = await res.json();
+
+  return (
+    &lt;ul&gt;
+      {itens.map((item) =&gt; (
+        &lt;li key={item.id}&gt;{item.nome} — {item.preco}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+
+<p>Uma hora de validade. É a escolha mais comum para conteúdo que muda algumas vezes por dia, porque o pior
+caso — mostrar um preço de até uma hora atrás — costuma ser aceitável no comércio. Se não for aceitável, o
+número desce; se o dado muda uma vez por mês, o número sobe.</p>
+
+<dl class="anatomy">
+<dt>revalidate = 60</dt>
+<dd>O HTML vale 60 segundos. Depois disso, a próxima visita serve o guardado e dispara a montagem de um novo,
+que os visitantes seguintes recebem.</dd>
+<dt>revalidate = 0</dt>
+<dd>Nenhuma validade: a página é montada a cada pedido. Equivale a dizer “não guarde este HTML”. É o que você
+usa quando o dado não pode estar velho de jeito nenhum.</dd>
+<dt>revalidate = false</dt>
+<dd>Validade infinita: o HTML só muda em um novo build ou quando alguém derruba o cache na mão. Para conteúdo
+que não envelhece.</dd>
+<dt>onde declarar</dt>
+<dd>Em <code>page.jsx</code>, em <code>layout.jsx</code> ou em <code>route.js</code>. Em layout, vale para as
+páginas abaixo dele — e o menor prazo do caminho é o que manda.</dd>
+<dt>o que não é</dt>
+<dd>Não é um temporizador que roda no servidor. É uma data de validade conferida quando alguém pede a página.
+Sem visita, não há renovação.</dd>
+</dl>
+
+<h2>4. A conta do vencimento</h2>
+<p>O servidor não tem despertador: ele só confere a validade quando chega um pedido. Então a decisão é uma
+comparação simples entre a idade do HTML e o prazo. Se a idade é menor que o prazo, serve o guardado; se é
+maior ou igual, o guardado está vencido.</p>
+<p>A caixa abaixo faz exatamente essa conta, com números fixos para o resultado não depender do relógio do seu
+computador. O HTML foi gerado no segundo 10000, estamos no 10090 e o prazo é 60: idade de 90 segundos, vencido.
+Hoje o código ignora a conta e serve o preço antigo.</p>
+
+<div class="trynext" data-goal="texto:Preço servido: R$ 7,50">
+  <p class="try-task">O HTML guardado tem 90 segundos e o prazo é 60: ele já venceu, mas a página continua
+  servindo o preço antigo. Faça a comparação entre a idade e o prazo para escolher qual preço mostrar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const PRAZO = 60;              // segundos de validade
+const geradoEm = 10000;        // quando o HTML foi guardado
+const agora = 10090;           // agora (fixo, para a caixa ser previsível)
+
+const guardado = { preco: "R$ 6,00" };   // o que está no cache
+const origem = { preco: "R$ 7,50" };     // o preço novo, no sistema da padaria
+
+export default function Home() {
+  const idade = agora - geradoEm;
+  const venceu = false;
+
+  const preco = venceu ? origem.preco : guardado.preco;
+
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Idade do HTML: {idade} s · prazo: {PRAZO} s&lt;/p&gt;
+      &lt;p&gt;Preço servido: {preco}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;Idade do HTML: 90 s · prazo: 60 s&lt;/p&gt;&lt;p&gt;Preço servido: R$ 6,00&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const PRAZO = 60;              // segundos de validade
+const geradoEm = 10000;        // quando o HTML foi guardado
+const agora = 10090;           // agora (fixo, para a caixa ser previsível)
+
+const guardado = { preco: "R$ 6,00" };   // o que está no cache
+const origem = { preco: "R$ 7,50" };     // o preço novo, no sistema da padaria
+
+export default function Home() {
+  const idade = agora - geradoEm;
+  const venceu = idade &gt;= PRAZO;
+
+  const preco = venceu ? origem.preco : guardado.preco;
+
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Idade do HTML: {idade} s · prazo: {PRAZO} s&lt;/p&gt;
+      &lt;p&gt;Preço servido: {preco}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Essa comparação é o coração do ISR, e vale entender o sinal de maior-ou-igual: no segundo exato do prazo a
+resposta já é considerada velha. Use <code>&gt;=</code>, não <code>&gt;</code>. Com <code>&gt;</code>, uma
+página com prazo de 60 segundos só venceria no 61 — detalhe pequeno que faz diferença quando o dado tem hora
+marcada.</p>
+
+<h2>5. O que o visitante vê quando vence</h2>
+<p>Aqui está a parte que quase nenhum tutorial explica, e que muda a sua vida de plantão. No instante do
+vencimento, o Next <strong>não</strong> bloqueia o visitante esperando a nova versão. Ele entrega o HTML
+guardado — que está velho — e começa a montar o novo em segundo plano. O primeiro visitante depois do
+vencimento paga com uma página levemente antiga; os seguintes recebem a nova. Esse comportamento se chama
+<em>stale-while-revalidate</em>: sirva o velho enquanto revalida.</p>
+<p>Para o visitante, é a melhor combinação possível: nunca há espera. Para você, é um detalhe importante na
+hora de testar. Se você esperar o prazo vencer e abrir a página uma vez, vai ver o conteúdo antigo e pode
+concluir que o cache não renovou. Recarregue duas vezes: a segunda já vem nova.</p>
+<p>Se a página depende de algo que não pode estar errado — o saldo do cliente, a confirmação de um pagamento —,
+ISR não é a ferramenta. Nesse caso o certo é <code>revalidate = 0</code> ou, melhor ainda, uma busca dinâmica
+com <code>no-store</code> junto com um dado lido do cookie.</p>
+<p>Vale também entender quem monta a versão nova. Não é o visitante que chegou: ele já recebeu a resposta e
+foi embora. A montagem acontece no servidor do Next, sozinha, logo depois de entregar o HTML vencido. Se ela
+falhar — a API da padaria caiu bem naquele minuto —, o HTML antigo continua sendo servido e a próxima visita
+tenta de novo. O site não fica fora do ar por causa de uma renovação malfeita, o que é uma boa notícia: o pior
+caso do ISR é conteúdo velho, não tela de erro.</p>
+
+<h2>6. O prazo por busca</h2>
+<p>Nem todo dado da página vence junto. O cardápio pode valer uma hora; o aviso do topo (“forno novo, pão
+saindo”), cinco minutos. Você pode declarar prazo em cada <code>fetch</code>, dentro de <code>next</code>, e a
+regra de convivência é uma só: <strong>o menor prazo manda</strong>.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Configuração</th><th>Prazo efetivo</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>rota 3600, busca 60</td><td>60 s</td><td>o dado mais perecível define a validade do HTML</td></tr>
+<tr><td>rota 60, busca 3600</td><td>60 s</td><td>a rota é mais exigente que a busca</td></tr>
+<tr><td>rota 3600, busca <code>no-store</code></td><td>nenhum: dinâmica</td><td>o HTML passa a depender do pedido</td></tr>
+<tr><td>rota <code>false</code>, busca 3600</td><td>3600 s</td><td>a busca ainda quer renovar de hora em hora</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Lendo a tabela de baixo para cima, a lição é: não existe “prazo da página” isolado do que a página busca. O
+número que você declara no arquivo é um teto, e cada busca pode baixá-lo. Quando o comportamento não bate com o
+que você escreveu, procure a busca mais exigente do caminho.</p>
+
+<h2>7. Os extremos: 0 e false</h2>
+<p>Os dois extremos são ferramentas, não erros. <code>0</code> diz “não guarde este HTML”: útil em painel,
+carrinho e tudo que depende de quem está olhando. <code>false</code> diz “guarde para sempre”: útil em página
+que só muda com deploy, como o endereço da padaria ou os termos de uso.</p>
+<p>Escolher entre eles é responder à pergunta do começo: quantos segundos este HTML continua verdadeiro? Se a
+resposta é “nenhum”, é <code>0</code>; se é “até eu publicar de novo”, é <code>false</code>. A caixa abaixo tem
+três páginas da padaria com prazos errados de propósito.</p>
+
+<div class="trynext" data-goal="texto:/precos → revalidate: 0;;texto:/endereco → revalidate: false">
+  <p class="try-task">O painel mostra o prazo de cada página. Preços mudam a toda hora e o endereço nunca muda:
+  acerte os dois prazos, sem tocar no cardápio, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const PAGINAS = [
+  { rota: "/precos", revalidate: 3600 },
+  { rota: "/cardapio", revalidate: 3600 },
+  { rota: "/endereco", revalidate: 60 }
+];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Prazos da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {PAGINAS.map((p) =&gt; (
+          &lt;li key={p.rota}&gt;{p.rota} → revalidate: {String(p.revalidate)}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Prazos da padaria&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;/precos → revalidate: 3600&lt;/li&gt;&lt;li&gt;/cardapio → revalidate: 3600&lt;/li&gt;&lt;li&gt;/endereco → revalidate: 60&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const PAGINAS = [
+  { rota: "/precos", revalidate: 0 },
+  { rota: "/cardapio", revalidate: 3600 },
+  { rota: "/endereco", revalidate: false }
+];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Prazos da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {PAGINAS.map((p) =&gt; (
+          &lt;li key={p.rota}&gt;{p.rota} → revalidate: {String(p.revalidate)}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Note o <code>String(p.revalidate)</code> na lista: sem ele, o valor <code>false</code> não desenharia nada,
+porque o JSX ignora booleanos. É o tipo de detalhe que faz a tela “sumir” sem erro no console — e o mesmo vale
+para <code>0</code>, que apareceria, mas o <code>false</code> não. Quando o valor pode ser número ou booleano,
+converta antes de mostrar.</p>
+
+<h2>8. A ficha da rota</h2>
+<p>Como o <code>revalidate</code> é uma exportação, ele também pode ser lido e mostrado — o que é ótimo para
+documentar uma página de exemplo e para conferir se o valor que você escreveu é mesmo o que o build usa. A
+caixa abaixo faz essa ficha com uma página que hoje renova a cada zero segundos, ou seja, nunca é guardada.</p>
+
+<div class="trynext" data-goal="texto:a cada 3600 segundos">
+  <p class="try-task">O cardápio muda uma vez por dia e a página está declarada como dinâmica. Ajuste o
+  <code>revalidate</code> para uma hora (3600) e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export const revalidate = 0;
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cardápio da padaria&lt;/h1&gt;
+      &lt;p&gt;Esta página renova o HTML a cada {revalidate} segundos.&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Cardápio da padaria&lt;/h1&gt;&lt;p&gt;Esta página renova o HTML a cada 0 segundos.&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export const revalidate = 3600;
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cardápio da padaria&lt;/h1&gt;
+      &lt;p&gt;Esta página renova o HTML a cada {revalidate} segundos.&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>O valor que aparece na frase é o mesmo que o compilador lê, o que torna a ficha confiável: se um dia alguém
+mudar a configuração, o texto muda junto. Em produção, você não mostra isso ao visitante — mas mostra no seu
+painel interno, e economiza tempo na hora de descobrir por que a página está velha.</p>
+
+<h2>9. Como ver no build e no terminal</h2>
+<p>O build é onde a configuração aparece concretizada. Cada rota ganha um símbolo, e a presença de um
+<code>revalidate</code> não muda o símbolo: muda o que o Next faz depois.</p>
+
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /cardapio
+├ ○ /endereco
+└ ƒ /precos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+
+<p><code>/cardapio</code> saiu <code>○</code> e mesmo assim vai se renovar: é um estático com prazo.
+<code>/precos</code> saiu <code>ƒ</code>, porque o prazo zero tira a página do regime estático. E
+<code>/endereco</code> é <code>○</code> para sempre, porque o prazo é <code>false</code>.</p>
+<p>O prazo não aparece escrito na tabela do build, e isso é uma pena: você lê <code>○</code> e não sabe se
+aquela página vale sessenta segundos ou um ano. Quem quer essa informação no terminal usa o próprio número —
+por isso a ficha da seção 8 é útil. Em projeto grande, vale manter um comentário curto em cada
+<code>page.jsx</code> explicando por que aquele prazo foi escolhido.</p>
+<p>No terminal, a renovação se vê pelo conteúdo, não por uma mensagem. Faça dois pedidos seguidos: o segundo
+deve trazer o mesmo preço. Espere o prazo vencer, faça mais dois: o primeiro ainda vem antigo, o segundo vem
+novo.</p>
+
+<pre class="term">$ curl -s https://loja.test/cardapio | grep -o 'R\$ [0-9,]*'
+R$ 6,00
+
+$ curl -s https://loja.test/cardapio | grep -o 'R\$ [0-9,]*'
+R$ 6,00
+
+# ... espere o prazo vencer e mude o preço no sistema da padaria
+
+$ curl -s https://loja.test/cardapio | grep -o 'R\$ [0-9,]*'
+R$ 6,00
+
+$ curl -s https://loja.test/cardapio | grep -o 'R\$ [0-9,]*'
+R$ 7,50
+</pre>
+
+<p>Os dois primeiros pedidos trazem o mesmo preço: um único HTML guardado. Depois do vencimento, o primeiro
+pedido ainda vem antigo — ele serviu o HTML velho e disparou a montagem nova, que é o
+<em>stale-while-revalidate</em> acontecendo na sua frente. O segundo já recebeu a versão nova. Se você fizesse
+só um pedido e concluísse “não renovou”, teria diagnosticado errado um sistema que está funcionando exatamente
+como prometido.</p>
+
+<h2>10. Erros e cuidados</h2>
+<p>Três coisas dão errado com <code>revalidate</code>, e as três têm sintoma claro. Nenhuma delas é sobre o
+número estar “certo” ou “errado”: são sobre onde ele está e em qual ambiente você está olhando.</p>
+
+<div class="cenario">
+<p class="cen-titulo">“Coloquei no layout e a página não renovou”</p>
+<p>O prazo do layout vale para as páginas abaixo, mas é o menor prazo do caminho que decide. Se a página tem
+uma busca com <code>no-store</code>, ela continua dinâmica; se a página declara um prazo menor, o seu número é
+ignorado. Procure o prazo mais baixo do caminho antes de mexer no layout.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">“Em desenvolvimento a página muda toda hora”</p>
+<p>No <code>next dev</code> o Next remonta a página a cada pedido, para você ver a mudança na hora. O prazo só
+vale no build. Para testar de verdade, rode <code>npm run build</code> e depois <code>npm start</code> — e
+lembre da regra dos dois pedidos: o primeiro depois do vencimento ainda vem antigo.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">“O cliente reclamou que o preço só mudou no dia seguinte”</p>
+<p>Prazo longo demais. Com 86400 segundos, o pior caso é um dia inteiro de preço errado. Para conteúdo de
+comércio, uma hora costuma ser o teto; para preço que muda ao longo do dia, quinze minutos. E, para mudança
+urgente, existe a invalidação sob demanda — a próxima aula.</p>
+</div>
+
+<div class="warning">
+<strong>ISR não é backup de banco</strong>
+<p>O HTML guardado não substitui o dado de origem: ele é uma foto. Se a página é a única prova de um preço
+praticado, guarde o histórico no banco. Cache é desempenho; registro é obrigação.</p>
+</div>
+
+<p>Um último detalhe de leitura: nas versões mais novas do Next existe também a diretiva <code>use cache</code>
+com funções de prazo nomeadas (<code>cacheLife</code>). Ela faz o mesmo papel de um jeito mais granular, e o
+<code>revalidate</code> de rota continua valendo. Se você encontrar os dois no mesmo projeto, não é conflito: é
+uma migração em andamento.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a validade do cardápio</p>
+<div class="ex-code">export const <input data-answer="revalidate"> = <input data-answer="3600">;
+
+export default async function Cardapio() {
+  const itens = await buscarCardapio();
+  return &lt;ul&gt;{itens.map((i) =&gt; &lt;li key={i.id}&gt;{i.nome}&lt;/li&gt;)}&lt;/ul&gt;;
+}</div>
+<p class="ex-dica">Dica: o nome da exportação é o mesmo da aula, em minúsculas; o valor é o prazo em segundos
+para uma hora. Com esse número, o HTML do cardápio vale 3600 segundos e se renova sozinho.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O HTML foi gerado no segundo 10000, estamos no 10075 e o prazo é 60. O que acontece?</p>
+<label><input type="radio" name="q1"> venceu: o Next monta uma página nova antes de responder</label>
+<label><input type="radio" name="q1"> ainda vale: o HTML guardado é servido</label>
+<label><input type="radio" name="q1"> o prazo é ignorado porque a página é dinâmica</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Quem recebe a versão nova da página quando o prazo vence?</p>
+<label><input type="radio" name="q2"> o visitante que chegou primeiro, depois de esperar a montagem</label>
+<label><input type="radio" name="q2"> ninguém, até um novo build</label>
+<label><input type="radio" name="q2"> os visitantes seguintes: o primeiro ainda vê o HTML antigo</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual prazo combina com “o preço não pode estar velho de jeito nenhum”?</p>
+<label><input type="radio" name="q3"> <code>revalidate = 0</code></label>
+<label><input type="radio" name="q3"> <code>revalidate = false</code></label>
+<label><input type="radio" name="q3"> <code>revalidate = 86400</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p><code>revalidate</code> é a data de validade do HTML: um número em segundos exportado do
+<code>page.jsx</code> (ou do <code>layout.jsx</code>, ou da <code>route.js</code>). Com 60, o HTML vale um
+minuto; com 3600, uma hora; com <code>0</code>, nunca — a página é montada a cada pedido; com
+<code>false</code>, para sempre, até um novo build. O Next confere a validade quando alguém pede: se venceu,
+serve o guardado e monta o novo em segundo plano, o que explica por que o primeiro visitante depois do
+vencimento vê o conteúdo antigo e o segundo vê o novo. O prazo da rota é um teto, e cada
+<code>fetch</code> pode baixá-lo com <code>next.revalidate</code>; o menor vence. No build, a página continua
+<code>○</code> — ISR é estático com prazo —, e prazo <code>0</code> vira <code>ƒ</code>. No terminal, teste
+sempre com quatro pedidos, não com um. Quando esperar não serve, a saída é derrubar o cache na hora, que é o
+assunto de <code>revalidatePath</code> e <code>revalidateTag</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

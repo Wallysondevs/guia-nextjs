@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rodar no seu servidor | Guia Next.js</title>
+<meta name="description" content="Como rodar o Next.js no seu próprio servidor: o build em .next, next start, PORT e HOSTNAME, nginx na frente, HTTPS, systemd e o modo standalone.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Rodar no seu <span class="hl">servidor</span></h1>
+<p class="intro">A Ana decidiu que o painel de pedidos da padaria não pode ser estático: ele precisa
+mostrar o pedido de cada cliente no momento em que o cliente abre a página. Isso significa uma coisa só —
+alguém tem de estar rodando código Node quando o pedido chega. Nesta aula ela tira o projeto do
+<code>npm run dev</code> e o coloca num servidor de verdade: entende o que o <code>next build</code>
+produz, sobe o processo com <code>next start</code>, descobre por que a porta e o endereço de escuta
+importam, põe o nginx na frente, liga o HTTPS e deixa tudo de pé mesmo depois de fechar o terminal.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que existe dentro de <code>.next/</code> depois do build.</li>
+  <li>Como subir o app com <code>next start</code> e o que o terminal confirma.</li>
+  <li>A diferença entre escutar em <code>127.0.0.1</code> e em <code>0.0.0.0</code>.</li>
+  <li>Por que o nginx fica na frente e o que ele faz que o Next não faz.</li>
+  <li>Como manter o processo vivo com systemd ou pm2.</li>
+  <li>O que o <code>output: "standalone"</code> copia e por que ele economiza espaço.</li>
+</ul>
+</div>
+
+<h2>1. O que o build entrega</h2>
+<p>No servidor não existe “abrir o projeto no editor e salvar”. Existe um pacote de arquivos gerado pelo
+build e um processo que sabe entregá-lo. Antes de subir qualquer coisa, vale conhecer o que o
+<code>npm run build</code> escreveu, porque é esse conteúdo — e não o código-fonte — que vai para a
+máquina de produção.</p>
+<p>A pasta <code>.next</code> é o resultado. Ela mistura três coisas de naturezas diferentes: o código do
+servidor já compilado, os arquivos que vão para o navegador (JavaScript e CSS) e as páginas que o build
+conseguiu montar antecipadamente. Quem não conhece essa separação costuma copiar a pasta errada e
+perguntar por que a página abre sem estilo.</p>
+
+<dl class="anatomy">
+<dt>.next/</dt>
+<dd>O resultado inteiro do build. Apagar esta pasta obriga a compilar de novo; ela nunca vai para o Git.</dd>
+<dt>.next/server/</dt>
+<dd>O código que roda no servidor. É o que responde às páginas que dependem de dados do momento.</dd>
+<dt>.next/static/</dt>
+<dd>O que o navegador baixa: JavaScript dos componentes, CSS, pedaços de fonte. É servido direto ao visitante.</dd>
+<dt>.next/standalone/</dt>
+<dd>Aparece só quando você liga <code>output: "standalone"</code>. Traz o servidor e as dependências já separadas.</dd>
+<dt>public/</dt>
+<dd>Não é gerada pelo build: é a sua pasta de arquivos públicos, copiada como está para a raiz do site.</dd>
+</dl>
+
+<h2>2. Subindo com <code>next start</code></h2>
+<p>O comando de produção é <code>npm run start</code>, que por dentro chama <code>next start</code>. Ele
+não compila nada: pega o que está em <code>.next</code> e abre um servidor HTTP. Se a pasta não existir,
+o comando recusa com uma mensagem curta e direta — <em>Could not find a production build in the '.next'
+directory</em> — e o conserto é rodar o build antes, não reinstalar dependências.</p>
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+   Creating an optimized production build ...
+ ✓ Compiled successfully in 2104ms
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /cardapio
+└ ƒ /pedidos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+$ npm run start
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Starting...
+ ✓ Ready in 480ms
+
+ GET / 200 in 34ms
+ GET /cardapio 200 in 12ms
+ GET /pedidos/12 200 in 8ms
+</pre>
+<p>O que mudou em relação ao desenvolvimento? Primeiro, não há recompilação: salvar um arquivo não muda
+nada, porque o servidor está servindo o build congelado. Segundo, as páginas estáticas são entregues quase
+de graça, e é por isso que <code>GET /cardapio 200 in 12ms</code> é tão rápido. Terceiro, a página
+<code>/pedidos/12</code> também responde 200, mas ali o servidor executou código antes de responder — é o
+que o símbolo <code>ƒ</code> na tabela avisa.</p>
+<div class="cenario">
+<p class="cen-titulo">O servidor não acha o build</p>
+<p>O comando respondeu <em>Could not find a production build in the '.next' directory</em>. Três causas
+cobrem quase todos os casos: o build nunca rodou naquela máquina; rodou, mas a pasta <code>.next</code> não
+foi copiada junto; ou o processo está sendo iniciado de outra pasta, onde não existe <code>.next</code>
+nenhum. O conserto é sempre conferir o <code>ls -la</code> no diretório de trabalho antes de reinstalar
+qualquer coisa.</p>
+</div>
+
+<p>Esse é o coração do servidor próprio: você tem os dois mundos no mesmo processo. Páginas prontas saem
+do disco; páginas dinâmicas são montadas na hora, com os dados daquele pedido. Serviço gerenciado faz
+isso por você; no servidor próprio, quem garante é o Node que você subiu.</p>
+
+<h2>3. O processo que fica de pé</h2>
+<p>“O processo fica de pé” parece detalhe de infraestrutura, mas é a diferença conceitual entre export
+estático e servidor. No export, cada visita é uma leitura de arquivo e não existe memória entre uma
+pessoa e outra. Aqui existe um programa rodando, com memória, esperando pedidos. Quando chega
+<code>/pedidos/12</code>, ele lê o <code>12</code>, busca os dados e devolve o HTML.</p>
+<p>É esse processo que permite a página depender de quem está olhando. Também é ele que pode cair — e
+por isso as seções seguintes falam tanto de supervisão, proxy e logs. Um servidor Next não é um arquivo:
+é um serviço, e serviço precisa de alguém que o levante quando ele cai.</p>
+
+<div class="trynext" data-goal="texto:Pedido 12;;rota:/pedidos/[id]" data-rota="/pedidos/12">
+  <p class="try-task">A caixa abre em <code>/pedidos/12</code>. A página é dinâmica — o servidor monta o
+  HTML a cada pedido —, mas ela ignora o parâmetro e escreve só “Pedido”. Desembrulhe o
+  <code>params</code> e mostre o número.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/pedidos/[id]/page.jsx
+export default async function Pedido({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Pedido&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /pedidos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedidos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Pedido&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/pedidos/[id]/page.jsx
+export default async function Pedido({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Pedido {id}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>4. Porta e endereço de escuta</h2>
+<p>Todo servidor HTTP escuta numa porta de uma máquina. A porta padrão do Next é a 3000. Em produção, você
+quase sempre muda isso pela variável <code>PORT</code>, porque o 80 e o 443 são do nginx. O endereço de
+escuta é a outra metade da conversa: <code>127.0.0.1</code> quer dizer “só quem está nesta máquina
+alcança”; <code>0.0.0.0</code> quer dizer “qualquer interface de rede”.</p>
+<p>Essa escolha decide se o site abre. Se o Next escuta em <code>127.0.0.1</code> e o nginx está na mesma
+máquina, funciona: o nginx fala com o Next por dentro. Se você quer acessar direto pelo IP, sem proxy,
+precisa de <code>0.0.0.0</code>. E se o Next escuta em <code>0.0.0.0</code> sem firewall na frente,
+qualquer pessoa da internet alcança a porta crua — o que funciona, mas expõe o app sem HTTPS e sem
+nenhuma proteção.</p>
+<pre class="term">$ PORT=3000 HOSTNAME=0.0.0.0 npm run start
+
+  ▲ Next.js 16.4.6
+  - Local:        http://0.0.0.0:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Ready in 512ms
+</pre>
+<p>Com <code>next start</code> também valem as opções de linha de comando: <code>-p 4000</code> escolhe a
+porta e <code>-H 0.0.0.0</code> escolhe o endereço. As variáveis costumam ser mais práticas em produção,
+porque cada ambiente define a sua sem alterar o comando — e é assim que o mesmo pacote sobe no notebook da
+Ana e no servidor.</p>
+
+<div class="cenario">
+<p class="cen-titulo">“Address already in use” ao subir</p>
+<p>O terminal devolveu <code>EADDRINUSE</code> e o servidor não subiu. Quase sempre é o
+<code>npm run dev</code> antigo ainda rodando na 3000, ou um <code>npm run start</code> que ficou de uma
+tentativa anterior. O comando <code>ss -ltnp | grep 3000</code> mostra quem está com a porta. Encerrar o
+processo antigo é melhor que trocar de porta: duas instâncias do mesmo app confundem qualquer diagnóstico
+posterior.</p>
+</div>
+
+<h2>5. O nginx na frente</h2>
+<p>O Next sabe servir a aplicação, mas não é a melhor ferramenta para terminar conexão TLS, limitar
+tamanho de corpo, bloquear varreduras nem entregar arquivos estáticos com cache longo. Quem faz isso é o
+proxy. A divisão de trabalho é simples e vale decorar.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que o visitante pede</th><th>Quem responde</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>certificado HTTPS</td><td>nginx</td><td>o proxy termina o TLS e fala HTTP com o Next</td></tr>
+<tr><td>arquivos de <code>/_next/static</code></td><td>nginx</td><td>são arquivos imutáveis, com cache longo</td></tr>
+<tr><td>página dinâmica</td><td>Next</td><td>só o processo Node sabe montar com dados do momento</td></tr>
+<tr><td>compressão e limites</td><td>nginx</td><td>regras de borda, sem tocar no código</td></tr>
+<tr><td>log de acesso</td><td>os dois</td><td>o nginx vê o IP real; o Next vê a rota</td></tr>
+</tbody>
+</table>
+</div>
+
+<pre class="term">server {
+  listen 80;
+  server_name padariadaana.com.br;
+
+  location /_next/static/ {
+    proxy_pass http://127.0.0.1:3000;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+  }
+
+  location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+}
+</pre>
+<p>As quatro linhas <code>proxy_set_header</code> não são enfeite. Sem <code>Host</code>, o Next não sabe
+qual domínio o visitante pediu e pode gerar endereço errado em links absolutos. Sem
+<code>X-Forwarded-Proto</code>, ele acha que a conexão é HTTP e pode recusar cookies
+<code>secure</code>. Sem <code>X-Real-IP</code>, todo mundo aparece com o IP do proxy — e o limite de
+tentativas de login passa a valer para o mundo inteiro.</p>
+
+<h2>6. HTTPS sem drama</h2>
+<p>Certificado gratuito hoje é rotina. No Ubuntu, o certbot conversa com o nginx, descobre o
+<code>server_name</code>, pede o certificado e reescreve a configuração com o bloco 443. Depois é só
+testar a renovação automática — o certbot instala um timer que tenta renovar antes de vencer, e o
+<code>--dry-run</code> prova que a renovação vai funcionar no dia em que precisar.</p>
+<pre class="term">$ sudo certbot --nginx -d padariadaana.com.br -d www.padariadaana.com.br
+Requesting a certificate for padariadaana.com.br and www.padariadaana.com.br
+Successfully received certificate.
+Deploying certificate
+Successfully deployed certificate for padariadaana.com.br
+
+$ sudo certbot renew --dry-run
+Congratulations, all simulated renewals succeeded
+</pre>
+<p>Duas armadilhas comuns. A primeira é deixar o certificado só no domínio sem <code>www</code> e depois
+estranhar o aviso de “conexão não segura” quando alguém digita o endereço com <code>www</code>. A segunda
+é esquecer que a renovação depende de a porta 80 continuar acessível: se você bloquear tudo no firewall,
+a renovação falha em silêncio e o site “morre” três meses depois.</p>
+
+<h2>7. Mantendo o processo vivo</h2>
+<p>Se o processo foi iniciado no terminal e você fechar a sessão SSH, ele morre com a sessão. Em produção,
+quem cuida disso é um supervisor: systemd, no Linux comum, ou pm2, se você prefere um comando curto. O
+supervisor reinicia o app quando ele cai, recolhe a saída e sobe tudo no boot da máquina.</p>
+<pre class="term">$ sudo systemctl status padaria
+● padaria.service - Padaria da Ana
+     Loaded: loaded (/etc/systemd/system/padaria.service; enabled)
+     Active: active (running) since Tue 2024-11-26 08:12:04 -03
+
+$ pm2 status
+┌────┬──────────┬─────────┬─────────┬──────────┐
+│ id │ name     │ status  │ restart │ uptime   │
+├────┼──────────┼─────────┼─────────┼──────────┤
+│ 0  │ padaria  │ online  │ 3       │ 12h      │
+└────┴──────────┴─────────┴─────────┴──────────┘
+</pre>
+<p>No systemd, o arquivo da unidade fica em <code>/etc/systemd/system/padaria.service</code> e tem três
+linhas que importam: <code>WorkingDirectory</code> apontando para a pasta do projeto,
+<code>ExecStart</code> chamando o <code>npm run start</code> e <code>Restart=always</code>. O usuário deve
+ser o dono da pasta, não o superusuário — um app comprometido rodando com poder total é o pesadelo que
+aparece nos noticiários.</p>
+<p>Com pm2, o equivalente é <code>pm2 start npm --name padaria -- start</code>, seguido de
+<code>pm2 save</code> e <code>pm2 startup</code>. O <code>save</code> grava a lista de processos para o
+boot; sem ele, o pm2 volta vazio depois de reiniciar a máquina e o site fica fora do ar sem ninguém
+entender.</p>
+<p>Vale combinar o supervisor com um limite de memória. Uma máquina pequena, de 1 GB, sofre quando o Node
+tenta crescer sem controle; a variável <code>NODE_OPTIONS=--max-old-space-size=512</code> no arquivo do
+serviço faz o processo reciclar em vez de derrubar a máquina inteira. O sintoma de falta de memória é
+traiçoeiro: o site responde, depois engasga, depois o processo reinicia sozinho e o log mostra
+<code>Killed</code> em vez de uma mensagem de erro bonita.</p>
+<p>Por fim, tenha um plano de volta. Antes de publicar a versão nova, copie a pasta do build atual para um
+nome com data — <code>build-2024-11-26</code>, por exemplo. Se a versão nova quebrar, o rollback é apontar
+o supervisor para a pasta antiga e reiniciar, sem esperar build nenhum. Deploy sem rollback é aposta, e
+padaria não trabalha apostando o domingo.</p>
+
+<h2>8. <code>standalone</code>: copiando só o necessário</h2>
+<p>O modo padrão pressupõe que a pasta <code>node_modules</code> inteira esteja no servidor. Isso funciona,
+mas carrega bibliotecas de desenvolvimento que nunca serão usadas em produção. Ligando
+<code>output: "standalone"</code> no <code>next.config.mjs</code>, o build monta uma pasta que já contém
+só o necessário para rodar.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pasta</th><th>O que tem dentro</th><th>Precisa ir para o servidor?</th></tr></thead>
+<tbody>
+<tr><td><code>.next/standalone</code></td><td>servidor e dependências de produção</td><td>sim, é o ponto de partida</td></tr>
+<tr><td><code>.next/static</code></td><td>JS e CSS do navegador</td><td>sim, copiada para dentro do standalone</td></tr>
+<tr><td><code>public</code></td><td>imagens e arquivos públicos</td><td>sim, copiada para dentro do standalone</td></tr>
+<tr><td><code>src</code> e <code>app</code></td><td>código-fonte</td><td>não, o build já compilou</td></tr>
+<tr><td><code>.env.production</code></td><td>variáveis do ambiente</td><td>sim, mas fora do pacote publicado</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>O detalhe que pega todo mundo: o standalone não traz o CSS nem as imagens sozinho. É preciso copiar
+<code>.next/static</code> para <code>.next/standalone/.next/static</code> e <code>public</code> para
+<code>.next/standalone/public</code>. Se a página abre sem estilo, é sinal de que só a primeira cópia foi
+feita. Depois disso, o start é direto: <code>node server.js</code>, dentro da pasta.</p>
+
+<h2>9. Variáveis, logs e o dia a dia</h2>
+<p>Variável de ambiente em produção é diferente de variável no notebook: elas não vão no pacote, vão no
+ambiente do processo. No systemd, isso é uma linha <code>EnvironmentFile=/home/ana/padaria/.env.production</code>;
+no pm2, um <code>ecosystem.config.js</code>; em contêiner, o <code>-e</code> ou o
+<code>env_file</code>. O arquivo com segredos não entra no Git nunca.</p>
+<p>As variáveis <code>NEXT_PUBLIC_*</code> têm uma regra especial: o valor é <strong>embutido no build</strong>.
+Mudar a variável depois do build não muda o que o navegador já recebeu. Isso significa que o build de
+produção precisa ser feito com as variáveis de produção — e é a causa número um de “a chave da API está
+certa no servidor e o site continua com a antiga”.</p>
+<p>Os logs contam a saúde do serviço em duas camadas. O nginx registra quem pediu o quê; o Next registra o
+tempo de cada renderização. Uma página que levava 40 ms e passou a levar 900 ms é aviso de consulta lenta
+ou de servidor sem memória. Vale acompanhar o <code>pm2 logs</code> ou o
+<code>journalctl -u padaria -f</code> nas primeiras semanas, até conhecer o ritmo normal da padaria.</p>
+
+<div class="trynext" data-goal="texto:○ /cardapio;;texto:ƒ /pedidos/[id];;texto:Pão francês — R$ 1,20" data-rota="/cardapio">
+  <p class="try-task">O cardápio existe, mas está vazio — e a tabela acima dele já mostra duas formas de
+  entrega no mesmo app: <code>○</code> para o cardápio e <code>ƒ</code> para o pedido. Preencha a lista
+  com o pão francês e o café e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/page.jsx
+export default function Cardapio() {
+  return &lt;h1&gt;Cardápio&lt;/h1&gt;;
+}
+
+// app/pedidos/[id]/page.jsx
+export default async function Pedido({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Pedido {id}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+├ ○ /cardapio
+└ ƒ /pedidos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /cardapio ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Cardápio&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/page.jsx
+export default function Cardapio() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Cardápio&lt;/h1&gt;
+      &lt;ul&gt;
+        &lt;li&gt;Pão francês — R$ 1,20&lt;/li&gt;
+        &lt;li&gt;Café — R$ 3,50&lt;/li&gt;
+      &lt;/ul&gt;
+    &lt;/&gt;
+  );
+}
+
+// app/pedidos/[id]/page.jsx
+export default async function Pedido({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Pedido {id}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>10. Os erros do primeiro servidor</h2>
+<p>Quase todos os problemas de estreia caem em quatro grupos. O primeiro é build ausente: o
+<code>.next</code> não está lá, ou foi gerado no notebook e não foi copiado. O segundo é porta e endereço:
+o app escuta onde o proxy não procura, ou a porta está ocupada por uma instância antiga. O terceiro é
+permissão: o processo roda como um usuário que não pode ler a pasta do projeto. O quarto é firewall: a
+porta 80 está fechada e o site “não existe” para quem vem de fora, mesmo com tudo certo por dentro.</p>
+<p>Existe ainda um quinto, mais sutil, que é o layout raiz. Se o <code>app/layout.jsx</code> devolve uma
+<code>&lt;div&gt;</code> em vez de um documento com <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>,
+o build para: sem essas duas tags o Next não tem onde encaixar a página. É o mesmo erro que você viu no
+começo do guia, reaparecendo no pior momento possível — o do deploy.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria" data-rota="/">
+  <p class="try-task">O build deste app falha no servidor com a mensagem abaixo. Conserte o layout raiz
+  para o documento ter <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>, e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;div className="app"&gt;{children}&lt;/div&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The root layout must contain &lt;html&gt; and &lt;body&gt; tags.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A página abre no servidor e não abre no notebook da Ana</p>
+<p>O <code>curl</code> local devolvia 200, e no navegador da Ana aparecia “não foi possível conectar”. O
+app subiu com o padrão <code>localhost</code>, que só aceita conexões da própria máquina. Para alcançar de
+fora — ou pelo IP da rede — é preciso escutar em <code>0.0.0.0</code>. O sintoma é sempre o mesmo: dentro
+funciona, fora não.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o comando de produção</p>
+<div class="ex-code">$ <input data-answer="PORT">=4000 <input data-answer="HOSTNAME">=0.0.0.0 npm run start</div>
+<p class="ex-dica">Dica: são as duas variáveis que o servidor do Next lê para saber em que porta e em que
+endereço escutar. Sem a segunda, o app aceita conexões apenas da própria máquina.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. O que o <code>next start</code> faz?</p>
+<label><input type="radio" name="q1"> compila o projeto e abre o servidor de desenvolvimento</label>
+<label><input type="radio" name="q1"> gera a pasta <code>out</code> com HTML estático</label>
+<label><input type="radio" name="q1"> serve o build que já está em <code>.next</code>, sem recompilar</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. Por que o nginx fica na frente do Next?</p>
+<label><input type="radio" name="q2"> para o Next não precisar de Node em produção</label>
+<label><input type="radio" name="q2"> para terminar o HTTPS, cachear estáticos e proteger a borda</label>
+<label><input type="radio" name="q2"> porque o Next não sabe responder HTTP sozinho</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. No modo <code>standalone</code>, o que ainda precisa ser copiado à
+mão?</p>
+<label><input type="radio" name="q3"> <code>.next/static</code> e <code>public</code></label>
+<label><input type="radio" name="q3"> a pasta <code>node_modules</code> inteira</label>
+<label><input type="radio" name="q3"> o arquivo <code>next.config.mjs</code>, sempre</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Servidor próprio é o que permite a página depender do pedido, do login, do dado que muda. O
+<code>npm run build</code> grava <code>.next</code> com código de servidor, arquivos de navegador e
+páginas prontas; <code>npm run start</code> serve esse pacote sem recompilar. A porta vem de
+<code>PORT</code> e o endereço de <code>HOSTNAME</code> — use <code>0.0.0.0</code> quando precisar
+alcançar de fora e <code>127.0.0.1</code> quando o nginx estiver na mesma máquina. O nginx fica na frente
+para TLS, cache dos estáticos e limites, e precisa repassar <code>Host</code>,
+<code>X-Forwarded-Proto</code> e <code>X-Real-IP</code>. O certificado sai de graça com o certbot, desde
+que a porta 80 continue aberta para a renovação. O processo é mantido por systemd ou pm2, com
+<code>Restart=always</code> e sem rodar como superusuário. Com <code>output: "standalone"</code> você
+copia só o necessário — lembrando de <code>.next/static</code> e <code>public</code>. E as variáveis
+<code>NEXT_PUBLIC_*</code> são congeladas no build: build de produção com variável de produção. Na
+próxima aula, a mesma coisa dentro de uma imagem: Docker.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

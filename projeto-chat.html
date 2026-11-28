@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat em tempo real | Guia Next.js</title>
+<meta name="description" content="O chat da padaria da Ana em Next.js: sala por rota, lista de mensagens, Server Action para enviar, polling e SSE, hydration da hora e cuidados de produção.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Chat em <span class="hl">tempo real</span></h1>
+<p class="intro">A Ana atende no balcão, a Cláudia cuida do forno e o sobrinho faz as entregas. Os três vivem
+no mesmo grupo de mensagens, e é ali que a padaria funciona: “saiu o pão de queijo”, “a Dona Inês quer duas
+rosquinhas”, “passa aqui na esquina”. O problema é que o grupo é de todo mundo, e o pedido da Dona Inês se
+perde entre figurinhas. Nesta aula a Ana constrói o chat da padaria dentro do site: uma sala por assunto, as
+mensagens guardadas no banco e a tela que se atualiza sozinha quando alguém fala. No caminho ela aprende as
+três formas de “tempo real”, por que a hora da mensagem quebra a página e como a action de envio é quase igual
+à do quadro kanban.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O modelo de dados de um chat: sala, mensagem, autor e hora.</li>
+  <li>Como dar endereço a cada conversa com uma rota dinâmica.</li>
+  <li>As três formas de atualizar sozinho: polling, SSE e WebSocket — e quando usar cada uma.</li>
+  <li>Como enviar mensagem com uma Server Action, sem escrever uma API.</li>
+  <li>Por que a hora calculada no servidor aparece diferente no navegador.</li>
+  <li>O que fazer para a mensagem não duplicar, não sumir e não virar spam.</li>
+</ul>
+</div>
+
+<h2>1. O grupo de mensagens não é um chat da padaria</h2>
+<p>Um grupo de mensagens resolve o problema errado. Ele é ótimo para conversar e péssimo para registrar
+compromisso. Quando a Cláudia escreve “reservei dois pães para a Dona Inês”, essa informação existe por trinta
+segundos e depois é enterrada por trinta figurinhas. Na hora da entrega, ninguém acha. O que a padaria precisa
+não é de mais mensagens: é de mensagens que fiquem no lugar certo, presas ao assunto e ao pedido.</p>
+<p>Chat de verdade tem três propriedades que um grupo não tem. A primeira é <em>endereço</em>: cada conversa
+tem um lugar próprio, e você pode mandar o link para quem precisa. A segunda é <em>histórico</em>: a mensagem
+não desaparece, e quem entra depois lê o que foi combinado. A terceira é <em>presença</em>: dá para saber se
+alguém está ali agora, e avisar na hora em que o pão sai do forno.</p>
+<p>“Tempo real” é o nome que se dá à terceira propriedade, e ele assusta mais do que deveria. Nenhuma das
+técnicas desta aula é mágica: todas fazem a mesma coisa, que é perguntar de novo — ou deixar o servidor
+avisar. O que muda é quem pergunta, de quanto em quanto tempo, e quanta conexão isso custa.</p>
+
+<h2>2. Sala, mensagem, autor, hora</h2>
+<p>Antes da tela, o banco. Uma mensagem precisa de: um texto, um autor, o momento em que foi escrita e a sala
+em que ela vive. A sala pode ser uma tabela ou apenas uma coluna de texto — para a padaria, uma coluna basta.
+O importante é que a sala seja um identificador estável, como <code>balcao</code> ou
+<code>encomendas</code>, e não o título bonito que aparece no topo.</p>
+<p>O autor costuma ser o campo mais delicado. Guarde o <code>id</code> de quem escreveu, não o nome. Nome
+muda: o sobrinho da Ana assina “João” hoje e “Joãozinho” amanhã. Se o nome estiver copiado em cada mensagem,
+o histórico vira uma colcha de retalhos. Com o <code>id</code>, você junta com a tabela de pessoas e o
+histórico inteiro se atualiza de uma vez.</p>
+
+<dl class="anatomy">
+<dt>mensagens: uma lista</dt>
+<dd>Cada linha é uma mensagem: <code>id</code>, <code>sala</code>, <code>autorId</code>, <code>texto</code> e
+<code>criadaEm</code>. A tela recebe a lista já ordenada pela hora, do mais antigo para o mais novo.</dd>
+<dt>sala</dt>
+<dd>O identificador do assunto: <code>balcao</code>, <code>forno</code>, <code>entregas</code>. É o que vira
+pedaço da URL e o que separa uma conversa da outra.</dd>
+<dt>autorId</dt>
+<dd>Quem escreveu, por referência. O nome e a foto vêm da tabela de pessoas; a mensagem guarda só o
+ponteiro.</dd>
+<dt>criadaEm</dt>
+<dd>A hora em que a mensagem nasceu, gravada pelo servidor. Nunca aceite a hora que o navegador manda: o
+relógio do celular do sobrinho está sempre errado.</dd>
+<dt>id</dt>
+<dd>Único e estável. É a <code>key</code> da lista e o que impede a mesma mensagem de aparecer duas vezes
+quando a tela atualiza.</dd>
+</dl>
+
+<p>A caixa abaixo desenha a conversa a partir dessa lista. Repare que só a primeira mensagem aparece: o componente
+pegou <code>mensagens[0]</code> e esqueceu o resto. Sua missão é mostrar a conversa inteira, na ordem em que
+foi escrita.</p>
+
+<div class="trynext" data-goal="texto:Já saiu do forno;;texto:Reservei 2 pães">
+  <p class="try-task">Só a primeira mensagem da conversa aparece na tela. Percorra a lista inteira com
+  <code>map</code>, dê a cada <code>&lt;li&gt;</code> a <code>key</code> do <code>id</code> e mostre autor e
+  texto. As três mensagens têm de aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/chat/page.jsx
+const mensagens = [
+  { id: 1, autor: "Ana", texto: "Bom dia! O forno já está quente.", hora: "09:02" },
+  { id: 2, autor: "Cláudia", texto: "Já saiu do forno o pão de queijo?", hora: "09:05" },
+  { id: 3, autor: "Ana", texto: "Reservei 2 pães para você.", hora: "09:07" }
+];
+
+export default function Chat() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Chat da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        &lt;li&gt;{mensagens[0].autor}: {mensagens[0].texto}&lt;/li&gt;
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /chat
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /chat ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Chat da padaria&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Ana: Bom dia! O forno já está quente.&lt;/li&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/chat/page.jsx
+const mensagens = [
+  { id: 1, autor: "Ana", texto: "Bom dia! O forno já está quente.", hora: "09:02" },
+  { id: 2, autor: "Cláudia", texto: "Já saiu do forno o pão de queijo?", hora: "09:05" },
+  { id: 3, autor: "Ana", texto: "Reservei 2 pães para você.", hora: "09:07" }
+];
+
+export default function Chat() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Chat da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {mensagens.map((m) =&gt; (
+          &lt;li key={m.id}&gt;{m.autor}: {m.texto}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Se você rodar a solução e olhar o HTML, vai ver as três <code>&lt;li&gt;</code> já montadas no servidor. Isso
+é o que faz um chat de Next.js ser diferente de um chat de React puro: a primeira tela chega pronta, com
+histórico e tudo. Quem abre o link no celular com internet ruim vê a conversa antes de qualquer JavaScript
+carregar. A parte “tempo real” é uma camada em cima dessa base, não um substituto dela.</p>
+
+<h2>3. Cada conversa tem endereço</h2>
+<p>Uma pasta chamada <code>[sala]</code> dentro de <code>app/chat</code> cria a rota
+<code>/chat/[sala]</code>. O valor digitado chega no componente em <code>params</code>, e no Next 16 ele chega
+como promessa — você desembrulha com <code>await</code>. A tabela de rotas mostra o formato com colchetes, não
+o valor: é o molde, não a peça.</p>
+<pre class="term">$ npm run build
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /chat
+└ ƒ /chat/[sala]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>Repare no <code>ƒ</code> ao lado de <code>/chat/[sala]</code>. Aquele símbolo diz que a página é montada a
+cada pedido, porque a sala só se conhece na hora. É exatamente o que você quer num chat: duas pessoas em
+salas diferentes precisam de HTMLs diferentes, e nenhum deles pode ser guardado no build.</p>
+<p>Um detalhe de organização que economiza muita dor: a sala não é o nome do cliente. Se a Ana criar uma sala
+por cliente, o endereço vira <code>/chat/dona-ines</code> e o link passa a expor quem compra na padaria. Use
+identificadores opacos (<code>/chat/s-8f3a</code>) quando a conversa for privada, e deixe o nome bonito só no
+título da tela.</p>
+<p>A caixa abaixo tem a sala pela metade: a página responde em <code>/chat/balcao</code>, mas escreve só
+“Chat”. Faça o nome da sala aparecer no título.</p>
+
+<div class="trynext" data-goal="texto:Chat: balcao;;rota:/chat/[sala]" data-rota="/chat/balcao">
+  <p class="try-task">A caixa abre em <code>/chat/balcao</code> e a página ignora o parâmetro. Receba
+  <code>params</code>, desembrulhe com <code>await</code> e mostre <code>Chat: balcao</code> no título.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/chat/[sala]/page.jsx
+export default async function Sala() {
+  return &lt;h1&gt;Chat&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /chat/[sala]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /chat/[sala] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Chat&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/chat/[sala]/page.jsx
+export default async function Sala({ params }) {
+  const { sala } = await params;
+  return &lt;h1&gt;Chat: {sala}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>4. Três jeitos de ficar em tempo real</h2>
+<p>Existem três técnicas, e elas se distinguem por uma pergunta só: quem toma a iniciativa de perguntar se há
+novidade? No <strong>polling</strong>, o navegador pergunta de tempos em tempos. No <strong>SSE</strong>
+(<em>Server-Sent Events</em>), o navegador abre uma conexão e o servidor empurra as novidades por ela. No
+<strong>WebSocket</strong>, os dois lados falam pela mesma conexão, em qualquer direção, a qualquer
+momento.</p>
+<p>Para a padaria, o polling é quase sempre suficiente e é o mais simples de escrever: uma chamada
+<code>fetch</code> a cada três segundos, e a tela troca a lista. Custa pouco, funciona em qualquer hospedagem
+e não precisa de servidor especial. O defeito é o atraso: a mensagem pode demorar até o intervalo para
+aparecer, e cada navegador aberto faz uma pergunta por intervalo, mesmo quando ninguém está falando.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Técnica</th><th>Quem inicia</th><th>Atraso típico</th><th>Custo</th></tr></thead>
+<tbody>
+<tr><td>polling</td><td>o navegador, a cada N segundos</td><td>até N segundos</td><td>uma requisição por cliente por intervalo</td></tr>
+<tr><td>SSE</td><td>o servidor, quando tem novidade</td><td>quase nenhum</td><td>uma conexão aberta por cliente</td></tr>
+<tr><td>WebSocket</td><td>os dois lados</td><td>quase nenhum</td><td>uma conexão persistente, com estado no servidor</td></tr>
+<tr><td>Server Action + revalidate</td><td>o formulário de envio</td><td>nenhum para quem envia</td><td>nada além do POST normal</td></tr>
+</tbody>
+</table>
+</div>
+<p>O SSE é o meio-termo que o Next favorece: você escreve um <em>Route Handler</em> que devolve um
+<code>ReadableStream</code>, e o navegador escuta com <code>EventSource</code>. Uma direção só (servidor para
+o navegador), que é exatamente o que um mural de mensagens precisa. O envio continua sendo um
+<code>POST</code> comum, com Server Action.</p>
+<p>O WebSocket só vale quando há muita interação nos dois sentidos: digitação em tempo real, jogos, edição
+colaborativa. Ele exige um servidor que mantenha a conexão viva, o que não combina com funções serverless.
+Escolher WebSocket para um chat de padaria é começar pelo telhado.</p>
+
+<h2>5. Enviar mensagem com uma Server Action</h2>
+<p>O envio é a parte que todo mundo erra ao começar: aparece um <code>onSubmit</code>, um
+<code>preventDefault</code>, um <code>fetch</code>, uma API, um estado de erro. Na padaria, nada disso é
+necessário. Um <code>&lt;form&gt;</code> com <code>action={enviarMensagem}</code> faz o trabalho, e a função
+mora num arquivo com <code>"use server"</code> na primeira linha.</p>
+<pre class="term">$ cat app/chat/actions.js
+
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { auth } from "@/lib/auth";
+import { db } from "@/lib/banco";
+
+export async function enviarMensagem(formData) {
+  const sessao = await auth();
+  if (!sessao) return { erro: "entre para falar" };
+
+  const sala = String(formData.get("sala"));
+  const texto = String(formData.get("texto")).trim().slice(0, 500);
+  if (!texto) return { erro: "mensagem vazia" };
+
+  await db.mensagem.create({
+    data: { sala, texto, autorId: sessao.user.id, criadaEm: new Date() }
+  });
+
+  revalidatePath("/chat/" + sala);
+}
+
+ POST /chat/balcao 200 in 61ms
+  ação enviarMensagem: sala balcao, 24 caracteres
+</pre>
+<p>Três linhas fazem todo o trabalho de segurança: a sessão é conferida no servidor, o texto é aparado e
+limitado a 500 caracteres, e a hora vem do servidor. Nada disso pode ficar no navegador, porque o navegador
+manda o que quiser. Se você confiar no <code>maxlength</code> do HTML, alguém manda 2 MB de texto e seu banco
+chora.</p>
+<p>O <code>revalidatePath</code> no fim é o que faz a mensagem aparecer para quem enviou. Sem ele, o banco
+tem a mensagem e a tela mostra a lista velha — o mesmo problema do cartão que “volta” no kanban. A diferença é
+que aqui a revalidação é por sala: <code>/chat/balcao</code> e <code>/chat/forno</code> são caminhos
+diferentes, e só o que mudou precisa ser refeito.</p>
+<p>Para o envio ficar confortável, dois enfeites: limpar o campo depois de enviar (com uma action que
+redireciona ou com <code>useRef</code>) e mostrar “enviando…” enquanto o POST não volta (com
+<code>useFormStatus</code> num componente filho do formulário — ele não funciona no mesmo componente que tem a
+tag <code>&lt;form&gt;</code>).</p>
+
+<h2>6. O componente de cliente e a hora que quebra a página</h2>
+<p>Alguma coisa no chat precisa rodar no navegador: o campo que guarda o texto enquanto a pessoa digita, o
+botão que rola até o fim, o intervalo que busca novidades. Esses arquivos começam com <code>"use client"</code>
+na primeira linha e ganham estado, eventos e efeitos. Todo o resto — a lista de mensagens, o cabeçalho, o
+histórico — pode continuar no servidor.</p>
+<p>A divisão certa é: servidor desenha o que é dado; cliente cuida do que é interação. Um chat que joga a
+lista inteira para o cliente está baixando histórico no celular de quem só queria ver se o pão saiu.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Peça do chat</th><th>Onde mora</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>lista de mensagens</td><td>Server Component</td><td>é dado do banco; chega pronto no HTML</td></tr>
+<tr><td>cabeçalho da sala</td><td>Server Component</td><td>depende de <code>params</code>, não de clique</td></tr>
+<tr><td>campo de texto e botão enviar</td><td>Client Component</td><td>precisa de estado enquanto a pessoa digita</td></tr>
+<tr><td>intervalo de atualização</td><td>Client Component</td><td><code>useEffect</code> só roda no navegador</td></tr>
+<tr><td>validação e gravação</td><td>Server Action</td><td>o navegador não pode decidir nem gravar</td></tr>
+</tbody>
+</table>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“Text content does not match server-rendered HTML”</p>
+<p>Você mostrou <code>new Date().toLocaleTimeString()</code> na lista. O servidor gerou “09:07:12” e o
+navegador, meio segundo depois, gerou “09:07:13”. O React compara os dois, encontra diferença e reclama de
+<i>hydration mismatch</i>. A regra: hora de mensagem vem do banco e é formatada com fuso fixo; hora “agora”
+só aparece dentro de um componente de cliente, depois da montagem.</p>
+</div>
+<p>A caixa abaixo mostra o problema na prática, em miniatura. Cada mensagem tem um horário ISO, e existe uma
+constante <code>agora</code> — no servidor de verdade, ela viria do banco. A função <code>desde</code> deveria
+transformar o horário em “há 2 min”, mas está devolvendo o texto cru. Conserte.</p>
+
+<div class="trynext" data-goal="texto:há 2 min;;texto:há 5 min">
+  <p class="try-task">A lista mostra o horário ISO cru. Complete a função <code>desde</code> para devolver
+  quantos minutos se passaram desde <code>agora</code>, no formato <code>há N min</code>. Com o
+  <code>agora</code> fixo da caixa, as duas mensagens ficam em “há 2 min” e “há 5 min”.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/chat/page.jsx
+const agora = new Date("2025-03-10T09:07:00");
+
+const mensagens = [
+  { id: 1, autor: "Cláudia", texto: "Já saiu do forno!", hora: "2025-03-10T09:05:00" },
+  { id: 2, autor: "Ana", texto: "Bom dia!", hora: "2025-03-10T09:02:00" }
+];
+
+function desde(iso) {
+  return iso;
+}
+
+export default function Chat() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Chat da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {mensagens.map((m) =&gt; (
+          &lt;li key={m.id}&gt;{m.autor}: {m.texto} — &lt;time&gt;{desde(m.hora)}&lt;/time&gt;&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /chat
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /chat ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Chat da padaria&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Cláudia: Já saiu do forno! — &lt;time&gt;2025-03-10T09:05:00&lt;/time&gt;&lt;/li&gt;&lt;li&gt;Ana: Bom dia! — &lt;time&gt;2025-03-10T09:02:00&lt;/time&gt;&lt;/li&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/chat/page.jsx
+const agora = new Date("2025-03-10T09:07:00");
+
+const mensagens = [
+  { id: 1, autor: "Cláudia", texto: "Já saiu do forno!", hora: "2025-03-10T09:05:00" },
+  { id: 2, autor: "Ana", texto: "Bom dia!", hora: "2025-03-10T09:02:00" }
+];
+
+function desde(iso) {
+  const minutos = Math.round((agora - new Date(iso)) / 60000);
+  return "há " + minutos + " min";
+}
+
+export default function Chat() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Chat da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {mensagens.map((m) =&gt; (
+          &lt;li key={m.id}&gt;{m.autor}: {m.texto} — &lt;time&gt;{desde(m.hora)}&lt;/time&gt;&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare que a função é pura: recebe um texto de data, compara com uma constante e devolve uma frase. Não
+consulta o relógio do computador, não depende de fuso, não muda entre servidor e navegador. Essa é a receita
+para escapar do <i>hydration mismatch</i>: se o valor depende do tempo, receba o tempo como dado; não o leia
+escondido.</p>
+<p>O elemento <code>&lt;time&gt;</code> não é enfeite. Ele diz ao navegador e aos leitores de tela que ali
+dentro há uma data. Com o atributo <code>dateTime</code> preenchido, robôs de busca e extensões entendem o
+formato; com o texto “há 2 min” visível, a pessoa entende. Cada um lê o que precisa.</p>
+
+<h2>7. O intervalo que busca novidades</h2>
+<p>Falta a parte que faz a tela se mexer sozinha. No polling, um componente de cliente chama uma função do
+servidor de tempos em tempos e atualiza o estado. No App Router, esse “chamar de novo” costuma ser
+<code>router.refresh()</code>: ele pede o HTML atualizado da rota, sem perder o que a pessoa digitou e sem
+recarregar a página inteira.</p>
+
+<dl class="anatomy">
+<dt>"use client"</dt>
+<dd>A primeira linha do arquivo. Sem ela, <code>useEffect</code> e <code>useState</code> dão erro: hook só
+existe no navegador, e por padrão todo componente do App Router roda no servidor.</dd>
+<dt>useEffect</dt>
+<dd>A função que roda depois da montagem. É aqui que o intervalo nasce — nunca no corpo do componente, que
+executa a cada renderização e criaria um intervalo novo por desenho.</dd>
+<dt>setInterval(..., 3000)</dt>
+<dd>O coração do polling: a cada três segundos, alguma coisa acontece. O valor é uma escolha de produto:
+menos de dois segundos irrita o servidor; mais de dez, o chat parece quebrado.</dd>
+<dt>router.refresh()</dt>
+<dd>Pede ao Next o HTML atualizado da rota atual, reaproveitando o estado do cliente. É o primo educado do
+<code>location.reload()</code>, que jogaria fora o texto que a pessoa está digitando.</dd>
+<dt>return () =&gt; clearInterval(id)</dt>
+<dd>A limpeza. Sem ela, o intervalo continua rodando depois que o componente sai da tela e você acumula
+pedidos fantasma. Todo efeito que abre algo precisa fechar.</dd>
+</dl>
+<pre class="term">"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+
+export function Atualizador({ sala }) {
+  const router = useRouter();
+  const [ativo, setAtivo] = useState(true);
+
+  useEffect(() =&gt; {
+    if (!ativo) return;
+    const id = setInterval(() =&gt; router.refresh(), 3000);
+    return () =&gt; clearInterval(id);
+  }, [ativo, router]);
+
+  return (
+    &lt;button type="button" onClick={() =&gt; setAtivo(!ativo)}&gt;
+      {ativo ? "pausar" : "retomar"}
+    &lt;/button&gt;
+  );
+}
+</pre>
+<p>O <code>return () =&gt; clearInterval(id)</code> é a linha mais importante do bloco. Um
+<code>setInterval</code> sem limpeza continua rodando depois que o componente sai da tela, e você acaba com
+dez intervalos perguntando a mesma coisa. O React chama essa função de limpeza quando o componente desmonta ou
+quando uma dependência muda — é o par obrigatório de todo <code>useEffect</code>.</p>
+<p>Duas armadilhas de navegador para conhecer desde já. Em aba escondida, o navegador reduz a frequência dos
+timers: se a Ana trocar de aba e voltar, a mensagem aparece no próximo intervalo. E
+<code>router.refresh()</code> não preserva a rolagem por conta própria — guarde a posição e role de volta, ou
+use <code>scrollIntoView</code> no último item.</p>
+<p>Se o polling ficar caro, troque por SSE sem mexer no envio: o formulário continua sendo uma action, e o
+mural passa a escutar um <em>Route Handler</em> que devolve <code>text/event-stream</code>. O que muda é só
+quem conta as novidades — o navegador deixa de perguntar e passa a ouvir.</p>
+
+<h2>8. A mensagem que aparece duas vezes</h2>
+<p>Todo chat em construção passa por isso: a pessoa envia, a mensagem aparece, e três segundos depois aparece
+de novo. Não é bug do banco. É que existem duas fontes dizendo a mesma coisa: a lista que você atualizou na
+mão (a resposta da action) e a lista que o servidor manda no próximo refresh. As duas se somam.</p>
+<p>A cura é ter uma fonte só. Depois de enviar, deixe o servidor mandar a versão boa: a action grava e
+revalida, o refresh traz a lista com chave única, e a tela desenha. Se você quiser a sensação de rapidez do
+envio otimista, use <code>useOptimistic</code> com a chave do <code>id</code> temporário — e remova o
+temporário quando a versão definitiva chegar. Sem chave, não existe reconciliação: existe duplicata.</p>
+<div class="cenario">
+<p class="cen-titulo">Duas mensagens iguais, com ids iguais</p>
+<p>Você usou <code>key={i}</code>, o índice da lista. Quando chega mensagem nova no topo (ou a lista é
+reordenada), todos os índices mudam, o React recria os itens e o campo de texto perde o foco no meio da
+digitação. Troque por <code>key={m.id}</code>: o <code>id</code> do banco é estável, o índice não é.</p>
+</div>
+<p>Outro clássico é a mensagem que some. Acontece quando a consulta tem <code>limit</code> e a ordenação está
+errada: o banco devolve as dez primeiras por ordem crescente, e as novas ficam de fora. A consulta certa pega
+as dez mais recentes (<code>orderBy: { criadaEm: "desc" }</code>, <code>take: 10</code>) e a tela inverte
+para mostrar do mais antigo ao mais novo.</p>
+
+<h2>9. Erros comuns e o que cada um quer dizer</h2>
+<p>Os erros de chat raramente são de sintaxe. Eles são de estado, de ordem e de permissão. A tabela abaixo
+junta os que aparecem em toda primeira versão, com o sintoma que a pessoa vê e o conserto do lado do
+servidor.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Causa provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>a mensagem enviada não aparece</td><td>falta <code>revalidatePath</code> na action</td><td>revalidar o caminho da sala</td></tr>
+<tr><td>aparece duas vezes</td><td>envio otimista somado ao refresh</td><td>uma fonte só, com <code>key</code> estável</td></tr>
+<tr><td>o campo perde o foco</td><td><code>key</code> é o índice da lista</td><td><code>key={m.id}</code></td></tr>
+<tr><td>“Text content does not match”</td><td>hora calculada nos dois lados</td><td>hora vem do banco, fuso fixo</td></tr>
+<tr><td>qualquer pessoa entra em qualquer sala</td><td>a sala é só um texto na URL</td><td>conferir a sessão e o vínculo com a sala</td></tr>
+</tbody>
+</table>
+</div>
+<p>O último item merece atenção dobrada. Uma sala privada não é uma sala com nome difícil: é uma sala em que
+o servidor confere, a cada pedido, se aquela pessoa pode ler. Se a checagem está só no componente — “se não
+for da equipe, esconda o botão” — o HTML continua sendo enviado, e qualquer um lê o histórico com um
+<code>curl</code>. Autorização mora no servidor, sempre.</p>
+<div class="cenario">
+<p class="cen-titulo">O chat aberto depois da festa</p>
+<p>Um robô descobre o formulário e manda 4 mil mensagens em uma hora. O banco enche, a página fica lenta e a
+Ana perde o histórico bom no meio do lixo. Duas defesas resolvem 90%: limite de tamanho do texto (500
+caracteres) e limite de frequência por pessoa, conferido no servidor — por exemplo, no máximo uma mensagem a
+cada dois segundos. Nada disso é opcional em produção; é a diferença entre um chat e um mural de spam.</p>
+</div>
+<p>Erro de permissão também tem cara certa: quem não está logado é redirecionado para a entrada
+(<code>redirect("/entrar")</code>), e quem está logado mas não pode ver aquela sala recebe
+<code>notFound()</code>. Devolver 404 em vez de 403 é decisão de produto: não confirmamos que a sala existe
+para quem não tem direito a ela.</p>
+
+<h2>10. O que separa um chat de brinquedo de um chat de verdade</h2>
+<p>Com a lista, a rota, o envio e o intervalo, o chat da padaria funciona. O que falta é o conjunto de
+detalhes que ninguém nota quando está bem feito e todo mundo nota quando falta.</p>
+<p>Acessibilidade primeiro: a lista de mensagens precisa de <code>aria-live="polite"</code> para que o leitor
+de tela anuncie a mensagem nova, e cada mensagem precisa de autor legível por extenso, não só um avatar.
+Contraste, foco visível e o campo com <code>&lt;label&gt;</code> completam o básico.</p>
+<p>Depois, a leitura: paginação ou rolagem infinita no histórico. Um chat de dois anos não pode despejar 40
+mil mensagens na primeira tela. Carregue as últimas 50 e ofereça “ver mais antigas” — no servidor, com
+<code>take</code> e <code>skip</code>, não no navegador.</p>
+<p>Por fim, o que a Ana mais vai usar: notificação. A mensagem que chega quando ninguém olha a tela precisa de
+aviso — um contador no título, um resumo por e-mail no fim do dia. Sem isso, o chat vira uma caixa que ninguém
+abre.</p>
+<p>E existe a decisão mais difícil: quanto tempo guardar. Histórico para sempre é caro e assustador; histórico
+de sete dias é barato e inútil quando a Dona Inês pergunta da encomenda do mês passado. Na dúvida, separe
+mensagem de <em>registro</em>: a conversa expira, mas o pedido aprovado fica. O chat é para combinar; o pedido
+é para cumprir.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o envio da mensagem</p>
+<div class="ex-code">"use server";
+
+import { revalidatePath } from "next/cache";
+
+export async function enviarMensagem(formData) {
+  const sala = String(formData.get("sala"));
+  const texto = String(<input data-answer="formData.get(&quot;texto&quot;)|formData.get('texto')">).trim();
+  if (!texto) return { erro: "mensagem vazia" };
+  await db.mensagem.create({ data: { sala, texto } });
+  <input data-answer="revalidatePath(&quot;/chat/&quot; + sala)|revalidatePath('/chat/' + sala)">;
+}</div>
+<p class="ex-dica">Dica: leia o campo <code>texto</code> do <code>FormData</code> e, no fim, revalide o
+caminho daquela sala. O caminho é montado com <code>"/chat/"</code> mais o valor de <code>sala</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual técnica faz o servidor empurrar novidades por uma
+conexão aberta, em uma direção só?</p>
+<label><input type="radio" name="q1"> polling com <code>setInterval</code></label>
+<label><input type="radio" name="q1"> SSE, com <code>EventSource</code> e um <code>ReadableStream</code></label>
+<label><input type="radio" name="q1"> WebSocket com biblioteca de servidor</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. A mensagem enviada não aparece até você recarregar a
+página. O que falta?</p>
+<label><input type="radio" name="q2"> um <code>onSubmit</code> com <code>preventDefault</code></label>
+<label><input type="radio" name="q2"> trocar o <code>&lt;form&gt;</code> por <code>fetch</code></label>
+<label><input type="radio" name="q2"> <code>revalidatePath</code> do caminho da sala na action</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Por que <code>key={i}</code> é má ideia numa lista de
+mensagens?</p>
+<label><input type="radio" name="q3"> porque o índice muda quando a lista é reordenada ou cresce</label>
+<label><input type="radio" name="q3"> porque o React proíbe números na prop <code>key</code></label>
+<label><input type="radio" name="q3"> porque o índice não pode vir de um <code>map</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Chat começa no banco: mensagem com sala, autor, texto e hora gravada pelo servidor. A sala vira rota com
+<code>app/chat/[sala]/page.jsx</code>, e o valor chega em <code>params</code>, que no Next 16 é promessa —
+desembrulhe com <code>await</code>. O envio é uma Server Action chamada pelo <code>action</code> do
+formulário, com sessão conferida, texto limitado e <code>revalidatePath</code> no fim. Para a tela se mexer
+sozinha, escolha entre polling, SSE e WebSocket, nessa ordem de simplicidade. A hora da mensagem vem do banco
+e é formatada com fuso fixo, ou você ganha um <i>hydration mismatch</i>. A <code>key</code> é o
+<code>id</code>, nunca o índice. E o que separa o brinquedo do produto é o que não aparece: autorização no
+servidor, limite de frequência, histórico paginado e um aviso para quem não está com a tela aberta. Na próxima
+aula a padaria ganha um site de documentação — o lugar onde tudo isso que você aprendeu fica escrito para os
+outros lerem.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

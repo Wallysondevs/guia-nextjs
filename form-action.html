@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>form action | Guia Next.js</title>
+<meta name="description" content="O action do formulário no Next.js: quando recebe uma URL e quando recebe uma função, o method que muda o destino dos dados, o name de cada campo e o HTML que chega ao navegador.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><code>form</code> <span class="hl">action</span></h1>
+<p class="intro">O formulário da padaria precisa saber para onde mandar o pedido. Nesta aula a Ana olha o
+atributo <code>action</code> por dentro: as duas coisas que ele aceita — uma URL e uma função —, o
+<code>method</code> que decide se os dados vão na URL ou no corpo, o <code>name</code> de cada campo sem o
+qual nada viaja, e o HTML que o Next entrega ao navegador quando o destino é uma Server Action. É a aula
+que transforma o formulário em algo que funciona mesmo com o JavaScript desligado.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que o atributo <code>action</code> faz e quais valores ele aceita.</li>
+  <li>Por que <code>method="post"</code> é a escolha padrão para gravar dados.</li>
+  <li>O que acontece com um formulário que não tem <code>action</code> nenhum.</li>
+  <li>Como um Route Handler recebe o formulário — com <code>formData()</code>, nunca com <code>json()</code>.</li>
+  <li>O que o Next coloca no HTML quando o <code>action</code> é uma função.</li>
+  <li>Quais atributos fazem o envio funcionar sem JavaScript.</li>
+</ul>
+</div>
+
+<h2>1. O atributo mais antigo do formulário</h2>
+<p>A tag <code>&lt;form&gt;</code> existe desde os primeiros anos da web, e o atributo <code>action</code>
+existe junto com ela. Ele responde a uma pergunta simples: quando alguém apertar o botão, para onde o
+navegador manda os dados? O valor é um endereço. O navegador monta um pedido HTTP com os campos e entrega
+nesse endereço, e a página que responde é o que o visitante vê depois.</p>
+<p>O Next.js não inventou nada disso; ele usa o que o navegador já sabe fazer. A diferença é que o
+<code>action</code> ganhou um segundo tipo de valor: além da URL, ele aceita uma função. Quando é URL, o
+navegador faz o trabalho sozinho. Quando é função, o Next transforma essa função em um endereço especial e
+coloca um campo escondido no formulário para dizer qual função chamar. Nos dois casos, o resultado é o
+mesmo para o visitante: ele preenche, aperta e vê a resposta.</p>
+<p>Essa continuidade é a razão de a aula existir. Quem aprende só o lado React acha que formulário é
+<code>onSubmit</code> com <code>preventDefault</code>. No App Router, o caminho mais curto — e o que
+funciona sem JavaScript — é deixar o navegador enviar, com <code>action</code> e <code>method</code> no
+lugar certo.</p>
+
+<h2>2. As duas caras do <code>action</code></h2>
+<p>A escolha entre URL e função não é estética: muda quem responde. Com URL, quem responde é uma rota que
+você escreveu — um Route Handler em <code>app/produtos/route.js</code>, por exemplo. Com função, quem
+responde é a Server Action marcada com <code>"use server"</code>. As duas formas recebem os campos; o que
+muda é o formato da resposta e o tanto de código que você escreve.</p>
+<pre class="syntax">// 1. uma URL: quem recebe é o Route Handler de /produtos
+&lt;form action="/produtos" method="post"&gt;
+
+// 2. uma função: quem recebe é a Server Action
+&lt;form action={cadastrar}&gt;</pre>
+<p>Repare nas aspas. A URL é uma string entre aspas; a função vai entre chaves, como qualquer expressão
+JSX. Trocar uma pela outra é o erro de digitação mais comum desta aula, e o sintoma é diferente em cada
+direção: <code>action="cadastrar"</code> manda o navegador tentar abrir a página <code>/cadastrar</code>,
+que provavelmente não existe; <code>action={"/produtos"}</code> funciona, mas só por sorte, porque o valor
+da expressão é a string.</p>
+
+<dl class="anatomy">
+<dt>action="/produtos"</dt>
+<dd>String: o navegador envia o formulário para esse caminho do seu site. Quem responde é um Route
+Handler (ou uma página, se for o caso).</dd>
+<dt>action={cadastrar}</dt>
+<dd>Função: o Next gera um endereço interno e chama a Server Action. O formulário continua funcionando sem
+JavaScript.</dd>
+<dt>method="post"</dt>
+<dd>Os campos viajam no corpo do pedido. Não aparecem na URL, no histórico nem no log do servidor.</dd>
+<dt>method="get"</dt>
+<dd>Os campos viram parte da URL, depois do <code>?</code>. Serve para busca e filtro, nunca para
+senha.</dd>
+<dt>name="nome"</dt>
+<dd>O nome do campo no envio. Sem <code>name</code>, o campo existe na tela e não viaja — é o erro mais
+silencioso do formulário.</dd>
+<dt>type="submit"</dt>
+<dd>O botão que dispara o envio. Precisa estar dentro do <code>&lt;form&gt;</code>.</dd>
+<dt>required</dt>
+<dd>Validação do navegador antes do envio. Ajuda, mas não substitui a conferência no servidor.</dd>
+</dl>
+
+<h2>3. <code>method</code>: a URL ou o corpo</h2>
+<p>O <code>method</code> decide onde os dados ficam. No <code>get</code>, o navegador monta
+<code>/produtos?nome=P%C3%A3o+de+queijo&amp;preco=12</code> e pede essa URL. No <code>post</code>, o
+navegador pede <code>/produtos</code> e manda os campos no corpo do pedido. A diferença parece técnica e é
+prática: no <code>get</code>, tudo que o visitante digitou fica visível no endereço.</p>
+<p>Isso tem três consequências que aparecem no mundo real. A primeira é o histórico: a URL fica salva no
+navegador. A segunda é o log: o servidor registra a URL inteira, e o preço do pedido entra no arquivo de
+log. A terceira é o compartilhamento: quem copia o endereço e cola no WhatsApp manda junto o que estava
+digitado. Nada disso acontece com <code>post</code>.</p>
+<p>Então quando usar <code>get</code>? Quando o formulário é uma busca ou um filtro, e você quer que o
+resultado tenha endereço próprio — a lista filtrada de produtos é um bom exemplo, porque o visitante pode
+salvar o link. E <code>post</code>? Sempre que houver gravação, login, senha, preço ou qualquer coisa que
+não deva viver numa URL.</p>
+
+<p>O terminal de desenvolvimento mostra a diferença sem precisar de inspetor. Na versão com
+<code>get</code>, a URL inteira aparece na linha do <code>GET</code>, com os campos codificados. Na versão
+com <code>post</code>, a linha mostra só o caminho e o código <code>303</code> que redireciona depois da
+gravação.</p>
+<pre class="term">$ npm run dev
+
+ GET /produtos?nome=P%C3%A3o+de+queijo&amp;preco=12 200 in 44ms
+ GET /produtos 200 in 31ms
+
+ POST /produtos 303 in 52ms
+ GET /produtos 200 in 28ms
+</pre>
+<p>Repare na segunda dupla de linhas: o <code>POST</code> responde <code>303</code> e o navegador pede a
+lista em seguida, com um <code>GET</code> limpo. É esse pulo que evita o “deseja reenviar o formulário?”
+ao recarregar a página. Sem o <code>303</code>, o <code>F5</code> repete o pedido — e o pão é cadastrado
+duas vezes.</p>
+
+<h2>4. <code>action</code> com URL: quem recebe é um Route Handler</h2>
+<p>Quando o <code>action</code> é uma URL, o Next trata o envio como qualquer requisição HTTP. O destino
+precisa existir: um Route Handler no caminho indicado, com a função do método certo. Se o formulário usa
+<code>method="post"</code>, o arquivo precisa exportar <code>POST</code>. Se o caminho não existe, o
+visitante recebe 404 depois de preencher tudo — o pior momento possível para descobrir um erro de
+digitação.</p>
+<pre class="syntax">// app/produtos/route.js
+export async function POST(request) {
+  const dados = await request.formData();
+  const nome = dados.get("nome");
+  await consultar("insert into produtos (nome) values ($1)", [nome]);
+  return Response.redirect(new URL("/produtos", request.url), 303);
+}</pre>
+<p>Duas linhas desse arquivo merecem destaque. <code>request.formData()</code> é o leitor de formulário:
+devolve um objeto com <code>get</code> e <code>getAll</code>, igual ao que a Server Action recebe. E o
+<code>303</code> do <code>redirect</code> é o código que faz o navegador trocar o <code>POST</code> por um
+<code>GET</code> na página de destino — sem ele, recarregar a página reenvia o formulário, e o produto é
+cadastrado duas vezes.</p>
+<p>A caixa abaixo é o formulário mais simples que existe, e ele tem dois defeitos: não diz o método e não
+dá nome ao campo. Rode primeiro para ver o HTML que sai, conserte os dois e rode de novo.</p>
+
+<div class="trynext" data-goal="texto:method=&quot;post&quot;;;texto:name=&quot;nome&quot;">
+  <p class="try-task">Sem <code>method</code>, o formulário envia por <code>GET</code> e o nome do pão
+  aparece na URL. E o campo está sem <code>name</code>, então nem viaja. Acrescente
+  <code>method="post"</code> ao formulário e <code>name="nome"</code> ao campo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;form action="/produtos"&gt;
+      &lt;input type="text" placeholder="nome do pão" /&gt;
+      &lt;button type="submit"&gt;Cadastrar&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form action="/produtos"&gt;&lt;input type="text" placeholder="nome do pão"/&gt;&lt;button type="submit"&gt;Cadastrar&lt;/button&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;form action="/produtos" method="post"&gt;
+      &lt;input type="text" name="nome" placeholder="nome do pão" /&gt;
+      &lt;button type="submit"&gt;Cadastrar&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. O leitor certo: <code>formData()</code>, não <code>json()</code></h2>
+<p>Um formulário HTML não manda JSON. Ele manda <code>application/x-www-form-urlencoded</code> (o padrão)
+ou <code>multipart/form-data</code> (com arquivo). Quem tenta ler com <code>await request.json()</code>
+recebe um erro de sintaxe, porque o corpo é <code>nome=P%C3%A3o+de+queijo</code>, e não
+<code>{"nome":"Pão de queijo"}</code>. Parece óbvio escrito assim, e ainda assim acontece toda semana.</p>
+<p>A regra é: veio de <code>&lt;form&gt;</code>, leia com <code>formData()</code>. Veio de
+<code>fetch</code> com <code>JSON.stringify</code>, leia com <code>json()</code>. Misturar os dois é o que
+produz o erro <em>“Unexpected token 'n', "nome=Pão" is not valid JSON”</em> — uma mensagem que assusta e
+que só quer dizer “isto não é JSON”.</p>
+
+<div class="trynext" data-goal="texto:Recebido: Pão de queijo">
+  <p class="try-task">O Route Handler da caixa tenta ler o formulário como JSON e cai no
+  <code>catch</code>. Troque a leitura por <code>await pedido.formData()</code>, leia o campo
+  <code>nome</code> com <code>get</code> e devolva a mensagem “Recebido: Pão de queijo”.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function pedidoDoFormulario() {
+  return {
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    json: async () =&gt; {
+      throw new Error("corpo não é JSON");
+    },
+    formData: async () =&gt; {
+      const dados = new FormData();
+      dados.set("nome", "Pão de queijo");
+      dados.set("preco", "12");
+      return dados;
+    }
+  };
+}
+
+async function receber(pedido) {
+  const dados = await pedido.json();
+  return "Recebido: " + dados.nome;
+}
+
+export default async function Home() {
+  let recado = "";
+  try {
+    recado = await receber(pedidoDoFormulario());
+  } catch (erro) {
+    recado = "Erro: " + erro.message;
+  }
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Route Handler do cadastro&lt;/h1&gt;
+      &lt;p&gt;{recado}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Route Handler do cadastro&lt;/h1&gt;&lt;p&gt;Erro: corpo não é JSON&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function pedidoDoFormulario() {
+  return {
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    json: async () =&gt; {
+      throw new Error("corpo não é JSON");
+    },
+    formData: async () =&gt; {
+      const dados = new FormData();
+      dados.set("nome", "Pão de queijo");
+      dados.set("preco", "12");
+      return dados;
+    }
+  };
+}
+
+async function receber(pedido) {
+  const dados = await pedido.formData();
+  return "Recebido: " + dados.get("nome");
+}
+
+export default async function Home() {
+  let recado = "";
+  try {
+    recado = await receber(pedidoDoFormulario());
+  } catch (erro) {
+    recado = "Erro: " + erro.message;
+  }
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Route Handler do cadastro&lt;/h1&gt;
+      &lt;p&gt;{recado}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. <code>action</code> com função: o que o navegador recebe</h2>
+<p>Quando o <code>action</code> é uma função, o HTML que chega ao navegador é diferente do que você
+escreveu — e vale olhar, porque explica o funcionamento. O Next não coloca o código da função no HTML
+(nem poderia). Ele coloca um <code>action</code> vazio, o método <code>POST</code>, o
+<code>encType</code> multipart e um campo escondido com o identificador da action. O navegador envia o
+formulário; o servidor lê o identificador e chama a função certa.</p>
+<pre class="term">$ curl -s http://localhost:3000/cadastro | grep -o '&lt;form[^&gt;]*&gt;'
+&lt;form action="" encType="multipart/form-data" method="POST"&gt;
+
+$ curl -s http://localhost:3000/cadastro | grep -o 'name="$ACTION[^"]*"'
+name="$ACTION_ID_40e5e884ae25ced559bebcad8996ee84ffc3513c6e"
+
+$ curl -s http://localhost:3000/cadastro | grep -o 'name="nome"'
+name="nome"
+</pre>
+<p>Leia com calma, porque cada pedaço tem um motivo. O <code>action=""</code> quer dizer “envie para a
+mesma URL em que estou”, e é o que faz o formulário funcionar mesmo quando o JavaScript não carregou. O
+<code>method="POST"</code> garante que os dados não vão para a URL. O <code>encType</code> multipart
+permite arquivo sem mudar nada no seu código. E o campo <code>$ACTION_ID_…</code> é o endereço da função
+disfarçado de campo: é ele que o servidor usa para saber qual action executar.</p>
+<p>O <code>encType</code> com letra maiúscula no meio é só a grafia que o React usa; atributo HTML não
+diferencia maiúscula de minúscula, e o navegador trata como <code>enctype</code>. Se você comparar com um
+tutorial antigo e vir <code>enctype</code> minúsculo, é a mesma coisa.</p>
+
+<h2>7. Formulário que funciona sem JavaScript</h2>
+<p>O ganho dessa mecânica toda aparece no pior cenário: JavaScript quebrado, extensão bloqueando script,
+celular antigo, rede que corta no meio. Com <code>action</code> e <code>method</code> no formulário, o
+navegador faz o envio sozinho, o servidor executa a action e devolve a página pronta. O cadastro acontece
+igual.</p>
+<p>Duas condições para isso valer. A primeira é o <code>&lt;form&gt;</code> de verdade — não uma
+<code>&lt;div&gt;</code> com um botão que chama uma função no <code>onClick</code>. A segunda é o
+<code>name</code> em cada campo: é o <code>name</code> que vira a chave no <code>FormData</code>, e sem
+ele o campo não existe do outro lado. O <code>id</code>, que você usa para o <code>label</code>, não
+serve para isso.</p>
+<p>No React com JavaScript carregado, o mesmo formulário ganha um extra: o envio não recarrega a página, e
+o retorno da action pode ser mostrado na hora. Na próxima aula essa diferença vira o assunto principal,
+com <code>useActionState</code> cuidando do estado e da mensagem.</p>
+
+<h2>8. Os atributos que mudam o envio</h2>
+<p>Um formulário tem poucos atributos e cada um resolve um problema específico. Vale conhecer os que
+aparecem em código de produção, porque todos eles mudam o que chega no servidor.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Atributo</th><th>O que faz</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>action</code></td><td>define o destino: URL ou função</td><td>sempre; sem ele, vai para a URL atual</td></tr>
+<tr><td><code>method</code></td><td><code>get</code> põe os dados na URL, <code>post</code> no corpo</td><td><code>post</code> para gravar</td></tr>
+<tr><td><code>encType</code></td><td>formato do corpo; multipart aceita arquivo</td><td>upload de foto</td></tr>
+<tr><td><code>name</code> + <code>value</code> no botão</td><td>manda qual botão foi apertado</td><td>dois botões, duas ações</td></tr>
+<tr><td><code>required</code></td><td>o navegador recusa campo vazio</td><td>conveniência, não segurança</td></tr>
+<tr><td><code>defaultValue</code></td><td>valor inicial em JSX (no HTML vira <code>value</code>)</td><td>formulário de edição</td></tr>
+<tr><td><code>noValidate</code></td><td>desliga a validação do navegador</td><td>quando você valida só no servidor</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Um detalhe sobre o botão com <code>name</code> e <code>value</code>: só o botão apertado é enviado. Se
+você tem “Salvar” e “Apagar” no mesmo formulário, dê nomes diferentes aos valores e leia
+<code>formData.get("acao")</code> na action. É uma solução antiga, sem JavaScript nenhum, e funciona
+melhor do que dois formulários empilhados.</p>
+
+<h2>9. O formulário que envia para o lugar errado</h2>
+<p>Três defeitos de formulário causam quase todos os chamados de suporte, e nenhum deles aparece no
+console do navegador. O primeiro é o campo sem nome; o segundo é o botão fora do formulário; o terceiro é
+o método errado.</p>
+<div class="cenario">
+<p class="cen-titulo">O campo que não viaja</p>
+<p>A tela mostra o campo de preço, o visitante preenche, e a action recebe <code>null</code>. O
+<code>input</code> não tem <code>name</code>. O navegador só envia campos com nome — o
+<code>id</code> serve ao <code>label</code>, o <code>placeholder</code> serve ao olho, e nenhum dos dois
+viaja. O sintoma é sempre o mesmo: “o formulário funciona, mas esse campo chega vazio”.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O botão fora do formulário</p>
+<p>O <code>&lt;button&gt;</code> ficou depois do <code>&lt;/form&gt;</code>, ou dentro de uma
+<code>&lt;div&gt;</code> que ficou fora. Apertar não faz nada, e o console está limpo. Botão de envio
+precisa estar dentro do <code>&lt;form&gt;</code> — ou usar o atributo <code>form</code> com o
+<code>id</code> do formulário, que é a saída elegante quando o layout separa os dois.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O <code>GET</code> que vaza o preço</p>
+<p>Sem <code>method</code>, o formulário usa <code>get</code>. O preço do pedido aparece na URL, entra no
+histórico do navegador e no log do servidor. Num site de padaria parece pouco; num sistema com CPF,
+endereço e senha, é vazamento. Se o formulário grava, o método é <code>post</code> — e se o dado é
+sensível, ele nem deveria estar no HTML, como você viu na aula de Server Actions.</p>
+</div>
+
+<div class="trynext" data-goal="texto:POST /produtos com corpo;;texto:method=&quot;post&quot;">
+  <p class="try-task">O formulário de fechar pedido está com <code>get</code> e o preço vai parar na URL.
+  Troque a constante <code>METODO</code> para <code>"post"</code> e veja o envio mudar de forma: o corpo
+  passa a levar os campos e a URL fica limpa.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const campos = { nome: "Pão de queijo", preco: "12" };
+const METODO = "get";
+
+function enviar(metodo) {
+  const corpo = new URLSearchParams(campos).toString();
+  if (metodo === "get") return "GET /produtos?" + corpo;
+  return "POST /produtos com corpo " + corpo;
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Fechar pedido&lt;/h1&gt;
+      &lt;form action="/produtos" method={METODO}&gt;
+        &lt;input name="nome" defaultValue="Pão de queijo" /&gt;
+        &lt;input name="preco" defaultValue="12" /&gt;
+        &lt;button type="submit"&gt;Enviar&lt;/button&gt;
+      &lt;/form&gt;
+      &lt;p&gt;{enviar(METODO)}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Fechar pedido&lt;/h1&gt;&lt;form action="/produtos" method="get"&gt;&lt;input name="nome" value="Pão de queijo"/&gt;&lt;input name="preco" value="12"/&gt;&lt;button type="submit"&gt;Enviar&lt;/button&gt;&lt;/form&gt;&lt;p&gt;GET /produtos?nome=P%C3%A3o+de+queijo&amp;amp;preco=12&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const campos = { nome: "Pão de queijo", preco: "12" };
+const METODO = "post";
+
+function enviar(metodo) {
+  const corpo = new URLSearchParams(campos).toString();
+  if (metodo === "get") return "GET /produtos?" + corpo;
+  return "POST /produtos com corpo " + corpo;
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Fechar pedido&lt;/h1&gt;
+      &lt;form action="/produtos" method={METODO}&gt;
+        &lt;input name="nome" defaultValue="Pão de queijo" /&gt;
+        &lt;input name="preco" defaultValue="12" /&gt;
+        &lt;button type="submit"&gt;Enviar&lt;/button&gt;
+      &lt;/form&gt;
+      &lt;p&gt;{enviar(METODO)}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>10. O formulário completo, campo por campo</h2>
+<p>Com tudo isso junto, o formulário de cadastro da padaria tem oito linhas e nenhuma surpresa. Vale
+conferir cada peça antes de rodar, porque o erro de formulário nunca aparece no console: ele aparece como
+dado faltando do outro lado.</p>
+<pre class="syntax">// app/cadastro/page.jsx
+import { cadastrar } from "./actions";
+
+export default function Cadastro() {
+  return (
+    &lt;form action={cadastrar} method="post"&gt;
+      &lt;label htmlFor="nome"&gt;Nome do pão&lt;/label&gt;
+      &lt;input id="nome" name="nome" required maxLength={80} /&gt;
+
+      &lt;label htmlFor="preco"&gt;Preço&lt;/label&gt;
+      &lt;input id="preco" name="preco" type="number" step="0.01" required /&gt;
+
+      &lt;button type="submit"&gt;Cadastrar&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+<p>O <code>label</code> com <code>htmlFor</code> aponta para o <code>id</code> do campo — é o que faz o
+leitor de tela anunciar o nome certo e o que permite clicar no texto para focar o campo. O
+<code>name</code> é o que viaja. O <code>required</code> e o <code>maxLength</code> são conveniência: eles
+economizam uma ida ao servidor, e não substituem a validação da action. O <code>type="number"</code> abre
+o teclado numérico no celular, e <code>step="0.01"</code> deixa digitar centavos.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pergunta</th><th>Onde olhar</th><th>Se estiver errado</th></tr></thead>
+<tbody>
+<tr><td>O destino existe?</td><td><code>action</code> e o arquivo <code>route.js</code></td><td>404 depois de preencher</td></tr>
+<tr><td>Vai gravar?</td><td><code>method="post"</code></td><td>dado na URL, no histórico e no log</td></tr>
+<tr><td>Todo campo viaja?</td><td><code>name</code> em cada <code>input</code></td><td><code>formData.get</code> devolve <code>null</code></td></tr>
+<tr><td>O botão está dentro?</td><td>o <code>&lt;button&gt;</code> entre as tags do form</td><td>clique sem efeito e console limpo</td></tr>
+<tr><td>Tem arquivo?</td><td><code>encType</code> multipart</td><td>o arquivo chega como texto vazio</td></tr>
+<tr><td>Funciona sem JS?</td><td><code>action</code> no HTML gerado</td><td>o cadastro morre quando o script falha</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Quando o formulário é submetido, o Next executa a action, revalida a rota e devolve a página
+atualizada. Se a action chamar <code>redirect</code>, o visitante vai para a lista; se devolver uma
+mensagem, é a página que decide onde mostrá-la. E se você quiser que o botão fique desabilitado enquanto o
+envio acontece, o caminho é <code>useFormStatus</code> — o assunto das próximas aulas deste grupo.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o formulário que grava</p>
+<div class="ex-code">&lt;form action="/produtos" method=<input data-answer="post|&quot;post&quot;">&gt;
+  &lt;input <input data-answer="name">="nome" /&gt;
+  &lt;button type="submit"&gt;Cadastrar&lt;/button&gt;
+&lt;/form&gt;</div>
+<p class="ex-dica">Dica: o método que esconde os dados da URL é o mesmo que o navegador usa para enviar
+formulário de verdade; e o atributo que dá nome ao campo no envio é curto, de quatro letras.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que acontece com um <code>&lt;form&gt;</code> sem
+atributo <code>action</code>?</p>
+<label><input type="radio" name="q1"> o botão não faz nada</label>
+<label><input type="radio" name="q1"> o navegador envia para a mesma URL da página</label>
+<label><input type="radio" name="q1"> o Next recusa o formulário no build</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Um Route Handler recebe o formulário e chama
+<code>request.json()</code>. O que acontece?</p>
+<label><input type="radio" name="q2"> funciona, porque o Next converte o formulário em JSON</label>
+<label><input type="radio" name="q2"> o formulário chega vazio e a função devolve <code>null</code></label>
+<label><input type="radio" name="q2"> dá erro de sintaxe, porque o corpo é form-urlencoded</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Para que serve o campo escondido
+<code>$ACTION_ID_…</code> que o Next coloca no formulário?</p>
+<label><input type="radio" name="q3"> para o servidor saber qual Server Action executar</label>
+<label><input type="radio" name="q3"> para guardar a senha do banco com segurança</label>
+<label><input type="radio" name="q3"> para o React saber quais campos têm <code>name</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>action</code> aceita duas coisas: uma URL, quando quem responde é um Route Handler, e uma
+função, quando quem responde é uma Server Action. Com função, o Next entrega ao navegador
+<code>action=""</code>, <code>method="POST"</code>, <code>encType</code> multipart e um campo escondido
+com o identificador da ação — é isso que faz o formulário funcionar sem JavaScript. O
+<code>method</code> decide o destino dos dados: <code>get</code> na URL, <code>post</code> no corpo, e
+gravação sempre com <code>post</code>. Cada campo precisa de <code>name</code>, e cada botão de envio
+precisa estar dentro do formulário. Do outro lado, leia com <code>formData()</code> e nunca com
+<code>json()</code>. Com essas regras, o formulário da Ana grava, valida e funciona até quando o
+JavaScript não carrega. Na próxima aula ela aprende a mostrar a resposta da action sem recarregar a
+página, com o hook <code>useActionState</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TypeScript no Next | Guia Next.js</title>
+<meta name="description" content="TypeScript no projeto da padaria: renomear para .tsx, tipar props, o params como Promise, dados opcionais, Route Handler tipado, tsc --noEmit e o modo strict.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>TypeScript no <span class="hl">Next</span></h1>
+<p class="intro">O app da padaria funciona, e funciona por um motivo frágil: ninguém conferiu se os nomes dos
+campos estavam certos. Um dia a Ana escreveu <code>preco</code> no componente e <code>preços</code> no banco, e
+a tela mostrou um espaço em branco onde deveria estar o valor. O site não quebrou, nenhum erro apareceu no
+terminal, e o pedido saiu sem preço. Nesta aula a Ana coloca o TypeScript no projeto para que esse tipo de erro
+apareça antes do navegador: ela renomeia os arquivos, aprende a tipar as props, descobre que <code>params</code>
+é uma promessa, tipa um Route Handler e entende o que o <code>tsc --noEmit</code> faz em dois segundos.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que o TypeScript acrescenta ao JavaScript e o que ele não faz.</li>
+  <li>Como renomear um projeto Next para <code>.tsx</code> sem quebrar nada.</li>
+  <li>Como tipar as props de um componente e por que isso documenta o código.</li>
+  <li>Por que <code>params</code> chega como <code>Promise</code> e o que isso muda no componente.</li>
+  <li>Como lidar com campo opcional, <code>undefined</code> e o <code>any</code> que esconde bug.</li>
+  <li>Como rodar <code>tsc --noEmit</code> e transformar o tipo em porteiro do build.</li>
+</ul>
+</div>
+
+<h2>1. O que o TypeScript faz (e o que ele não faz)</h2>
+<p>TypeScript é JavaScript com anotações. Você escreve o mesmo código de sempre e acrescenta, em alguns lugares,
+uma descrição do que espera receber: este parâmetro é texto, esta prop é número, esta função devolve uma lista
+de produtos. Essas anotações não chegam ao navegador — antes de rodar, elas são apagadas. O que fica é o
+JavaScript que você já conhece.</p>
+<p>Então por que usar? Porque quem lê as anotações é o verificador, e ele reclama antes de o site abrir. Se o
+componente pede <code>number</code> e você passa um texto, o editor sublinha em vermelho e o comando de
+verificação falha. O erro deixa de ser um espaço em branco na tela do cliente e passa a ser uma linha no
+terminal, no minuto em que você escreveu.</p>
+<p>TypeScript não valida o que vem de fora. Se a API devolve <code>null</code> num campo que o tipo diz ser
+obrigatório, o programa acredita no tipo e segue. Ele também não substitui teste nem revisão: ele cobre o que dá
+para provar olhando o código. É um corretor ortográfico muito bom, não um revisor de conteúdo.</p>
+<p>No Next, a integração é praticamente gratuita: o framework já vem preparado, gera os arquivos de apoio na
+primeira execução e entende <code>.tsx</code> do mesmo jeito que entende <code>.jsx</code>. Você não configura
+empacotador, não instala plugin, não muda comando. Vira uma decisão de projeto, não uma obra.</p>
+
+<h2>2. O que muda quando o arquivo vira <code>.tsx</code></h2>
+<p>A migração começa trocando a extensão. Um arquivo <code>page.jsx</code> vira <code>page.tsx</code>, e o Next
+continua encontrando a rota pela convenção de nome — o nome reservado é <code>page</code>, a extensão é
+detalhe. O mesmo vale para <code>layout.tsx</code> e <code>route.ts</code>. Comece pelos arquivos novos:
+renomear tudo de uma vez gera uma tarde de sublinhados vermelhos e nenhum aprendizado.</p>
+<p>Na primeira execução, o Next cria dois arquivos que você não escreve. O <code>tsconfig.json</code> guarda as
+opções do verificador; o <code>next-env.d.ts</code> traz as declarações de tipo que o framework precisa. Ambos
+merecem uma olhada e nenhuma edição manual no segundo — ele é gerado.</p>
+<dl class="anatomy">
+<dt>tsconfig.json</dt>
+<dd>A configuração do verificador: quais arquivos entram, qual padrão de módulo, se o modo <code>strict</code>
+está ligado. É o único arquivo desta lista que você edita com vontade.</dd>
+<dt>next-env.d.ts</dt>
+<dd>Gerado pelo Next, com as referências de tipo do framework. Não edite: o próximo build sobrescreve. Ele
+existe para o editor entender importações como <code>next/link</code>.</dd>
+<dt>page.tsx</dt>
+<dd>A página, agora com anotações. A regra continua a mesma: exportar por padrão uma função que devolve a
+tela. O tipo entra onde ajuda, e não em todo lugar.</dd>
+<dt>strict</dt>
+<dd>A opção que liga o conjunto de checagens mais rígidas, incluindo <code>null</code> e
+<code>undefined</code> explícitos. É o padrão dos projetos novos e a razão de metade dos avisos úteis.</dd>
+</dl>
+<p>Existe um detalhe de organização que economiza tempo: os tipos que descrevem dados da padaria ficam num
+arquivo próprio, por exemplo <code>app/tipos.ts</code>, exportando <code>Produto</code>,
+<code>Pedido</code> e <code>Cliente</code>. Componentes importam de lá. Quando o banco muda, você muda um lugar
+e o verificador mostra todos os lugares afetados.</p>
+<p>Duas notas sobre as caixas desta aula. A primeira: o código aparece sem as anotações, para o editor
+ficar curto e o foco ficar no comportamento — o mesmo componente em <code>.tsx</code> é idêntico, com os tipos
+a mais. A segunda: os arquivos de tela aparecem como <code>.jsx</code> porque a caixa compila JSX; o arquivo
+<code>route.ts</code> da última caixa é TypeScript de verdade, e é justamente por não ser renderizado que ele
+pode ter anotações à vontade.</p>
+
+<h2>3. Props tipadas: o contrato do componente</h2>
+<p>Uma prop é um acordo: quem usa o componente entrega valores, quem escreve o componente promete o que faz com
+eles. O tipo é esse acordo escrito. Em vez de descobrir no navegador que faltou o nome do produto, o editor
+avisa no instante em que você usa o componente sem ele.</p>
+<p>O jeito mais comum no Next é declarar um <code>type</code> com o formato das props e usá-lo na assinatura da
+função. Para props com filhos, o tipo <code>React.ReactNode</code> aceita texto, elemento e lista — é o que o
+<code>children</code> costuma ser. Para evento de clique, o tipo é
+<code>React.MouseEvent&lt;HTMLButtonElement&gt;</code>; para mudança de campo,
+<code>React.ChangeEvent&lt;HTMLInputElement&gt;</code>.</p>
+<p>Tipar props pequenas parece burocracia, e é justamente onde o hábito se forma. Um componente com duas props
+tipadas documenta o próprio uso sem precisar de comentário: quem abre o arquivo vê <code>nome: string</code> e
+<code>preco: number</code> e sabe o que passar. Com o tempo, o tipo vira a documentação que não desatualiza.</p>
+<div class="cenario">
+<p class="cen-titulo">O preço que era texto</p>
+<p>O componente do carrinho recebia <code>preco</code> e fazia <code>preco.toFixed(2)</code>. Funcionava
+enquanto o valor vinha do banco como número. Um dia o formulário passou a enviar texto, e o método deixou de
+existir: a página quebrou no meio da compra. Com o tipo <code>preco: number</code>, a chamada com texto teria
+sido recusada na hora de escrever, e não no horário de maior movimento.</p>
+</div>
+<p>Há uma decisão que vale tomar cedo: props obrigatórias contra opcionais. Tudo o que o componente não
+consegue desenhar sem deve ser obrigatório. O que tem um padrão razoável pode ser opcional, com valor padrão na
+desestruturação. Cada prop opcional é um caminho a mais que precisa de resposta na tela — e é aí que aparecem os
+<code>undefined</code> da próxima seção.</p>
+
+<h2>4. <code>params</code> é uma <code>Promise</code></h2>
+<p>Esta é a mudança que mais confunde quem vem de tutoriais antigos. Nas versões recentes do Next, os
+parâmetros de rota chegam como uma promessa: o tipo é <code>Promise&lt;{ id: string }&gt;</code>, e o componente
+precisa de <code>await</code> para ler. Isso vale para <code>params</code> e para
+<code>searchParams</code>.</p>
+<p>O motivo é a renderização parcial: o servidor pode começar a montar a página antes de todos os parâmetros
+estarem resolvidos, e a promessa é a forma de dizer “isto vai chegar”. Para quem escreve, a consequência é uma
+linha: <code>const { id } = await params;</code>. Sem ela, o TypeScript reclama que <code>id</code> não existe
+em <code>Promise</code> — e o erro é preciso, não vago.</p>
+<p>O segundo detalhe é o tipo do valor: <code>id</code> é sempre <strong>texto</strong>, mesmo quando a URL
+mostra um número. O endereço é texto por natureza, e o Next não adivinha. Se você somar sem converter, o
+JavaScript concatena: <code>"7" + 2</code> vira <code>"72"</code>. O tipo <code>string</code> avisa disso; a
+conversão é sua.</p>
+<p>Na caixa abaixo, a página do produto soma a quantidade ao id sem converter. O endereço é
+<code>/produtos/7</code> e a conta sai errada.</p>
+
+<div class="trynext" data-goal="texto:Total: R$ 9" data-rota="/produtos/7">
+  <p class="try-task">O <code>id</code> que chega em <code>params</code> é texto. Converta antes de somar e
+  deixe o total em <code>9</code> para o produto <code>7</code> com duas unidades.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const quantidade = 2;
+  return &lt;p&gt;Total: R$ {id + quantidade}&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Total: R$ [id]2&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const quantidade = 2;
+  return &lt;p&gt;Total: R$ {Number(id) + quantidade}&lt;/p&gt;;
+}</pre>
+</div>
+
+<p>Leia a diferença na saída: com a conversão, o total é <code>9</code>; sem ela, o painel mostra
+<code>72</code>. O mesmo código, um caractere de diferença, dois resultados. Com o tipo no lugar, o erro aparece
+antes — <code>Number(id)</code> é a forma explícita de dizer “eu sei que isto é texto e quero um número”.</p>
+
+<h2>5. Campo opcional e o <code>undefined</code> na tela</h2>
+<p>Quando um campo pode não existir, o tipo diz isso com um ponto de interrogação: <code>preco?: number</code>.
+O verificador passa a exigir que você trate a ausência antes de usar o valor. Sem esse tratamento, a conta vira
+<code>NaN</code> ou a tela mostra um espaço em branco — e nenhum dos dois aparece no terminal.</p>
+<p>Existem três jeitos de tratar, e a escolha é de produto. O primeiro é um valor padrão
+(<code>preco ?? 0</code>), que serve quando zero é uma resposta aceitável. O segundo é uma frase no lugar do
+valor (“Preço a combinar”), que serve quando a ausência é informação. O terceiro é não renderizar o item, que
+serve quando o dado é obrigatório para a tela fazer sentido.</p>
+<p>O operador <code>??</code> merece atenção porque ele difere do <code>||</code>. O <code>||</code> troca
+qualquer valor falso, incluindo zero e texto vazio; o <code>??</code> troca apenas <code>null</code> e
+<code>undefined</code>. Num preço, a diferença é a diferença entre “grátis” e “a combinar”.</p>
+<p>Na caixa abaixo, o cardápio tem um produto sem preço. O componente imprime o valor direto, e o cliente vê
+“Bolo de fubá: R$” sem nada depois.</p>
+
+<div class="trynext" data-goal="texto:Preço a combinar">
+  <p class="try-task">Quando <code>preco</code> não existir, mostre <code>Preço a combinar</code> no lugar do
+  valor. Os produtos que têm preço continuam mostrando <code>R$ 5.00</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 5 },
+  { id: 2, nome: "Bolo de fubá" }
+];
+
+export default function Cardapio() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;{p.nome}: R$ {p.preco}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês: R$ 5&lt;/li&gt;&lt;li&gt;Bolo de fubá: R$ &lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 5 },
+  { id: 2, nome: "Bolo de fubá" }
+];
+
+export default function Cardapio() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;
+          {p.nome}: {p.preco === undefined ? "Preço a combinar" : "R$ " + p.preco.toFixed(2)}
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare que o tratamento não é um detalhe de estilo: é uma decisão sobre o que o cliente lê. Com
+<code>preco: number | undefined</code> no tipo, o verificador obriga você a decidir — e a decisão fica escrita
+no código, em vez de ficar na cabeça de quem escreveu.</p>
+
+<h2>6. Route Handlers tipados</h2>
+<p>Um <code>route.ts</code> dentro de <code>app</code> não desenha tela: ele responde HTTP. A assinatura típica
+recebe um <code>Request</code> e devolve uma <code>Response</code>, e é aqui que o TypeScript paga o
+investimento, porque a forma da resposta é um contrato com quem consome a API.</p>
+<p>O hábito que evita erro é declarar o tipo do dado que sai — uma <code>interface Produto</code> — e anotar o
+retorno da função. Assim, quando você acrescentar um campo, o verificador mostra todos os lugares que precisam
+ser atualizados, inclusive os que só formatam a resposta. O corpo devolvido por <code>Response.json</code> não é
+checado, então a checagem vem do objeto que você passa para ele.</p>
+<p>Outro cuidado: o tipo do corpo que chega. <code>await request.json()</code> devolve <code>any</code>, o que
+desliga a verificação naquele ponto. O caminho seguro é converter para <code>unknown</code> e validar os campos
+antes de usar, com uma checagem explícita. Sem validação em tempo de execução, o tipo do corpo é uma promessa
+que ninguém cumpriu.</p>
+<p>Na caixa abaixo, a padaria tem o cardápio na tela, mas não tem endpoint de produtos. Sua tarefa é criar o
+<code>route.ts</code> tipado que devolve a lista.</p>
+
+<div class="trynext" data-goal="rota:/api/produtos;;texto:Cardápio da padaria">
+  <p class="try-task">Crie <code>app/api/produtos/route.ts</code> com um tipo <code>Produto</code> e um
+  <code>GET</code> que devolve a lista em JSON. A página <code>/</code> continua mostrando o cardápio.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 5 },
+  { id: 2, nome: "Bolo de fubá" }
+];
+
+export default function Inicio() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cardápio da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; (
+          &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Cardápio da padaria&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Bolo de fubá&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 5 },
+  { id: 2, nome: "Bolo de fubá" }
+];
+
+export default function Inicio() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Cardápio da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; (
+          &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}
+
+// app/api/produtos/route.ts
+type Produto = {
+  id: number;
+  nome: string;
+  preco?: number;
+};
+
+const produtos: Produto[] = [
+  { id: 1, nome: "Pão francês", preco: 5 },
+  { id: 2, nome: "Bolo de fubá" }
+];
+
+export async function GET(): Promise&lt;Response&gt; {
+  return Response.json(produtos);
+}</pre>
+</div>
+
+<p>Leia a tabela de rotas na saída: <code>/api/produtos</code> aparece como rota própria, ao lado de
+<code>/</code>. O arquivo <code>route.ts</code> pode ter anotações de tipo à vontade — ele não é renderizado, é
+executado pelo servidor. E note a anotação <code>preco?: number</code>: o segundo produto não tem preço, e o
+tipo diz isso em vez de esconder.</p>
+
+<h2>7. <code>tsc --noEmit</code>: o teste que roda em dois segundos</h2>
+<p>O compilador do TypeScript se chama <code>tsc</code>. Com a opção <code>--noEmit</code>, ele verifica os
+tipos e não gera arquivo nenhum: é exatamente o que você quer num projeto Next, onde quem gera o pacote é o
+Next. Rodar esse comando antes de publicar pega o erro que o editor talvez não tenha mostrado — arquivo que
+ninguém abriu, importação quebrada, tipo que não fecha.</p>
+<p>Ele também é o comando que roda no servidor de integração. Um projeto com <code>npm run build</code> verde e
+<code>tsc</code> vermelho tem um problema escondido: o Next checa tipos no build, mas nem toda configuração é
+igual à do editor. Alinhar as duas coisas é o que evita o clássico “funciona na minha máquina”.</p>
+<pre class="term">ana@notebook:~/padaria$ npx tsc --noEmit
+app/produtos/[id]/page.tsx:4:9 - error TS2339: Property 'id' does not exist on type 'Promise&lt;{ id: string }&gt;'.
+
+4   const { id } = params;
+        ~~
+
+Found 1 error in app/produtos/[id]/page.tsx:4
+</pre>
+<p>Leia o erro de baixo para cima. O código <code>TS2339</code> é “propriedade não existe”; o caminho e a linha
+apontam o arquivo; o texto explica o motivo — <code>params</code> é uma <code>Promise</code>, e uma promessa não
+tem <code>id</code>, tem o resultado de um <code>await</code>. O conserto é a linha que você já viu:
+<code>const { id } = await params;</code>. Um erro, uma linha, dois segundos.</p>
+<p>Vale colocar o comando no <code>package.json</code> como <code>npm run typecheck</code> e chamá-lo no script
+de verificação do projeto. Quem programa passa a rodar os dois juntos: os testes que checam comportamento e o
+tipo que checa contrato. Um não substitui o outro.</p>
+
+<h2>8. Os erros que todo mundo vê</h2>
+<p>Existe um punhado de mensagens que aparecem em quase todo projeto novo, e todas têm um conserto pequeno. A
+primeira é <code>Type 'string' is not assignable to type 'number'</code>: você passou texto onde o tipo pedia
+número. A causa costuma ser um valor vindo de formulário, que é sempre texto, e o conserto é converter com
+<code>Number()</code> na fronteira.</p>
+<p>A segunda é <code>Object is possibly 'undefined'</code>: o tipo diz que o valor pode faltar, e você usou
+direto. O conserto é decidir o que fazer na ausência, como na seção 5. A terceira é
+<code>Property does not exist on type</code>: nome de campo errado ou tipo incompleto. Aqui o TypeScript é
+especialmente útil, porque aponta o erro de digitação que o JavaScript aceitaria em silêncio.</p>
+<div class="cenario">
+<p class="cen-titulo">O any que atravessou o projeto</p>
+<p>Para calar um erro, a Ana anotou uma função com <code>any</code>. A partir dali, tudo o que passava por ela
+deixava de ser conferido: o campo que não existia, o número que era texto, o opcional que ela esqueceu de
+tratar. O <code>any</code> não resolve o problema, ele muda o problema de lugar — e o novo lugar é a tela do
+cliente. O conserto foi tirar o <code>any</code>, ver os seis erros que apareceram e resolver cada um.</p>
+</div>
+<p>A tabela abaixo é a lista que a Ana colou no README, com a tradução de cada mensagem. Ela não substitui
+entender o erro, mas encurta a busca.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Mensagem</th><th>O que significa</th><th>Conserto comum</th></tr></thead>
+<tbody>
+<tr><td><code>TS2339</code> propriedade não existe</td><td>nome errado ou tipo incompleto</td><td>corrigir o nome ou completar o tipo</td></tr>
+<tr><td><code>TS2322</code> tipo não atribuível</td><td>valor de um tipo onde se espera outro</td><td>converter na fronteira, com <code>Number</code> ou <code>String</code></td></tr>
+<tr><td><code>TS18048</code> possivelmente <code>undefined</code></td><td>o campo pode faltar</td><td>tratar a ausência antes de usar</td></tr>
+<tr><td><code>TS7006</code> parâmetro com tipo implícito</td><td>faltou anotar o parâmetro</td><td>anotar, ou tipar a função inteira</td></tr>
+<tr><td><code>TS2307</code> módulo não encontrado</td><td>caminho ou alias errado</td><td>conferir o <code>paths</code> e o nome do arquivo</td></tr>
+</tbody>
+</table>
+</div>
+<p>Duas ferramentas ajudam a consertar mais rápido. O editor, com o TypeScript integrado, mostra o tipo de
+qualquer variável ao passar o mouse. E o comando <code>npx tsc --noEmit --watch</code> reescreve a lista de
+erros a cada salvamento, o que transforma a correção em um jogo de lista que diminui.</p>
+
+<h2>9. <code>strict</code> e o tsconfig que já vem pronto</h2>
+<p>O <code>tsconfig.json</code> gerado pelo Next já vem com o essencial: <code>strict</code> ligado,
+<code>jsx: preserve</code> para o compilador não mexer no JSX, <code>moduleResolution</code> no modo que o Next
+usa e um alias de caminho para importar com <code>@/</code>. Mexer nisso sem motivo é a receita para o editor e
+o build discordarem.</p>
+<p>Vale entender três opções. <code>strict</code> liga o pacote de checagens rígidas e é o que faz
+<code>undefined</code> aparecer como possibilidade. <code>noUncheckedIndexedAccess</code> é ainda mais
+cuidadoso: acessar uma posição de lista passa a devolver “valor ou indefinido”, o que força checagem — ótimo em
+projeto maduro, barulhento em projeto novo. <code>paths</code> define atalhos de importação, e o valor tem de
+casar com o que o Next conhece.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Opção</th><th>Para que serve</th><th>Valor no projeto da padaria</th></tr></thead>
+<tbody>
+<tr><td><code>strict</code></td><td>liga as checagens mais rígidas</td><td><code>true</code></td></tr>
+<tr><td><code>noUncheckedIndexedAccess</code></td><td>acesso a lista pode devolver <code>undefined</code></td><td><code>false</code> no começo, <code>true</code> depois</td></tr>
+<tr><td><code>jsx</code></td><td>como o JSX é tratado</td><td><code>preserve</code></td></tr>
+<tr><td><code>paths</code></td><td>atalhos de importação</td><td><code>@/*</code> apontando para a raiz</td></tr>
+<tr><td><code>include</code></td><td>quais arquivos entram na checagem</td><td><code>**/*.ts</code> e <code>**/*.tsx</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Uma armadilha de iniciante é desligar <code>strict</code> para o vermelho desaparecer. Isso equivale a
+desligar o alarme porque ele toca. Outra é colar um <code>tsconfig.json</code> de outro projeto sem conferir o
+<code>include</code>: metade dos erros passa a ser “arquivo não encontrado” e a checagem vira ruído.</p>
+<p>Se o projeto já existe em JavaScript, a migração saudável é por arquivo: renomeie um, conserte os erros
+dele, publique. Em algumas semanas o projeto inteiro está em <code>.tsx</code> e ninguém precisou parar a
+padaria para isso.</p>
+
+<h2>10. TypeScript no dia a dia do build</h2>
+<p>O Next verifica tipos durante o <code>npm run build</code>. Isso significa que um erro de tipo derruba o
+build — e um build quebrado impede a publicação. Para o time, é uma bênção; para quem está com pressa, um
+susto. A saída não é desligar a checagem: é rodar <code>tsc --noEmit</code> antes de pedir o build.</p>
+<pre class="term">ana@notebook:~/padaria$ npm run build
+
+  ▲ Next.js 16.4.6
+Failed to compile.
+
+./app/produtos/[id]/page.tsx:4:9
+Type error: Property 'id' does not exist on type 'Promise&lt;{ id: string }&gt;'.
+
+Next.js build worker exited with code: 1
+ana@notebook:~/padaria$ npm run typecheck
+app/produtos/[id]/page.tsx:4:9 - error TS2339
+</pre>
+<p>Leia a primeira linha de erro: o caminho do arquivo, a linha e a coluna. É a mesma informação do
+<code>tsc</code>, com outra roupa. O conserto é o mesmo, e o hábito que muda tudo é rodar o verificador no
+editor enquanto escreve, não no fim do dia.</p>
+<p>Três hábitos fecham o assunto. O primeiro: tipar a fronteira, ou seja, os dados que entram e saem do sistema
+— resposta de API, corpo de formulário, parâmetro de rota. O segundo: preferir <code>unknown</code> a
+<code>any</code> quando o valor é desconhecido, porque <code>unknown</code> obriga a checar antes de usar. O
+terceiro: deixar o tipo dos dados num arquivo só, para que a mudança do banco apareça como uma lista de lugares
+a corrigir.</p>
+<div class="cenario">
+<p class="cen-titulo">O build que só falhava no servidor</p>
+<p>Na máquina da Ana, tudo passava. No servidor de publicação, o build parava com erro de tipo num arquivo que
+ela nem lembrava. A causa era boba: o <code>tsconfig.json</code> local tinha uma exceção que não existia no
+repositório. Depois desse dia, ela passou a rodar <code>npm run typecheck</code> num contêiner limpo antes de
+publicar — o mesmo ambiente do servidor, o mesmo resultado.</p>
+</div>
+<p>E vale lembrar o que o TypeScript não faz: ele não valida dados de fora, não substitui teste de
+comportamento e não impede uma decisão de produto ruim. Ele deixa o erro de digitação impossível de passar
+despercebido, o que, para quem está começando, é a diferença entre uma tarde perdida e uma linha de conserto.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a conversão do parâmetro</p>
+<div class="ex-code">// o id chega como texto da URL; a soma precisa de número
+const { id } = await params;
+const total = <input data-answer="Number">(id) + 2;</div>
+<p class="ex-dica">Dica: é a função que converte texto em número. Sem ela, <code>"7" + 2</code> vira
+<code>"72"</code> — o mesmo problema que o tipo <code>string</code> avisa antes de rodar.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Qual é o tipo de <code>params</code> numa página dinâmica do
+Next atual?</p>
+<label><input type="radio" name="q1"> um objeto simples, com <code>id</code> já pronto</label>
+<label><input type="radio" name="q1"> um texto com o endereço inteiro</label>
+<label><input type="radio" name="q1"> uma <code>Promise</code> que resolve para o objeto de parâmetros</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. O que <code>npx tsc --noEmit</code> faz?</p>
+<label><input type="radio" name="q2"> gera o pacote de produção do site</label>
+<label><input type="radio" name="q2"> verifica os tipos e não escreve arquivo nenhum</label>
+<label><input type="radio" name="q2"> roda os testes de componente</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Por que evitar <code>any</code>?</p>
+<label><input type="radio" name="q3"> porque desliga a verificação de tipo naquele valor</label>
+<label><input type="radio" name="q3"> porque deixa o site mais lento no navegador</label>
+<label><input type="radio" name="q3"> porque o Next não aceita <code>any</code> em produção</label>
+</div>
+
+<h2>Resumo</h2>
+<p>TypeScript é JavaScript com anotações que o verificador lê antes de o site rodar; as anotações não chegam ao
+navegador, o que chega é o mesmo JavaScript. Migrar é trocar a extensão para <code>.tsx</code> — o nome
+reservado continua sendo <code>page</code> — e o Next cria o <code>tsconfig.json</code> e o
+<code>next-env.d.ts</code> na primeira execução. Tipar props documenta o contrato do componente e pega o valor
+trocado na hora de escrever. <code>params</code> é <code>Promise&lt;{ id: string }&gt;</code>: precisa de
+<code>await</code> e o valor é sempre texto, então converta com <code>Number()</code> antes de somar. Campo
+opcional (<code>preco?: number</code>) obriga a decidir o que mostrar quando falta — e <code>??</code> é
+diferente de <code>||</code> quando zero é um valor válido. Route Handler em <code>route.ts</code> aceita tipos
+com vontade e ganha contrato de resposta. <code>tsc --noEmit</code> verifica em segundos e deve rodar antes do
+build, que também checa tipos e falha quando eles não fecham. Com <code>strict</code> ligado, evite
+<code>any</code>, prefira <code>unknown</code> na fronteira e mantenha os tipos de dados num arquivo só. Na
+próxima aula a qualidade continua no centro, com a ferramenta que aponta código suspeito antes de qualquer
+teste: o ESLint.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

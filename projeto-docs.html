@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site de documentação | Guia Next.js</title>
+<meta name="description" content="O site de documentação da padaria da Ana em Next.js: árvore de rotas, índice único, generateStaticParams, Markdown sem perigo, sumário e links que não quebram.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Site de <span class="hl">documentação</span></h1>
+<p class="intro">A padaria da Ana tem um manual: quarenta páginas em um PDF que ela mandou imprimir em 2023. A
+receita do pão de queijo está na página 12, o procedimento da encomenda na 27, e a parte sobre o forno novo
+nunca foi escrita. Quando a Cláudia entrou, aprendeu tudo de boca. Nesta aula o PDF vira um site de
+documentação de verdade: uma página por assunto, um índice que não desatualiza, endereço para cada receita e
+um link que continua funcionando mesmo depois que a Ana renomeia um capítulo. É o projeto mais parecido com
+um site real que existe neste guia — porque documentação é o único conteúdo que todo projeto tem.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Como organizar uma documentação em rotas: índice, capítulo e layout próprio.</li>
+  <li>Por que o índice tem de ser uma lista só, e não um menu copiado em cada página.</li>
+  <li>Como gerar de uma vez todas as páginas de capítulo com <code>generateStaticParams</code>.</li>
+  <li>Como transformar Markdown em HTML sem abrir a porta para script de terceiro.</li>
+  <li>Como montar o sumário automático e a navegação “anterior / próximo”.</li>
+  <li>O que fazer quando um link antigo passa a apontar para uma página vazia.</li>
+</ul>
+</div>
+
+<h2>1. O manual que ninguém abre</h2>
+<p>Documentação tem dois leitores e eles querem coisas diferentes. O primeiro é quem está com pressa: precisa
+achar “como cancelo uma encomenda” em dez segundos, no celular, no meio do balcão. O segundo é quem está
+aprendendo: quer ler na ordem, do começo ao fim, e voltar depois. Um PDF serve mal aos dois, porque não tem
+busca decente, não abre no ponto certo e envelhece inteiro quando uma página muda.</p>
+<p>Um site resolve cada um desses problemas com uma peça diferente. Para quem tem pressa, a busca. Para quem
+aprende, a ordem — que é o índice. Para os dois, o endereço: cada assunto com uma URL própria, que pode ser
+mandada no grupo, salva nos favoritos ou impressa no rodapé do recibo.</p>
+<p>E existe a vantagem que ninguém comenta: documentação em site é documentação que o time atualiza. O PDF
+precisa ser gerado, aprovado e reimpresso; a página precisa de um commit. Quanto menor o atrito, mais vezes a
+documentação é corrigida — e documentação correta é a única que serve.</p>
+
+<h2>2. A árvore de uma documentação</h2>
+<p>A estrutura é a mesma de qualquer projeto no App Router: pasta vira endereço, arquivo reservado vira tela.
+A diferença é que aqui existe uma pasta para o índice e uma pasta dinâmica para os capítulos. O layout de
+<code>app/docs</code> embrulha os dois, e é nele que mora a barra lateral — escrever uma vez e aparecer em
+todas as páginas é o motivo de o layout existir.</p>
+
+<dl class="anatomy">
+<dt>app/docs/layout.jsx</dt>
+<dd>O embrulho da documentação: cabeçalho, barra lateral com o índice e o espaço onde o capítulo entra
+(<code>children</code>). Devolve <code>&lt;div&gt;</code>, não <code>&lt;html&gt;</code>: só o layout raiz
+tem tags de documento.</dd>
+<dt>app/docs/page.jsx</dt>
+<dd>A porta de entrada em <code>/docs</code>: uma apresentação curta e os três primeiros links. Nunca é uma
+página vazia — quem chega ali está perdido e precisa de um caminho.</dd>
+<dt>app/docs/[slug]/page.jsx</dt>
+<dd>Um capítulo. O <code>slug</code> é o identificador curto que aparece na URL:
+<code>primeiros-passos</code>, <code>encomendas</code>, <code>publicando</code>.</dd>
+<dt>content/*.md</dt>
+<dd>Os textos, fora de <code>app</code>. São arquivos Markdown com o conteúdo e o título no topo. O site lê
+esses arquivos e monta as páginas — quem escreve não precisa saber JSX.</dd>
+<dt>lib/docs.js</dt>
+<dd>A lista de capítulos, em um lugar só: slug, título e ordem. É daqui que saem o índice, a navegação e a
+lista de páginas a gerar.</dd>
+</dl>
+
+<p>Repare no último item: existe uma função que devolve a lista de capítulos, e todo o resto do site pergunta
+para ela. Essa escolha — uma fonte de verdade — é o que separa um site de documentação de um monte de páginas
+escritas à mão. Se o índice estiver copiado em cada capítulo, um dia alguém acrescenta um capítulo e esquece
+de atualizar onze arquivos.</p>
+
+<h2>3. O índice é uma lista só</h2>
+<p>O índice é a espinha do site. Ele aparece na barra lateral, na página inicial, na navegação de anterior e
+próximo e na busca. Se cada um desses lugares tiver a sua cópia, eles vão divergir — é questão de tempo, não
+de disciplina. A solução é a lista única e o <code>map</code> em cada lugar que precisa desenhá-la.</p>
+<p>A caixa abaixo mostra a barra lateral com um item fixo. Acrescente os dois capítulos que faltam percorrendo
+a lista, e veja o índice inteiro aparecer.</p>
+
+<div class="trynext" data-goal="texto:Encomendas;;texto:Publicando">
+  <p class="try-task">A barra lateral mostra só o primeiro capítulo, porque o código escreveu o
+  <code>&lt;li&gt;</code> na mão. Percorra <code>indice</code> com <code>map</code>, dê a <code>key</code> do
+  <code>slug</code> e mostre os três capítulos.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/docs/page.jsx
+const indice = [
+  { slug: "primeiros-passos", titulo: "Primeiros passos" },
+  { slug: "encomendas", titulo: "Encomendas" },
+  { slug: "publicando", titulo: "Publicando" }
+];
+
+export default function Docs() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Manual da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        &lt;li&gt;{indice[0].titulo}&lt;/li&gt;
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /docs
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /docs ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Manual da padaria&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Primeiros passos&lt;/li&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/docs/page.jsx
+const indice = [
+  { slug: "primeiros-passos", titulo: "Primeiros passos" },
+  { slug: "encomendas", titulo: "Encomendas" },
+  { slug: "publicando", titulo: "Publicando" }
+];
+
+export default function Docs() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Manual da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        {indice.map((cap) =&gt; (
+          &lt;li key={cap.slug}&gt;{cap.titulo}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Na versão de verdade, a barra lateral vive no <code>layout.jsx</code>, e não na página. A diferença é
+grande: no layout, a lista é desenhada uma vez e reaproveitada quando o leitor navega entre capítulos; na
+página, cada capítulo desenha a sua própria cópia e o React refaz o menu a cada navegação. Layout para o que
+se repete, página para o que muda.</p>
+<p>Duas decisões de dado que economizam problemas depois. A primeira: dê ao capítulo uma <code>ordem</code>
+numérica explícita, em vez de confiar na ordem do array — um dia alguém reordena o arquivo por engano e o
+manual fica fora de sequência. A segunda: nunca use o título como identificador. Trocar “Primeiros passos” por
+“Começando” deve mudar o texto na tela, não o endereço da página.</p>
+
+<h2>4. Todas as páginas de uma vez</h2>
+<p>Um site de documentação tem vinte, cinquenta, trezentos capítulos. Escrever um <code>page.jsx</code> para
+cada é o caminho mais rápido para desistir. A rota dinâmica resolve a escrita, e
+<code>generateStaticParams</code> resolve o build: é uma função que devolve a lista de valores possíveis do
+parâmetro, e o Next gera um HTML por valor.</p>
+<pre class="term">$ cat app/docs/[slug]/page.jsx
+
+import { getCapitulo, getIndice } from "@/lib/docs";
+
+export async function generateStaticParams() {
+  const indice = await getIndice();
+  return indice.map((cap) =&gt; ({ slug: cap.slug }));
+}
+
+export default async function Capitulo({ params }) {
+  const { slug } = await params;
+  const cap = await getCapitulo(slug);
+  return &lt;article&gt;&lt;h1&gt;{cap.titulo}&lt;/h1&gt;&lt;div&gt;{cap.html}&lt;/div&gt;&lt;/article&gt;;
+}
+</pre>
+<p>Com isso, o build imprime uma página por capítulo, todas estáticas. O leitor recebe HTML pronto, o servidor
+não pensa em nada e o site abre instantaneamente no celular do balcão. Documentação é o caso de uso perfeito
+para estático: o conteúdo muda quando alguém edita o arquivo, não quando alguém clica.</p>
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully in 1842ms
+ ✓ Generating static pages (5/5)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /docs
+└ ● /docs/[slug]
+  ├ /docs/primeiros-passos
+  ├ /docs/encomendas
+  └ /docs/publicando
+
+○  (Static)  prerendered as static content
+●  (SSG)  prerendered as static HTML (uses generateStaticParams)
+</pre>
+<p>O <code>●</code> na tabela não é erro de digitação: é a marca de página gerada no build a partir de uma
+lista de parâmetros. Repare que o Next lista os valores gerados logo abaixo da rota. Se um capítulo novo não
+aparece nessa lista, o problema está na função que monta o índice — e é por isso que a tabela de rotas é o
+primeiro lugar onde se olha quando uma página “não existe”.</p>
+<p>Um cuidado: <code>generateStaticParams</code> precisa ser rápida. Ela roda no build e devolve só
+identificadores, nunca o conteúdo inteiro de cada capítulo. Se você buscar o texto completo ali, o build de
+trezentos capítulos vai levar minutos e gastar memória à toa.</p>
+
+<h2>5. Markdown vira HTML, com cuidado</h2>
+<p>Quem escreve a documentação não quer escrever JSX. Markdown resolve: títulos com <code>#</code>, listas com
+traços, links entre colchetes. O site lê o arquivo, transforma em HTML e injeta na página. A transformação é
+uma fila de etapas, e cada etapa tem um cuidado próprio.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Etapa</th><th>O que acontece</th><th>Cuidado</th></tr></thead>
+<tbody>
+<tr><td>ler o arquivo</td><td>o texto sai do disco, no build</td><td>o caminho vem do <code>slug</code>, nunca da URL crua</td></tr>
+<tr><td>separar o cabeçalho</td><td>título, ordem e descrição</td><td>título ausente = capítulo sem <code>&lt;h1&gt;</code></td></tr>
+<tr><td>Markdown para HTML</td><td>uma biblioteca converte</td><td>escolha uma que escape HTML por padrão</td></tr>
+<tr><td>sanitizar</td><td>remove <code>script</code>, <code>onclick</code>, <code>iframe</code></td><td>obrigatório se o texto vier de fora do time</td></tr>
+<tr><td>injetar</td><td><code>dangerouslySetInnerHTML</code></td><td>só depois de sanitizar, nunca antes</td></tr>
+</tbody>
+</table>
+</div>
+<p>O nome <code>dangerouslySetInnerHTML</code> é um aviso, não um enfeite. Ele diz ao React “confie em mim, esse
+texto é HTML seguro”. Se o texto veio de um arquivo do repositório, a confiança é razoável. Se veio de um
+formulário, de um comentário ou de um CMS aberto, a confiança é um bug de segurança: alguém escreve
+<code>&lt;script&gt;</code> no capítulo e o navegador de todo leitor executa.</p>
+<div class="cenario">
+<p class="cen-titulo">O capítulo que sumiu</p>
+<p>A Ana colou no Markdown um trecho de código com a tag <code>&lt;div&gt;</code> dentro. Sem escape, o
+navegador interpretou a tag de verdade, abriu um elemento no meio do texto e engoliu o resto do capítulo. A
+página não deu erro: ficou estranha, com metade do conteúdo faltando. Em Markdown, bloco de código se escreve
+com três crases; é o escape que o autor tem à mão.</p>
+</div>
+<p>Se você aceita Markdown de fora do time, a fila ganha uma etapa obrigatória: sanitizar. Bibliotecas de
+sanitização removem tags perigosas e atributos de evento, mantendo o que interessa (parágrafo, lista, link,
+negrito, código). É a diferença entre um site de documentação e uma porta de entrada para script alheio.</p>
+
+<h2>6. O capítulo e o sumário</h2>
+<p>Capítulo bom tem sumário. Em documentação longa, o leitor quer pular direto para “o que fazer quando o
+forno não acende”, e para isso precisa de uma lista de seções clicáveis no topo. O sumário é gerado, não
+escrito: durante a conversão, cada título <code>h2</code> ganha um <code>id</code> derivado do texto, e a
+mesma lista alimenta os links.</p>
+<p>O <code>id</code> precisa ser estável, curto e único. “O que fazer quando o forno não acende” vira
+<code>forno-nao-acende</code>: minúsculas, sem acento, sem pontuação. Estável porque o link
+<code>/docs/forno#forno-nao-acende</code> pode ser mandado no grupo; curto porque aparece na barra de
+endereços; único porque dois títulos com o mesmo texto precisam de sufixo (<code>forno-nao-acende-2</code>).</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Título no Markdown</th><th><code>id</code> gerado</th><th>Link</th></tr></thead>
+<tbody>
+<tr><td>Primeiros passos</td><td><code>primeiros-passos</code></td><td><code>#primeiros-passos</code></td></tr>
+<tr><td>O forno não acende</td><td><code>o-forno-nao-acende</code></td><td><code>#o-forno-nao-acende</code></td></tr>
+<tr><td>Encomendas &amp; entregas</td><td><code>encomendas-entregas</code></td><td><code>#encomendas-entregas</code></td></tr>
+<tr><td>O forno não acende (repetido)</td><td><code>o-forno-nao-acende-2</code></td><td><code>#o-forno-nao-acende-2</code></td></tr>
+</tbody>
+</table>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O link que rola para lugar nenhum</p>
+<p>O sumário aponta para <code>#forno-nao-acende</code>, mas o título virou “Quando o forno falha” e o
+<code>id</code> mudou. O link continua funcionando (a página abre) e não leva a lugar nenhum (não rola). Isso
+é pior que um 404, porque ninguém percebe. A defesa: gere o <code>id</code> a partir do texto na hora da
+conversão, e nunca escreva âncora na mão.</p>
+</div>
+
+<div class="trynext" data-goal="texto:Primeiros passos;;rota:/docs/[slug]" data-rota="/docs/primeiros-passos">
+  <p class="try-task">A caixa abre em <code>/docs/primeiros-passos</code> e a página escreve só “Capítulo”.
+  Receba <code>params</code>, desembrulhe com <code>await</code> e use o <code>slug</code> para achar o título
+  na lista. O <code>layout</code> de <code>app/docs</code> já está pronto e embrulha a página.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/docs/layout.jsx
+export default function DocsLayout({ children }) {
+  return (
+    &lt;div&gt;
+      &lt;header&gt;Documentação da padaria&lt;/header&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/docs/[slug]/page.jsx
+const titulos = {
+  "primeiros-passos": "Primeiros passos",
+  "encomendas": "Encomendas",
+  "publicando": "Publicando"
+};
+
+export default async function Capitulo() {
+  return &lt;h1&gt;Capítulo&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /docs/[slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /docs/[slug] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;header&gt;Documentação da padaria&lt;/header&gt;&lt;h1&gt;Capítulo&lt;/h1&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/docs/layout.jsx
+export default function DocsLayout({ children }) {
+  return (
+    &lt;div&gt;
+      &lt;header&gt;Documentação da padaria&lt;/header&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/docs/[slug]/page.jsx
+const titulos = {
+  "primeiros-passos": "Primeiros passos",
+  "encomendas": "Encomendas",
+  "publicando": "Publicando"
+};
+
+export default async function Capitulo({ params }) {
+  const { slug } = await params;
+  return &lt;h1&gt;{titulos[slug]}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>O <code>layout.jsx</code> de <code>app/docs</code> aparece em volta da página sem que a página saiba disso.
+É o mesmo mecanismo do layout raiz, um nível abaixo: o cabeçalho se repete em todos os capítulos, e o
+conteúdo troca. Cuidado com a tentação de devolver <code>&lt;html&gt;</code> aqui — tags de documento são
+privilégio do layout raiz, e o Next reclama se você as repetir.</p>
+
+<h2>7. Anterior e próximo</h2>
+<p>Quem lê documentação quer continuar lendo. O par “anterior / próximo” é a navegação mais útil do site e a
+mais fácil de errar: é comum ver um botão “próximo” que aponta sempre para o primeiro capítulo, ou que
+desaparece no último. A regra é a mesma do índice — a lista manda.</p>
+<p>Com a lista em mãos, a conta é de duas linhas: ache a posição do capítulo atual, pegue o da posição menos
+um e o da posição mais um. Se a posição for a primeira, não há anterior; se for a última, não há próximo. Os
+dois casos de borda são justamente onde os bugs moram, e é o que a próxima caixa exercita.</p>
+
+<div class="trynext" data-goal="texto:Próximo: Publicando;;texto:Anterior: Primeiros passos" data-rota="/docs/encomendas">
+  <p class="try-task">A caixa abre no capítulo <code>encomendas</code>, mas a função <code>vizinhos</code>
+  devolve sempre o primeiro item do índice. Ache a posição do <code>slug</code> atual e devolva os vizinhos
+  certos: o anterior é “Primeiros passos” e o próximo é “Publicando”.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/docs/[slug]/page.jsx
+const indice = [
+  { slug: "primeiros-passos", titulo: "Primeiros passos" },
+  { slug: "encomendas", titulo: "Encomendas" },
+  { slug: "publicando", titulo: "Publicando" }
+];
+
+function vizinhos(slug) {
+  return { anterior: indice[0], proximo: indice[0] };
+}
+
+export default async function Capitulo({ params }) {
+  const { slug } = await params;
+  const { anterior, proximo } = vizinhos(slug);
+  return (
+    &lt;article&gt;
+      &lt;h1&gt;{slug}&lt;/h1&gt;
+      &lt;nav&gt;
+        &lt;a href={"/docs/" + anterior.slug}&gt;Anterior: {anterior.titulo}&lt;/a&gt;
+        &lt;a href={"/docs/" + proximo.slug}&gt;Próximo: {proximo.titulo}&lt;/a&gt;
+      &lt;/nav&gt;
+    &lt;/article&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /docs/[slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /docs/[slug] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;article&gt;&lt;h1&gt;[slug]&lt;/h1&gt;&lt;nav&gt;&lt;a href="/docs/primeiros-passos"&gt;Anterior: Primeiros passos&lt;/a&gt;&lt;a href="/docs/primeiros-passos"&gt;Próximo: Primeiros passos&lt;/a&gt;&lt;/nav&gt;&lt;/article&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/docs/[slug]/page.jsx
+const indice = [
+  { slug: "primeiros-passos", titulo: "Primeiros passos" },
+  { slug: "encomendas", titulo: "Encomendas" },
+  { slug: "publicando", titulo: "Publicando" }
+];
+
+function vizinhos(slug) {
+  const i = indice.findIndex((cap) =&gt; cap.slug === slug);
+  return { anterior: indice[i - 1], proximo: indice[i + 1] };
+}
+
+export default async function Capitulo({ params }) {
+  const { slug } = await params;
+  const { anterior, proximo } = vizinhos(slug);
+  return (
+    &lt;article&gt;
+      &lt;h1&gt;{slug}&lt;/h1&gt;
+      &lt;nav&gt;
+        &lt;a href={"/docs/" + anterior.slug}&gt;Anterior: {anterior.titulo}&lt;/a&gt;
+        &lt;a href={"/docs/" + proximo.slug}&gt;Próximo: {proximo.titulo}&lt;/a&gt;
+      &lt;/nav&gt;
+    &lt;/article&gt;
+  );
+}</pre>
+</div>
+
+<p>Na vida real, os dois vizinhos podem não existir, e aí o componente precisa aguentar
+<code>undefined</code>. Duas formas de resolver, ambas honestas: mostrar o link só quando o vizinho existir
+(<code>{anterior &amp;&amp; ...}</code>) ou fazer o último capítulo apontar para o índice. O que não vale é
+imprimir <code>/docs/undefined</code> — link que existe na tela e não existe no site é pior que link ausente.</p>
+<p>Repare também que o <code>href</code> começa com <code>/docs/</code> e o slug vem da lista, não do
+parâmetro cru. Isso evita dois problemas de uma vez: link relativo que quebra em rota aninhada e slug
+inventado que não corresponde a capítulo nenhum.</p>
+
+<h2>8. Busca sem servidor de busca</h2>
+<p>Documentação pequena não precisa de Elasticsearch. Até uns duzentos capítulos, uma busca no navegador
+resolve: o servidor manda o índice (título, slug e as primeiras palavras de cada capítulo) e o cliente filtra
+enquanto a pessoa digita. Custa alguns kilobytes e responde na hora.</p>
+<dl class="anatomy">
+<dt>O índice serializado</dt>
+<dd>Uma lista de <code>{ slug, titulo, resumo }</code> gerada no build e enviada junto com a página de busca.
+Sem o texto completo: o resumo basta para a pessoa reconhecer o capítulo.</dd>
+<dt>O campo de busca</dt>
+<dd>Um <code>&lt;input type="search"&gt;</code> com <code>&lt;label&gt;</code>. Sem label, o leitor de tela
+não sabe o que aquele campo faz — placeholder não substitui rótulo.</dd>
+<dt>O filtro</dt>
+<dd><code>indice.filter(...)</code> comparando em minúsculas e sem acento, para “encomenda” achar
+“Encomendas” e “publicação” achar “Publicando”.</dd>
+<dt>O resultado vazio</dt>
+<dd>Uma frase dizendo que nada foi encontrado e dois links úteis. Tela em branco faz a pessoa achar que a
+busca quebrou.</dd>
+<dt>A normalização</dt>
+<dd>Uma função que tira acento (<code>normalize("NFD")</code> e remove marcas) e baixa a caixa. Sem ela, buscar
+“pao” não acha “pão”.</dd>
+</dl>
+
+<pre class="term">$ cat app/docs/busca.jsx
+
+"use client";
+
+import { useState } from "react";
+
+export function Busca({ indice }) {
+  const [termo, setTermo] = useState("");
+  const alvo = termo.toLowerCase();
+
+  const achados = termo.length &lt; 2 ? [] : indice.filter(function (cap) {
+    return cap.titulo.toLowerCase().indexOf(alvo) !== -1;
+  });
+
+  return (
+    &lt;div&gt;
+      &lt;label htmlFor="q"&gt;Buscar no manual&lt;/label&gt;
+      &lt;input id="q" type="search" value={termo}
+             onChange={(e) =&gt; setTermo(e.target.value)} /&gt;
+      &lt;ul&gt;
+        {achados.map((cap) =&gt; (
+          &lt;li key={cap.slug}&gt;&lt;a href={"/docs/" + cap.slug}&gt;{cap.titulo}&lt;/a&gt;&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}
+</pre>
+<p>O arquivo começa com <code>"use client"</code> porque guarda estado enquanto a pessoa digita. O índice, esse
+vem do servidor como prop — o cliente não vai buscar nada. Essa é a divisão que mantém o site leve: o dado
+viaja uma vez, o filtro acontece no navegador e nenhuma tecla vira uma requisição.</p>
+<p>Se a documentação crescer, o caminho é inverter: buscar no servidor, com <code>searchParams</code> na URL
+(<code>/docs/busca?q=forno</code>), para o resultado poder ser compartilhado e guardado. Aí a busca passa a
+ser uma rota, e não um componente — e o link do resultado volta a ser link.</p>
+
+<h2>9. Quando um capítulo muda de nome</h2>
+<p>O link mais caro de um site de documentação é o que já foi enviado. A Ana manda no grupo
+<code>loja.test/docs/encomenda</code>; três meses depois alguém corrige o slug para <code>encomendas</code>. O
+link antigo agora dá 404, e quem clicou acha que o site está fora do ar.</p>
+<p>Existem três defesas, e elas se combinam. A primeira é a mais simples: nunca mude o slug de um capítulo
+publicado — mude o título. A segunda é o redirecionamento permanente no <code>next.config.js</code>, que
+mapeia o endereço velho para o novo com status 308. A terceira é uma página 404 útil, que oferece a busca e os
+capítulos principais.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Endereço</th><th>Estado</th><th>O que o leitor vê</th></tr></thead>
+<tbody>
+<tr><td><code>/docs/encomendas</code></td><td>200</td><td>o capítulo</td></tr>
+<tr><td><code>/docs/encomenda</code></td><td>308 para <code>/docs/encomendas</code></td><td>o capítulo, sem perceber</td></tr>
+<tr><td><code>/docs/receitas</code></td><td>404 com <code>not-found.jsx</code></td><td>a busca e os três primeiros links</td></tr>
+<tr><td><code>/docs/ENCOMENDAS</code></td><td>404</td><td>o mesmo 404 — endereço diferencia maiúsculas</td></tr>
+</tbody>
+</table>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A Cláudia reescreveu o capítulo e mudou a URL</p>
+<p>Ela achou “encomenda” feio, renomeou a pasta para <code>encomendas</code> e seguiu trabalhando. O build
+passou, os testes passaram, e o link impresso no recibo da Dona Inês virou 404. Conserto: uma entrada de
+<code>redirects()</code> no <code>next.config.js</code>, com <code>permanent: true</code>, do endereço velho
+para o novo. Custa três linhas e salva todo link já distribuído.</p>
+</div>
+<p>Um alerta sobre redirecionamento permanente: navegador guarda 308 para sempre. Se você apontar o endereço
+velho para o lugar errado, o leitor verá o erro mesmo depois de você corrigir o servidor — até limpar o cache.
+Por isso, redirecione apenas quando tiver certeza do destino, e prefira 307 (temporário) enquanto estiver
+testando.</p>
+
+<h2>10. Documentação que envelhece bem</h2>
+<p>O site está de pé: índice único, capítulos gerados, Markdown convertido, sumário e navegação. O que decide
+se ele vai continuar útil daqui a um ano é o que você fizer com o conteúdo — e a maior parte disso não é
+código.</p>
+<p>Comece pela data. Cada capítulo precisa dizer quando foi revisado, e um capítulo com mais de um ano merece
+um aviso discreto no topo. Documentação sem data é documentação que ninguém sabe se pode confiar; o leitor
+prefere aviso a mentira.</p>
+<p>Depois, o exemplo que funciona. Todo bloco de código da documentação deve poder ser copiado e rodado. Se o
+exemplo usa uma função que não existe mais, o leitor culpa a si mesmo antes de culpar a página. Uma boa
+prática é ter um teste que extrai os exemplos e os executa.</p>
+<p>Por fim, a porta de entrada de quem quer contribuir. Um link “editar esta página” apontando para o arquivo
+no repositório transforma leitor em autor. A Cláudia achou um erro de gramática e corrigiu em trinta segundos
+— em vez de mandar mensagem para a Ana e esperar a boa vontade.</p>
+<p>E fica a recomendação que vale para o manual inteiro: escreva para quem está com pressa. Título que
+descreve o problema (“O forno não acende”), primeiro parágrafo com a resposta e o detalhe depois. A
+documentação da padaria não é um livro para ser lido na ordem — é uma caixa de ferramentas que se abre no meio
+do trabalho.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a página de capítulo</p>
+<div class="ex-code">export async function generateStaticParams() {
+  const indice = await getIndice();
+  return indice.map((cap) =&gt; ({ slug: <input data-answer="cap.slug"> }));
+}
+
+export default async function Capitulo({ params }) {
+  const { slug } = await <input data-answer="params">;
+  const cap = await getCapitulo(slug);
+  return &lt;article&gt;&lt;h1&gt;{cap.titulo}&lt;/h1&gt;&lt;/article&gt;;
+}</div>
+<p class="ex-dica">Dica: a lista de parâmetros é o <code>slug</code> de cada capítulo; e <code>params</code> é
+promessa no Next 16, então precisa de <code>await</code> antes de desestruturar.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Para que serve <code>generateStaticParams</code>?</p>
+<label><input type="radio" name="q1"> para gerar o índice da barra lateral automaticamente</label>
+<label><input type="radio" name="q1"> para dizer ao Next quais valores do parâmetro existem e gerar um HTML por valor</label>
+<label><input type="radio" name="q1"> para transformar Markdown em HTML no build</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Onde a barra lateral de uma documentação deve morar?</p>
+<label><input type="radio" name="q2"> em cada <code>page.jsx</code>, copiada para todo capítulo</label>
+<label><input type="radio" name="q2"> dentro do <code>app/layout.jsx</code> raiz, junto com <code>&lt;html&gt;</code></label>
+<label><input type="radio" name="q2"> no <code>app/docs/layout.jsx</code>, que embrulha todos os capítulos</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Um link antigo (<code>/docs/encomenda</code>) passou a dar 404
+depois de o capítulo ser renomeado. Qual é o conserto certo?</p>
+<label><input type="radio" name="q3"> um redirecionamento permanente do endereço velho para o novo</label>
+<label><input type="radio" name="q3"> apagar o capítulo novo e voltar ao nome antigo</label>
+<label><input type="radio" name="q3"> trocar o 404 por uma página em branco</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Documentação é o projeto que mais se parece com um site real: índice, capítulo e layout próprio. A árvore é
+<code>app/docs/page.jsx</code> para a porta de entrada, <code>app/docs/[slug]/page.jsx</code> para os
+capítulos e <code>app/docs/layout.jsx</code> para a barra lateral que se repete. O índice é uma lista única em
+<code>lib/docs.js</code>, e tudo o mais desenha a partir dela — nunca copie o menu. Com
+<code>generateStaticParams</code> o build gera um HTML por capítulo, e a tabela de rotas mostra a marca
+<code>●</code> com a lista embaixo. Markdown vira HTML numa fila que termina em sanitização, e
+<code>dangerouslySetInnerHTML</code> só depois dela. O sumário nasce dos títulos, com <code>id</code> estável
+gerado do texto. Anterior e próximo saem da posição na lista, e o link que já foi enviado se protege com
+redirecionamento permanente. Na próxima parte do guia começa a consulta rápida: páginas de referência para
+abrir no meio do trabalho, começando pelo App Router.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

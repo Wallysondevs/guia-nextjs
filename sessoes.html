@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sessões | Guia Next.js</title>
+<meta name="description" content="Sessões no Next.js: guardar o cliente entre um pedido e outro com um cookie de identificador opaco, validar expiração, fazer logout de verdade e escolher onde a sessão mora.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Sessões: quem está <span class="hl">logado</span></h1>
+<p class="intro">A Ana já sabe ler um cookie e já sabe ler um header. Falta a peça que junta as duas
+coisas e responde à pergunta que o site da padaria precisa responder em toda página: <em>quem está aí?</em>
+O protocolo HTTP não ajuda: cada pedido chega como se fosse o primeiro, sem memória do anterior. Se a
+cliente digita a senha na tela de login e clica em “cardápio”, o servidor não tem como saber que é a mesma
+pessoa. A solução tem nome — <strong>sessão</strong> — e uma ideia central bem simples: o navegador guarda
+um crachá com um número, e o servidor guarda a ficha que aquele número aponta. Nesta aula a Ana monta o
+crachá, a ficha, a validade e o botão de sair.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o servidor “esquece” e o que uma sessão resolve.</li>
+  <li>Por que o cookie guarda só um identificador e nunca os dados do cliente.</li>
+  <li>Como validar sessão, expirar sessão e encerrar sessão de verdade.</li>
+  <li>Onde guardar as sessões: memória, tabela no banco, Redis ou crachá assinado.</li>
+  <li>O que é fixação de sessão e por que o crachá troca no login.</li>
+  <li>O que acontece quando o site roda em duas instâncias.</li>
+</ul>
+</div>
+
+<h2>1. O servidor esquece entre um pedido e outro</h2>
+<p>Imagine a Ana atendendo no balcão e, a cada cliente que volta, perguntando tudo de novo: nome, endereço,
+o que comprou ontem. Seria exaustivo. É exatamente assim que a web funciona por padrão. O servidor do Next
+recebe <code>GET /painel</code>, monta a resposta e joga fora qualquer memória daquele atendimento. O
+próximo pedido chega sem contexto. Isso não é defeito: é o que permite um servidor atender milhares de
+pessoas ao mesmo tempo sem guardar estado de ninguém.</p>
+<p>Para lembrar, é preciso um acordo entre as duas pontas. O servidor manda para o navegador um
+identificador. O navegador devolve esse identificador em todo pedido seguinte, dentro do cookie. O servidor
+usa o identificador para achar a ficha que ele mesmo guardou. Essa ficha é a sessão: um objeto com o nome
+da cliente, o papel dela, o horário em que entrou. Nada disso viaja no cookie — só o número.</p>
+<p>A diferença entre “cookie” e “sessão” é a diferença entre o crachá e o cadastro. O crachá é pobre de
+propósito: um número aleatório, sem significado. O cadastro é rico e fica no servidor, onde ninguém de fora
+alcança. Se alguém roubar o crachá, entra na conta — e é por isso que ele tem prazo, é
+<code>HttpOnly</code> e é trocado no login. Se alguém lesse o cadastro no cookie, bastaria editar o texto
+para virar administrador.</p>
+
+<h2>2. Crachá e ficha: a anatomia da sessão</h2>
+<dl class="anatomy">
+<dt>sessão</dt>
+<dd>O registro no servidor que diz quem é a pessoa naquele navegador. Vive fora do cookie.</dd>
+<dt>id de sessão (sid)</dt>
+<dd>Um texto longo e imprevisível, como <code>7f3c9a1e</code>, que identifica a sessão. É o que vai no
+cookie.</dd>
+<dt>cookie de sessão</dt>
+<dd>O cookie <code>sid=7f3c9a1e</code>, com <code>HttpOnly</code>, <code>SameSite=Lax</code> e prazo
+curto.</dd>
+<dt>armazenamento</dt>
+<dd>Onde as fichas moram: um <code>Map</code> em memória, uma tabela no banco, um Redis. A escolha muda o
+que acontece quando o servidor reinicia.</dd>
+<dt>expiração</dt>
+<dd>O instante em que a ficha deixa de valer, mesmo que o cookie ainda exista. Quem manda é o servidor.</dd>
+<dt>renovação</dt>
+<dd>Empurrar a expiração para frente quando a pessoa continua usando o site, para não expulsar quem está
+ativo.</dd>
+<dt>invalidação</dt>
+<dd>Apagar a ficha antes do prazo: logout, troca de senha, “sair de todos os dispositivos”.</dd>
+<dt>fixação de sessão</dt>
+<dd>Ataque em que alguém planta um <code>sid</code> conhecido no navegador da vítima. A defesa é trocar o
+<code>sid</code> no login.</dd>
+</dl>
+<p>Repare que só o primeiro e o segundo itens aparecem no navegador. Todo o resto é responsabilidade do
+servidor. Um erro comum é achar que “sessão” é o cookie: o cookie é o envelope; a sessão é a carta que
+ficou na gaveta.</p>
+
+<h2>3. O cookie guarda o crachá, não a ficha</h2>
+<p>A tentação de quem está começando é guardar tudo no cookie: nome, e-mail, se é administrador. Funciona
+até o dia em que alguém abre o DevTools e edita. O cookie é texto que a pessoa pode mudar; o servidor não
+tem como saber se o valor é original, a não ser que assine — e assinar já é outra conversa. A prática
+segura é guardar só o identificador e buscar o resto no servidor.</p>
+<p>Há um segundo motivo, de tamanho. Cookie viaja em todo pedido, inclusive nas imagens e no CSS. Carregar
+nome, endereço e preferências em cada requisição é desperdício de banda e de tempo. Um identificador de 32
+caracteres resolve o mesmo problema gastando quase nada.</p>
+
+<div class="trynext" data-goal="texto:cookie: sid=abc123;;texto:cliente: Ana">
+  <p class="try-task">O cookie está carregando a ficha inteira (<code>cliente</code> e <code>admin</code>),
+  e qualquer um pode editar <code>admin</code> no navegador. Troque o valor por <code>sid=abc123</code> e
+  busque o nome na sessão que já está no servidor.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const cabecalhoCookie = "cliente=Ana; admin=false";
+
+const sessoes = new Map([
+  ["abc123", { cliente: "Ana", admin: false }]
+]);
+
+function lerCookie(texto, nome) {
+  const par = texto.split(";").map(function (p) { return p.trim(); })
+    .find(function (p) { return p.indexOf(nome + "=") === 0; });
+  return par ? par.slice(nome.length + 1) : null;
+}
+
+export default function Home() {
+  const cliente = lerCookie(cabecalhoCookie, "cliente");
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;cookie: {cabecalhoCookie}&lt;/li&gt;
+      &lt;li&gt;cliente: {cliente}&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;cookie: cliente=Ana; admin=false&lt;/li&gt;&lt;li&gt;cliente: Ana&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const cabecalhoCookie = "sid=abc123";
+
+const sessoes = new Map([
+  ["abc123", { cliente: "Ana", admin: false }]
+]);
+
+function lerCookie(texto, nome) {
+  const par = texto.split(";").map(function (p) { return p.trim(); })
+    .find(function (p) { return p.indexOf(nome + "=") === 0; });
+  return par ? par.slice(nome.length + 1) : null;
+}
+
+export default function Home() {
+  const sid = lerCookie(cabecalhoCookie, "sid");
+  const sessao = sessoes.get(sid);
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;cookie: {cabecalhoCookie}&lt;/li&gt;
+      &lt;li&gt;cliente: {sessao ? sessao.cliente : "ninguém"}&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>sessoes.get(sid)</code> devolve <code>undefined</code> quando o crachá não existe — sessão
+expirada, servidor reiniciado, cookie inventado. Todo código de sessão precisa desse caminho: tratar
+“ninguém” como um estado normal, e não como erro. A página que faz isso direitinho mostra o botão “entrar”;
+a que não faz, quebra com <em>“Cannot read properties of undefined”</em>.</p>
+
+<h2>4. Onde as fichas moram</h2>
+<p>Um <code>Map</code> em memória é ótimo para aprender e péssimo para produção. Ele vive no processo do
+servidor: reiniciou, apagou tudo. Se o site roda em duas instâncias atrás de um balanceador, cada uma tem
+o seu mapa, e a cliente que fez login na primeira aparece deslogada quando o pedido cai na segunda. A
+escolha do armazenamento é a decisão de arquitetura mais importante desta aula.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Onde</th><th>Sobrevive a reinício?</th><th>Compartilha entre instâncias?</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>Map</code> em memória</td><td>não</td><td>não</td><td>estudo, protótipo, teste local</td></tr>
+<tr><td>tabela no banco</td><td>sim</td><td>sim</td><td>o padrão de quem já tem banco</td></tr>
+<tr><td>Redis</td><td>sim</td><td>sim</td><td>muitas sessões, expiração automática</td></tr>
+<tr><td>cookie assinado (JWT)</td><td>sim</td><td>sim</td><td>API sem estado, sem “sair de todos”</td></tr>
+</tbody>
+</table>
+</div>
+<p>O cookie assinado é a alternativa sem armazenamento: o servidor coloca os dados dentro do cookie e assina
+com uma chave secreta, de modo que ninguém consiga editar. Parece mágica, mas cobra um preço: não dá para
+invalidar uma sessão específica antes do vencimento, porque o servidor não tem lista de quem está logado.
+Para uma padaria com um painel, a tabela no banco resolve bem e é fácil de auditar. Em qualquer opção, o
+cookie continua sendo só o crachá — a diferença é se a ficha está no servidor ou dentro do próprio
+crachá, assinada.</p>
+
+<h2>5. Expiração: o crachá vence mesmo sem ser devolvido</h2>
+<p>Existem dois prazos e eles não são a mesma coisa. O primeiro é o do cookie, definido com
+<code>Max-Age</code>: quando vence, o navegador para de mandar. O segundo é o da sessão, guardado no
+servidor: quando vence, a ficha não vale mais, mesmo que alguém ainda tenha o cookie na mão. Você precisa
+dos dois, e o segundo é o que realmente protege — o cookie pode ser copiado antes de vencer.</p>
+<p>A validação é sempre a mesma conta: se o instante atual passou do <code>expiraEm</code>, a sessão está
+morta. E “morrer” precisa ser ativo: apague a ficha e trate como se nunca tivesse existido. Sessão vencida
+que continua no banco é um risco esperando alguém encontrar.</p>
+
+<div class="trynext" data-goal="texto:def456 → sessão expirada">
+  <p class="try-task">A função só confere se a sessão existe. A ficha <code>def456</code> venceu ontem e
+  mesmo assim aparece como válida. Compare o <code>expiraEm</code> com o <code>agora</code> e marque as
+  vencidas.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const agora = 1764000000;
+
+const sessoes = [
+  { sid: "abc123", cliente: "Ana", expiraEm: 1764003600 },
+  { sid: "def456", cliente: "Bia", expiraEm: 1763990000 }
+];
+
+function situacao(sessao) {
+  return sessao ? "sessão válida" : "sem sessão";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {sessoes.map(function (s) {
+        return &lt;li key={s.sid}&gt;{s.sid} → {situacao(s)}&lt;/li&gt;;
+      })}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;abc123 → sessão válida&lt;/li&gt;&lt;li&gt;def456 → sessão válida&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const agora = 1764000000;
+
+const sessoes = [
+  { sid: "abc123", cliente: "Ana", expiraEm: 1764003600 },
+  { sid: "def456", cliente: "Bia", expiraEm: 1763990000 }
+];
+
+function situacao(sessao) {
+  if (!sessao) return "sem sessão";
+  if (sessao.expiraEm &lt;= agora) return "sessão expirada";
+  return "sessão válida";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {sessoes.map(function (s) {
+        return &lt;li key={s.sid}&gt;{s.sid} → {situacao(s)}&lt;/li&gt;;
+      })}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Guardar o prazo em segundos (epoch) evita dor de cabeça com fuso horário. Se você preferir data legível,
+use <code>Date</code> consistente em todo o projeto, mas nunca misture os dois formatos na mesma coluna:
+comparar <code>Date</code> com número dá resultados silenciosamente errados, sem erro nenhum na tela.</p>
+
+<h2>6. Sair de verdade: apagar dos dois lados</h2>
+<p>O botão “sair” é onde mais gente erra. Apagar o cookie no navegador parece suficiente, mas não é: a ficha
+continua no servidor, válida até o prazo. Quem tiver copiado o cookie antes continua entrando. Logout de
+verdade tem duas partes, e as duas importam: apagar a ficha no armazenamento e mandar o navegador esquecer o
+crachá.</p>
+<p>Há um caso ainda pior, o do computador compartilhado. A cliente sai no balcão, o cookie é apagado, e
+está tudo certo — desde que a ficha também tenha sido apagada. Se não foi, um script com o valor antigo
+continua lendo os pedidos dela. É por isso que “expulsar todos os dispositivos” é uma operação de servidor:
+você apaga todas as fichas daquele cliente, não só a do navegador da vez.</p>
+
+<div class="trynext" data-goal="texto:sessão no servidor: apagada">
+  <p class="try-task">A função de sair apaga só o cookie. Apague também a ficha no <code>Map</code> e
+  mostre o resultado honesto: a sessão não existe mais no servidor.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const sessoes = new Map([
+  ["abc123", { cliente: "Ana" }]
+]);
+
+function sair(sid) {
+  return { cookie: "", servidor: sessoes.has(sid) ? "ativa" : "apagada" };
+}
+
+export default function Home() {
+  const depois = sair("abc123");
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;cookie depois do logout: {depois.cookie === "" ? "(vazio)" : depois.cookie}&lt;/li&gt;
+      &lt;li&gt;sessão no servidor: {depois.servidor}&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;cookie depois do logout: (vazio)&lt;/li&gt;&lt;li&gt;sessão no servidor: ativa&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const sessoes = new Map([
+  ["abc123", { cliente: "Ana" }]
+]);
+
+function sair(sid) {
+  sessoes.delete(sid);
+  return { cookie: "", servidor: sessoes.has(sid) ? "ativa" : "apagada" };
+}
+
+export default function Home() {
+  const depois = sair("abc123");
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;cookie depois do logout: {depois.cookie === "" ? "(vazio)" : depois.cookie}&lt;/li&gt;
+      &lt;li&gt;sessão no servidor: {depois.servidor}&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Na vida real, o <code>sessoes.delete(sid)</code> vira <code>DELETE FROM sessoes WHERE id = $1</code> e o
+“apagar o cookie” vira <code>jarro.delete("sid")</code>, que manda um <code>Set-Cookie</code> com prazo no
+passado. As duas coisas na mesma função, na mesma action, para não existir um instante em que uma aconteceu
+e a outra não.</p>
+
+<h2>7. Fixação de sessão: o crachá troca no login</h2>
+<p>Existe um ataque silencioso que quase ninguém vê. O invasor consegue plantar um <code>sid</code> que ele
+conhece no navegador da vítima — por um link, por um subdomínio comprometido, por uma falha de XSS. A
+vítima faz login e o servidor, em vez de criar uma sessão nova, aproveita a que já existia. Agora o invasor
+tem uma sessão autenticada sem nunca ter digitado a senha. Isso é <strong>fixação de sessão</strong>.</p>
+<p>A defesa é uma linha de bom senso: no login, sempre crie um <code>sid</code> novo e apague o antigo. Não
+importa se já havia sessão; o ato de autenticar começa uma nova. O mesmo vale para troca de senha e para
+“sair de todos os dispositivos”. E aproveite para trocar também no logout, senão o próximo login reaproveita
+o identificador que já circulou em logs e backups.</p>
+<p>O <code>sid</code> precisa ser aleatório de verdade. <code>Math.random()</code> não serve: não é
+criptográfico, e um invasor que vê alguns valores consegue prever os próximos. Use
+<code>crypto.randomUUID()</code> ou <code>crypto.getRandomValues()</code>, que existem tanto no Node quanto
+no runtime do Next. E deixe o <code>sid</code> longo: 128 bits ou mais, porque adivinhar um espaço de
+2<sup>128</sup> não é viável nem com muita paciência.</p>
+
+<h2>8. A sessão em código</h2>
+<p>Juntando tudo, o arquivo de sessão da padaria tem três funções e um mapa. Ele fica fora de
+<code>app</code>, em <code>lib/sessao.js</code>, e é importado por quem precisa. Repare que as três funções
+são <code>async</code>, porque <code>cookies()</code> é assíncrono, e que a gravação do cookie só acontece
+em contextos que podem escrever.</p>
+<pre class="syntax">// lib/sessao.js
+import { cookies } from "next/headers";
+import { randomUUID } from "crypto";
+
+const sessoes = new Map();
+const OITO_HORAS = 60 * 60 * 8;
+
+export async function entrar(cliente) {
+  const sid = randomUUID();
+  sessoes.set(sid, { cliente, criadaEm: Date.now() });
+  const jarro = await cookies();
+  jarro.set("sid", sid, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: OITO_HORAS
+  });
+  return sid;
+}
+
+export async function sessaoAtual() {
+  const jarro = await cookies();
+  const sid = jarro.get("sid")?.value;
+  if (!sid) return null;
+  return sessoes.get(sid) ?? null;
+}
+
+export async function sair() {
+  const jarro = await cookies();
+  const sid = jarro.get("sid")?.value;
+  if (sid) sessoes.delete(sid);
+  jarro.delete("sid");
+}
+</pre>
+<p>O uso nas páginas fica curto. No painel, a página chama <code>sessaoAtual()</code>; se vier
+<code>null</code>, redireciona para <code>/entrar</code>. No login, a action chama <code>entrar()</code> e
+depois <code>redirect("/painel")</code>. No botão de sair, uma action chama <code>sair()</code>. Nenhuma
+página mexe em cookie diretamente: tudo passa pelo arquivo de sessão, que é o único lugar que sabe o nome
+do cookie e o formato da ficha.</p>
+<pre class="term">$ curl -i -X POST http://localhost:3000/api/entrar \
+    -H "Content-Type: application/json" \
+    -d '{"email":"ana@loja.test","senha":"segredo"}'
+
+HTTP/1.1 200 OK
+content-type: application/json
+set-cookie: sid=7f3c9a1e-4b2d-4c8a-9f31-2a6e0d5b8c47; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax
+
+{"cliente":"Ana"}
+</pre>
+<p>O <code>Max-Age=28800</code> são as oito horas em segundos. A partir daí, o navegador manda
+<code>sid</code> sozinho. Se você colar o mesmo <code>curl</code> com <code>-H "Cookie: sid=..."</code>, o
+servidor reconhece a sessão e responde como a Ana — e é por isso que esse valor é tratado como senha.</p>
+<pre class="term">$ curl -i http://localhost:3000/painel
+
+HTTP/1.1 307 Temporary Redirect
+location: /entrar
+
+$ curl -i http://localhost:3000/painel \
+    -H "Cookie: sid=7f3c9a1e-4b2d-4c8a-9f31-2a6e0d5b8c47"
+
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+</pre>
+<p>Dois pedidos, dois resultados: sem crachá, o servidor não sabe quem é e manda para o login; com crachá,
+ele acha a ficha e entrega o painel. Toda a mágica da sessão cabe nessa diferença.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Evento</th><th>O que acontece com o cookie</th><th>O que acontece com a ficha</th></tr></thead>
+<tbody>
+<tr><td>login</td><td>nasce um <code>sid</code> novo, com prazo</td><td>cria a ficha com cliente e papel</td></tr>
+<tr><td>cada pedido</td><td>o navegador devolve sozinho</td><td>busca a ficha pelo <code>sid</code>; se não achar, ninguém</td></tr>
+<tr><td>logout</td><td><code>delete("sid")</code></td><td>apaga a ficha daquele <code>sid</code></td></tr>
+<tr><td>senha trocada</td><td>novo <code>sid</code> no próximo login</td><td>apaga todas as fichas do cliente</td></tr>
+<tr><td>prazo vencido</td><td>o navegador descarta no <code>Max-Age</code></td><td>a validação recusa e a ficha é removida</td></tr>
+</tbody>
+</table>
+</div>
+<p>A tabela serve como checklist de implementação: cada linha é um lugar do código que precisa existir. Se
+uma delas não tem código correspondente, existe um buraco — normalmente na linha do logout ou na da senha
+trocada.</p>
+
+<h2>9. Os tropeços mais comuns</h2>
+<div class="cenario">
+<p class="cen-titulo">O <code>sid</code> sequencial</p>
+<p>O código usa <code>sessoes.length + 1</code> para gerar o identificador. Fica <code>1</code>,
+<code>2</code>, <code>3</code> e qualquer pessoa entra na conta do vizinho trocando o número. Identificador
+de sessão precisa ser aleatório e longo; contador não é identificador, é convite.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Funciona numa instância e não na outra</p>
+<p>O mapa está na memória do processo e o site roda em duas instâncias. A cliente entra na primeira, o
+próximo clique cai na segunda e ela aparece deslogada. Em produção, a sessão precisa morar em algo
+compartilhado — banco ou Redis — ou o balanceador precisa prender cada visitante na mesma instância, o que
+só adia o problema.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Logout que só apaga o cookie</p>
+<p>O botão limpa o cookie e recarrega a página. Parece resolvido, mas a ficha continua válida no servidor
+até o prazo. Quem copiou o <code>sid</code> antes continua lendo. O conserto é apagar dos dois lados, e,
+em caso de senha trocada ou suspeita, apagar todas as sessões daquele cliente.</p>
+</div>
+
+<h2>10. Sessão em produção: o que conferir</h2>
+<p>Com o site no ar, o assunto deixa de ser “como faço” e vira “como não me arrependo”. A lista é curta.
+Cookie de sessão sempre com <code>HttpOnly</code> e <code>SameSite=Lax</code>; em <code>https</code>,
+também <code>Secure</code>. Prazo curto no cookie e prazo curto na ficha, com renovação para quem está
+ativo. <code>sid</code> novo no login. Logout apagando os dois lados. E nenhum dado pessoal dentro do
+cookie.</p>
+<p>Vale também pensar na sessão como um recurso que se limpa. Uma tabela de sessões cresce para sempre se
+ninguém apagar as vencidas: um <code>DELETE FROM sessoes WHERE expira_em &lt; now()</code> rodando de
+tempos em tempos resolve. No Redis, o próprio <code>EXPIRE</code> faz o trabalho. No mapa em memória, um
+<code>setInterval</code> — que não sobrevive a reinício e por isso não serve em produção.</p>
+<p>Por último, a pergunta que fecha a aula: a sessão diz <em>quem</em> é a pessoa, não <em>o que</em> ela
+pode fazer. Autorização é outra camada: verificar se aquela cliente pode ver aquele pedido, se aquele
+funcionário pode cancelar, se o painel pertence àquela loja. Sessão sem autorização é crachá sem regra de
+acesso — entra no prédio e abre todas as portas.</p>
+<p>Com crachá, ficha, prazo e logout no lugar, a Ana consegue finalmente cumprimentar a cliente pelo nome em
+toda página, sem pedir senha de novo. Na próxima aula ela monta a tela de login que cria esse crachá.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a leitura da sessão</p>
+<div class="ex-code">export async function sessaoAtual() {
+  const jarro = await cookies();
+  const sid = jarro.get("sid")?.<input data-answer="value">;
+  if (!sid) return null;
+  return sessoes.<input data-answer="get">(sid) ?? null;
+}</div>
+<p class="ex-dica">Dica: o <code>get</code> do pote devolve um objeto com <code>name</code> e um campo onde
+está o texto; e o mapa de sessões se consulta com o mesmo verbo. Sem o primeiro, o segundo recebe um objeto
+inteiro e nunca encontra nada.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o cookie de sessão deve carregar?</p>
+<label><input type="radio" name="q1"> o nome, o e-mail e o papel do cliente</label>
+<label><input type="radio" name="q1"> só um identificador opaco e aleatório</label>
+<label><input type="radio" name="q1"> a senha criptografada</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O site roda em duas instâncias e a sessão está em um
+<code>Map</code> na memória. O que acontece?</p>
+<label><input type="radio" name="q2"> funciona normalmente, porque o mapa é compartilhado</label>
+<label><input type="radio" name="q2"> o cookie deixa de ser enviado</label>
+<label><input type="radio" name="q2"> a cliente aparece deslogada quando o pedido cai na outra instância</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual é o logout correto?</p>
+<label><input type="radio" name="q3"> apagar o cookie e a ficha da sessão no servidor</label>
+<label><input type="radio" name="q3"> apagar só o cookie no navegador</label>
+<label><input type="radio" name="q3"> recarregar a página sem cookie</label>
+</div>
+
+<h2>Resumo</h2>
+<p>HTTP esquece, então a sessão é o que dá memória ao site. O navegador guarda um crachá — o cookie
+<code>sid</code>, <code>HttpOnly</code>, <code>SameSite=Lax</code>, com prazo — e o servidor guarda a ficha,
+com nome, papel e data de validade. O cookie nunca carrega os dados: se carregasse, qualquer pessoa editaria
+no DevTools. A ficha vive em memória só para estudar; em produção, banco ou Redis, porque memória não
+sobrevive a reinício nem se compartilha entre instâncias. Validar é comparar <code>expiraEm</code> com o
+agora, e sessão vencida se apaga. Logout apaga dos dois lados. No login, troque o <code>sid</code> por um
+novo, aleatório e longo, para evitar fixação de sessão. E lembre: sessão diz quem é; autorização diz o que
+pode. Na próxima aula, a tela de login que cria esse crachá.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,803 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revalidação por tag | Guia Next.js</title>
+<meta name="description" content="Revalidação por tag no Next.js 16: cacheTag, revalidateTag, updateTag, revalidatePath e o jeito certo de derrubar o cache da padaria da Ana na hora exata.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Revalidação por <span class="hl">tag</span></h1>
+<p class="intro">A Ana já guardou o catálogo no cache e já sabe que a validade de uma hora é boa para o dia a
+dia. O problema aparece às 6h40 da manhã: o padeiro reajustou o pão e a página continua mostrando o preço de
+ontem, porque faltam quarenta minutos para o cache vencer. Esperar não é opção e desligar o cache também não.
+Nesta aula ela aprende a dar <strong>nome</strong> ao que está guardado e a derrubar exatamente esse nome
+quando o dado muda — nem antes, nem depois, nem o catálogo inteiro por causa de um pão.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é uma tag e por que ela é melhor que um prazo fixo.</li>
+  <li>Como declarar tags com <code>cacheTag</code> dentro da função cacheada.</li>
+  <li>Como invalidar com <code>revalidateTag</code>, e o que é o segundo argumento dela.</li>
+  <li>Quando usar <code>updateTag</code> para ver a própria escrita na hora.</li>
+  <li>O que <code>revalidatePath</code> resolve que a tag não resolve.</li>
+  <li>Os erros que fazem a invalidação “não funcionar” — sempre um nome fora do lugar.</li>
+</ul>
+</div>
+
+<h2>1. O prazo fixo não resolve o “agora”</h2>
+<p>Toda validade é uma aposta. Se você diz que o catálogo vale uma hora, está apostando que ele não muda
+dentro dessa hora. Na maioria dos dias a aposta ganha. No dia em que o padeiro reajusta o preço às 6h40, ela
+perde — e o cliente vê um preço que não existe mais. Baixar a validade para um minuto resolve esse caso e
+cria outro: o banco passa a ser consultado sessenta vezes por hora, e você pagou o cache justamente para não
+fazer isso.</p>
+<p>A saída é separar as duas perguntas. “Por quanto tempo esse valor serve?” continua sendo a validade, e
+para o catálogo ela pode ser longa. “Quando esse valor fica errado?” é outra pergunta, e a resposta é um
+<em>evento</em>: alguém mudou o preço. Um cache bom escuta eventos. É para isso que existe a tag.</p>
+<p>Uma tag é um nome curto, escolhido por você, colado no valor guardado. Quando o dado por trás daquele
+nome muda, você chama a invalidação com o mesmo nome e o Next joga fora tudo o que carrega aquela etiqueta.
+Sem tag, o único jeito de atualizar seria esperar a validade vencer; com tag, o “agora” passa a ter uma
+resposta.</p>
+
+<h2>2. Tag: o nome que liga o dado à ação que o muda</h2>
+<p>Pense na etiqueta de prateleira da padaria. Ela não descreve o pão (“pão de 50 gramas, assado às 5h”) —
+ela diz a que família o pão pertence (“pães”). Quando chega uma fornada nova de pães, a etiqueta “pães” é a
+que interessa. Se a fornada é de bolos, a etiqueta é “bolos”. O nome precisa ser do conceito, não do
+detalhe.</p>
+<p>No código, a tag aparece em dois lugares e precisa ser exatamente igual nos dois: na hora de guardar
+(<code>cacheTag("catalogo")</code>, dentro da função com <code>'use cache'</code>) e na hora de derrubar
+(<code>revalidateTag("catalogo")</code>, dentro da ação que gravou). Um espaço a mais, um plural esquecido,
+um acento diferente: nada acontece e o cache continua velho. É o erro número um da revalidação.</p>
+
+<dl class="anatomy">
+<dt>cacheTag("catalogo")</dt>
+<dd>Declara o nome dentro da função cacheada. Pode ser chamada mais de uma vez: um valor pode carregar
+várias etiquetas.</dd>
+<dt>revalidateTag("catalogo")</dt>
+<dd>Marca como velho tudo o que carrega a etiqueta. A próxima visita revalida; o valor antigo pode ser
+servido enquanto a nova consulta roda.</dd>
+<dt>updateTag("catalogo")</dt>
+<dd>Expira na hora e atualiza no mesmo pedido. É o que você usa em Server Action quando precisa mostrar o
+valor novo imediatamente.</dd>
+<dt>revalidatePath("/produtos")</dt>
+<dd>Derruba o cache por endereço, não por nome. Serve para páginas que não têm uma tag por trás — ou quando
+o que mudou foi o caminho.</dd>
+</dl>
+
+<h2>3. <code>cacheTag</code>: dando nome ao que está guardado</h2>
+<p>A declaração fica dentro da função cacheada, logo abaixo do <code>cacheLife</code>. Uma função que lê o
+catálogo inteiro ganha a tag do catálogo. Uma função que lê um produto ganha a tag daquele produto
+<em>e</em> a do catálogo, porque mexer num produto muda a lista também. Esse detalhe, que parece pequeno, é
+a diferença entre uma lista correta e uma lista que fica com o nome antigo do café por uma hora.</p>
+<p>As tags também servem para agrupar por assunto de negócio: <code>catalogo</code>, <code>precos</code>,
+<code>fornadas</code>, <code>estoque</code>. Não use nomes de arquivo nem de tabela; use o que a Ana
+diria no balcão. Quem lê a ação daqui a três meses precisa reconhecer o nome sem abrir o banco.</p>
+
+<h2>4. <code>revalidateTag</code>: derrubando o valor na hora certa</h2>
+<p>A invalidação mora onde a escrita acontece: a Server Action que salvou o novo preço, ou o Route Handler
+que recebeu um webhook do sistema de estoque. Ela <strong>não</strong> pode ser chamada em Client Component
+nem no Proxy — só em código de servidor. Se o seu botão chama <code>revalidateTag</code> direto, ele está no
+lugar errado: o botão deve chamar uma action, e a action invalida.</p>
+<p>O comportamento padrão é <em>stale-while-revalidate</em>: a chamada marca o valor como velho, mas não
+obriga ninguém a esperar. A próxima visita recebe o valor antigo e, enquanto isso, o Next busca o novo; quem
+chegar depois recebe o novo. O segundo argumento decide quanto tempo esse “antigo” pode ser servido:
+<code>revalidateTag("catalogo", "max")</code> é o recomendado para catálogo, porque dá uma janela longa de
+serviço rápido. Para quando o valor antigo não pode aparecer de jeito nenhum, existe
+<code>{ expire: 0 }</code>, que força o próximo pedido a esperar a consulta nova.</p>
+<pre class="term">// app/actions.ts
+"use server";
+
+import { revalidateTag } from "next/cache";
+import { db } from "@/lib/db";
+
+export async function reajustarPreco(id: number, preco: number) {
+  await db.produtos.update({ where: { id }, data: { preco } });
+  revalidateTag("catalogo", "max");
+}
+</pre>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Chamada</th><th>Quando o valor novo aparece</th><th>Use quando</th></tr></thead>
+<tbody>
+<tr><td><code>revalidateTag("catalogo")</code></td><td>no próximo pedido, em segundo plano</td><td>catálogo, listas, conteúdo que tolera segundos de atraso</td></tr>
+<tr><td><code>revalidateTag("catalogo", "max")</code></td><td>no próximo pedido, sempre servindo o antigo enquanto busca</td><td>o caso recomendado para páginas de conteúdo</td></tr>
+<tr><td><code>revalidateTag("catalogo", { expire: 0 })</code></td><td>no próximo pedido, esperando a consulta nova</td><td>o antigo não pode aparecer de jeito nenhum</td></tr>
+<tr><td><code>updateTag("catalogo")</code></td><td>no mesmo pedido que chamou</td><td>Server Action que devolve o dado atualizado</td></tr>
+<tr><td><code>revalidateTag("catalogo")</code> sem segundo argumento</td><td>no próximo pedido, bloqueando</td><td>evite: é o comportamento antigo, mantido por compatibilidade</td></tr>
+</tbody>
+</table>
+</div>
+<p>Repare na ordem: primeiro grava, depois invalida. Inverter parece inofensivo e não é — uma leitura que
+chegue entre as duas operações pode guardar o valor antigo de novo, e aí a invalidação foi em vão. Grave,
+confirme que gravou, invalide.</p>
+
+<div class="trynext" data-goal="texto:Pedido 2: Pão francês por R$ 1.50 (versão 2)">
+  <p class="try-task">A ação da caixa gravou o reajuste de R$ 1,20 para R$ 1,50, mas o segundo pedido continua
+  vendo o preço antigo: ninguém avisou o cache. Chame a invalidação da etiqueta <code>catalogo</code> logo
+  depois de gravar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = { versao: 1, itens: [{ id: 1, nome: "Pão francês", preco: 1.2 }] };
+
+let guardado = null;
+let etiquetas = [];
+
+async function lerCatalogo() {
+  if (guardado) return guardado;
+  guardado = { versao: banco.versao, itens: banco.itens.map((p) =&gt; ({ ...p })) };
+  etiquetas = ["catalogo"];
+  return guardado;
+}
+
+function revalidarTag(tag) {
+  if (!etiquetas.includes(tag)) return;
+  guardado = null;
+  etiquetas = [];
+}
+
+async function Pedido({ n }) {
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Pedido {n}: {dados.itens[0].nome} por R$ {dados.itens[0].preco.toFixed(2)} (versão {dados.versao})&lt;/p&gt;;
+}
+
+function Reajuste() {
+  banco.itens = [{ id: 1, nome: "Pão francês", preco: 1.5 }];
+  banco.versao = 2;
+  return &lt;p&gt;Reajuste gravado (versão 2)&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Pedido n={1} /&gt;
+      &lt;Reajuste /&gt;
+      &lt;Pedido n={2} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Catálogo&lt;/h1&gt;&lt;p&gt;Pedido 1: Pão francês por R$ 1.20 (versão 1)&lt;/p&gt;&lt;p&gt;Reajuste gravado (versão 2)&lt;/p&gt;&lt;p&gt;Pedido 2: Pão francês por R$ 1.20 (versão 1)&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = { versao: 1, itens: [{ id: 1, nome: "Pão francês", preco: 1.2 }] };
+
+let guardado = null;
+let etiquetas = [];
+
+async function lerCatalogo() {
+  if (guardado) return guardado;
+  guardado = { versao: banco.versao, itens: banco.itens.map((p) =&gt; ({ ...p })) };
+  etiquetas = ["catalogo"];
+  return guardado;
+}
+
+function revalidarTag(tag) {
+  if (!etiquetas.includes(tag)) return;
+  guardado = null;
+  etiquetas = [];
+}
+
+async function Pedido({ n }) {
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Pedido {n}: {dados.itens[0].nome} por R$ {dados.itens[0].preco.toFixed(2)} (versão {dados.versao})&lt;/p&gt;;
+}
+
+function Reajuste() {
+  banco.itens = [{ id: 1, nome: "Pão francês", preco: 1.5 }];
+  banco.versao = 2;
+  revalidarTag("catalogo");
+  return &lt;p&gt;Reajuste gravado (versão 2)&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Pedido n={1} /&gt;
+      &lt;Reajuste /&gt;
+      &lt;Pedido n={2} /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>A caixa faz dois pedidos separados por uma ação, para você ver o efeito de fora. No Next de verdade, o
+primeiro pedido seria a visita do cliente, <code>Reajuste</code> seria a sua Server Action e o segundo pedido
+seria a próxima visita — a que já vê o preço novo.</p>
+
+<h2>5. <code>updateTag</code>: ver o que você acabou de escrever</h2>
+<p>Existe um caso em que <em>stale-while-revalidate</em> atrapalha: a própria ação que gravou precisa
+devolver o dado novo. O padeiro clica em “salvar”, a tela responde com a lista atualizada e ele quer ver o
+preço de R$ 1,50 ali, na mesma resposta. Com <code>revalidateTag</code>, o pedido atual ainda enxerga o valor
+antigo — ele só foi marcado como velho. É aí que entra <code>updateTag</code>.</p>
+<p><code>updateTag</code> faz duas coisas de uma vez: expira a entrada e atualiza dentro do mesmo pedido. É o
+que a documentação chama de <em>read-your-own-writes</em>, “leia a sua própria escrita”. Use em Server Action,
+nunca em Route Handler (ali ela não existe) e nunca em Client Component.</p>
+<p>A escolha fica simples quando você pensa em quem está esperando. Um cliente navegando pode receber o valor
+antigo por alguns segundos — ele nem sabe que algo mudou. O padeiro que acabou de salvar não pode: ele sabe
+exatamente o que mudou e vai desconfiar do sistema se a tela discordar dele.</p>
+
+<div class="trynext" data-goal="texto:Resposta da ação: R$ 1.50">
+  <p class="try-task">A ação grava o preço novo e o painel de resposta mostra R$ 1.20: a etiqueta só foi
+  <em>marcada</em> como velha, e o pedido atual continua vendo o valor antigo (o próximo pedido já vê o
+  novo). Troque a chamada por <code>atualizarTag</code> — a função que expira e relê no mesmo pedido — para
+  o painel mostrar R$ 1.50.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = { versao: 1, itens: [{ id: 1, nome: "Pão francês", preco: 1.2 }] };
+
+let guardado = null;
+let velho = false;
+
+async function lerCatalogo() {
+  if (guardado &amp;&amp; velho) {
+    const antigo = guardado;
+    guardado = null;
+    velho = false;
+    return antigo;
+  }
+  if (guardado) return guardado;
+  guardado = { versao: banco.versao, itens: banco.itens.map((p) =&gt; ({ ...p })) };
+  return guardado;
+}
+
+function revalidarTag(tag) {
+  velho = true;
+}
+
+function atualizarTag(tag) {
+  guardado = null;
+  velho = false;
+}
+
+async function Catalogo() {
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Preço no catálogo: R$ {dados.itens[0].preco.toFixed(2)} (versão {dados.versao})&lt;/p&gt;;
+}
+
+async function RespostaDaAcao() {
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Resposta da ação: R$ {dados.itens[0].preco.toFixed(2)} (versão {dados.versao})&lt;/p&gt;;
+}
+
+async function ProximoPedido() {
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Próximo pedido: R$ {dados.itens[0].preco.toFixed(2)} (versão {dados.versao})&lt;/p&gt;;
+}
+
+function Reajuste() {
+  banco.itens = [{ id: 1, nome: "Pão francês", preco: 1.5 }];
+  banco.versao = 2;
+  revalidarTag("catalogo");
+  return null;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Catalogo /&gt;
+      &lt;Reajuste /&gt;
+      &lt;RespostaDaAcao /&gt;
+      &lt;ProximoPedido /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Catálogo&lt;/h1&gt;&lt;p&gt;Preço no catálogo: R$ 1.20 (versão 1)&lt;/p&gt;&lt;p&gt;Resposta da ação: R$ 1.20 (versão 1)&lt;/p&gt;&lt;p&gt;Próximo pedido: R$ 1.50 (versão 2)&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = { versao: 1, itens: [{ id: 1, nome: "Pão francês", preco: 1.2 }] };
+
+let guardado = null;
+let velho = false;
+
+async function lerCatalogo() {
+  if (guardado &amp;&amp; velho) {
+    const antigo = guardado;
+    guardado = null;
+    velho = false;
+    return antigo;
+  }
+  if (guardado) return guardado;
+  guardado = { versao: banco.versao, itens: banco.itens.map((p) =&gt; ({ ...p })) };
+  return guardado;
+}
+
+function revalidarTag(tag) {
+  velho = true;
+}
+
+function atualizarTag(tag) {
+  guardado = null;
+  velho = false;
+}
+
+async function Catalogo() {
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Preço no catálogo: R$ {dados.itens[0].preco.toFixed(2)} (versão {dados.versao})&lt;/p&gt;;
+}
+
+async function RespostaDaAcao() {
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Resposta da ação: R$ {dados.itens[0].preco.toFixed(2)} (versão {dados.versao})&lt;/p&gt;;
+}
+
+async function ProximoPedido() {
+  const dados = await lerCatalogo();
+  return &lt;p&gt;Próximo pedido: R$ {dados.itens[0].preco.toFixed(2)} (versão {dados.versao})&lt;/p&gt;;
+}
+
+function Reajuste() {
+  banco.itens = [{ id: 1, nome: "Pão francês", preco: 1.5 }];
+  banco.versao = 2;
+  atualizarTag("catalogo");
+  return null;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Catalogo /&gt;
+      &lt;Reajuste /&gt;
+      &lt;RespostaDaAcao /&gt;
+      &lt;ProximoPedido /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare que a diferença entre as duas funções na caixa é só <em>onde</em> a leitura acontece: depois de
+<code>revalidarTag</code>, o painel relê e encontra o cache vazio, então busca o valor novo. É exatamente o
+que <code>updateTag</code> faz por dentro, com a diferença de que ele também avisa o roteador para atualizar
+a tela do cliente.</p>
+
+<h2>6. <code>revalidatePath</code>: quando o nome é o endereço</h2>
+<p>Nem todo cache tem uma tag. Uma página que monta o HTML inteiro, um Route Handler que devolve uma lista
+pronta, um bloco de layout que depende do caminho: nesses casos o que você conhece é o endereço. Aí entra
+<code>revalidatePath("/produtos")</code>, que invalida tudo o que foi cacheado para aquele caminho.</p>
+<p>Duas armadilhas. A primeira é o caminho não bater: <code>/produto/7</code> não é <code>/produtos/7</code>,
+e a invalidação de um caminho que não existe não faz nada e não reclama. A segunda é o escopo: invalidar
+<code>/produtos</code> não necessariamente invalida <code>/produtos/7</code> — são caminhos diferentes. Quando
+a intenção é “tudo o que depende do catálogo”, tag é a resposta; quando a intenção é “esta URL específica”,
+path é a resposta.</p>
+<p>Em rotas dinâmicas há uma variante com o tipo do caminho, para invalidar todas as páginas de produto de
+uma vez. Vale consultar a referência quando chegar lá: usar o caminho literal é sempre mais seguro do que
+tentar adivinhar.</p>
+
+<div class="trynext" data-goal="texto:Café custa R$ 1.50">
+  <p class="try-task">A ação gravou R$ 1,50 e chamou <code>revalidarPath("/produto/7")</code>, mas a página
+  real é <code>/produtos/7</code>. Conserte o caminho para a terceira visita ver o preço novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = { "7": { id: 7, nome: "Café", preco: 3 } };
+const paginas = new Map();
+
+async function renderizar(caminho) {
+  if (paginas.has(caminho)) return paginas.get(caminho);
+  const id = caminho.split("/").pop();
+  const p = banco[id];
+  const html = &lt;p&gt;{p.nome} custa R$ {p.preco.toFixed(2)}&lt;/p&gt;;
+  paginas.set(caminho, html);
+  return html;
+}
+
+function revalidarPath(caminho) {
+  paginas.delete(caminho);
+}
+
+async function Visita({ n, caminho }) {
+  const html = await renderizar(caminho);
+  return &lt;div&gt;Visita {n} ({caminho}): {html}&lt;/div&gt;;
+}
+
+function Reajuste() {
+  banco["7"].preco = 1.5;
+  revalidarPath("/produto/7");
+  return &lt;p&gt;A ação gravou R$ 1.50 e chamou revalidarPath("/produto/7")&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Página do produto&lt;/h1&gt;
+      &lt;Visita n={1} caminho="/produtos/7" /&gt;
+      &lt;Reajuste /&gt;
+      &lt;Visita n={3} caminho="/produtos/7" /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Página do produto&lt;/h1&gt;&lt;div&gt;Visita 1 (/produtos/7): &lt;p&gt;Café custa R$ 3.00&lt;/p&gt;&lt;/div&gt;&lt;p&gt;A ação gravou R$ 1.50 e chamou revalidarPath(&amp;quot;/produto/7&amp;quot;)&lt;/p&gt;&lt;div&gt;Visita 3 (/produtos/7): &lt;p&gt;Café custa R$ 3.00&lt;/p&gt;&lt;/div&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = { "7": { id: 7, nome: "Café", preco: 3 } };
+const paginas = new Map();
+
+async function renderizar(caminho) {
+  if (paginas.has(caminho)) return paginas.get(caminho);
+  const id = caminho.split("/").pop();
+  const p = banco[id];
+  const html = &lt;p&gt;{p.nome} custa R$ {p.preco.toFixed(2)}&lt;/p&gt;;
+  paginas.set(caminho, html);
+  return html;
+}
+
+function revalidarPath(caminho) {
+  paginas.delete(caminho);
+}
+
+async function Visita({ n, caminho }) {
+  const html = await renderizar(caminho);
+  return &lt;div&gt;Visita {n} ({caminho}): {html}&lt;/div&gt;;
+}
+
+function Reajuste() {
+  banco["7"].preco = 1.5;
+  revalidarPath("/produtos/7");
+  return &lt;p&gt;A ação gravou R$ 1.50 e chamou revalidarPath("/produtos/7")&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Página do produto&lt;/h1&gt;
+      &lt;Visita n={1} caminho="/produtos/7" /&gt;
+      &lt;Reajuste /&gt;
+      &lt;Visita n={3} caminho="/produtos/7" /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. Tag, path ou tempo: quem decide o quê</h2>
+<p>As três formas de invalidação convivem, e cada uma responde a uma pergunta diferente. O tempo responde
+“quanto tempo eu aceito servir algo possivelmente velho?”. A tag responde “que assunto mudou?”. O caminho
+responde “qual URL mudou?”. Uma tabela resolve mais que um parágrafo:</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Forma</th><th>Pergunta que ela responde</th><th>Use quando</th><th>Cuidado com</th></tr></thead>
+<tbody>
+<tr><td><code>cacheLife</code></td><td>por quanto tempo isto vale?</td><td>dado que muda devagar, sem evento claro</td><td>prazo longo demais = preço velho</td></tr>
+<tr><td><code>revalidateTag</code></td><td>que assunto acabou de mudar?</td><td>ação de escrita que conhece o conceito</td><td>nome diferente do declarado</td></tr>
+<tr><td><code>updateTag</code></td><td>que assunto mudou e eu preciso ver agora?</td><td>Server Action que devolve o dado atualizado</td><td>só existe em Server Action</td></tr>
+<tr><td><code>revalidatePath</code></td><td>qual endereço mudou?</td><td>página sem tag, HTML cacheado por URL</td><td>caminho com typo não reclama</td></tr>
+</tbody>
+</table>
+</div>
+<p>Na padaria da Ana, o catálogo usa tag (muda quando alguém edita), o contador de fornadas usa tempo (muda
+sozinho a cada fornada) e a página de um produto específico usa as duas coisas: a tag do produto para o
+preço, o caminho para o HTML montado.</p>
+
+<h2>8. Tags bem pensadas: o item e a lista</h2>
+<p>A decisão mais importante não é qual função chamar, e sim <strong>quais tags cada valor carrega</strong>.
+Um valor pode carregar várias. O produto 7 deve carregar <code>produto-7</code> (para quando ele muda) e
+<code>catalogo</code> (porque a lista que o contém também fica velha). Se ele carregar só a primeira, editar o
+nome do café atualiza a página do café e deixa a lista com o nome antigo — o bug mais chato de explicar para
+o cliente.</p>
+<p>A regra prática: toda função que lê um pedaço de um conjunto carrega a tag do pedaço <em>e</em> a tag do
+conjunto. E toda ação que grava invalida as duas, ou invalida o conjunto e deixa o pedaço cair junto. O
+contrário — invalidar só o conjunto — é seguro, mas joga fora cache bom; invalidar só o pedaço é rápido e
+deixa a lista mentindo.</p>
+
+<div class="trynext" data-goal="texto:&lt;li&gt;Café expresso&lt;/li&gt;">
+  <p class="try-task">A ação renomeou o café para “Café expresso” e invalidou só a etiqueta
+  <code>produto-7</code>. A página do produto atualizou, mas a lista continua com o nome antigo — editar um
+  produto muda o nome na lista também. Invalide as duas etiquetas na ação.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = [{ id: 7, nome: "Café", preco: 3 }];
+const memoria = [];
+
+function achar(chave) {
+  return memoria.find((m) =&gt; m.chave === chave);
+}
+
+function revalidarTag(tag) {
+  for (let i = memoria.length - 1; i &gt;= 0; i--) {
+    if (memoria[i].tags.includes(tag)) memoria.splice(i, 1);
+  }
+}
+
+async function lerProduto(id) {
+  const chave = "produto-" + id;
+  const guardado = achar(chave);
+  if (guardado) return guardado.valor;
+  const valor = { ...banco.find((p) =&gt; p.id === id) };
+  memoria.push({ chave, valor, tags: ["produto-" + id] });
+  return valor;
+}
+
+async function lerLista() {
+  const guardado = achar("lista");
+  if (guardado) return guardado.valor;
+  const valor = banco.map((p) =&gt; ({ ...p }));
+  memoria.push({ chave: "lista", valor, tags: ["catalogo"] });
+  return valor;
+}
+
+async function Lista() {
+  const itens = await lerLista();
+  return &lt;ul&gt;{itens.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}&lt;/ul&gt;;
+}
+
+async function Produto({ id }) {
+  const p = await lerProduto(id);
+  return &lt;p&gt;Produto {id}: {p.nome}&lt;/p&gt;;
+}
+
+function Editar() {
+  banco[0].nome = "Café expresso";
+  revalidarTag("produto-7");
+  return &lt;p&gt;A ação renomeou o produto 7 e invalidou a etiqueta produto-7&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Lista /&gt;
+      &lt;Produto id={7} /&gt;
+      &lt;Editar /&gt;
+      &lt;Produto id={7} /&gt;
+      &lt;Lista /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Catálogo&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Café&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Produto 7: Café&lt;/p&gt;&lt;p&gt;A ação renomeou o produto 7 e invalidou a etiqueta produto-7&lt;/p&gt;&lt;p&gt;Produto 7: Café expresso&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Café&lt;/li&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = [{ id: 7, nome: "Café", preco: 3 }];
+const memoria = [];
+
+function achar(chave) {
+  return memoria.find((m) =&gt; m.chave === chave);
+}
+
+function revalidarTag(tag) {
+  for (let i = memoria.length - 1; i &gt;= 0; i--) {
+    if (memoria[i].tags.includes(tag)) memoria.splice(i, 1);
+  }
+}
+
+async function lerProduto(id) {
+  const chave = "produto-" + id;
+  const guardado = achar(chave);
+  if (guardado) return guardado.valor;
+  const valor = { ...banco.find((p) =&gt; p.id === id) };
+  memoria.push({ chave, valor, tags: ["catalogo", "produto-" + id] });
+  return valor;
+}
+
+async function lerLista() {
+  const guardado = achar("lista");
+  if (guardado) return guardado.valor;
+  const valor = banco.map((p) =&gt; ({ ...p }));
+  memoria.push({ chave: "lista", valor, tags: ["catalogo"] });
+  return valor;
+}
+
+async function Lista() {
+  const itens = await lerLista();
+  return &lt;ul&gt;{itens.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}&lt;/ul&gt;;
+}
+
+async function Produto({ id }) {
+  const p = await lerProduto(id);
+  return &lt;p&gt;Produto {id}: {p.nome}&lt;/p&gt;;
+}
+
+function Editar() {
+  banco[0].nome = "Café expresso";
+  revalidarTag("produto-7");
+  revalidarTag("catalogo");
+  return &lt;p&gt;A ação renomeou o produto 7 e invalidou produto-7 e catalogo&lt;/p&gt;;
+}
+
+export default function Page() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo&lt;/h1&gt;
+      &lt;Lista /&gt;
+      &lt;Produto id={7} /&gt;
+      &lt;Editar /&gt;
+      &lt;Produto id={7} /&gt;
+      &lt;Lista /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>9. Os erros que fazem a invalidação “não funcionar”</h2>
+<p>Quando alguém diz “o revalidateTag não funciona”, em nove de dez casos a tag não foi declarada. A função
+cacheada não tem <code>cacheTag</code>, então o valor guardado não carrega etiqueta nenhuma e a invalidação
+não encontra nada para derrubar. O sintoma é traiçoeiro porque nada dá erro: a chamada é válida, só não tem
+alvo.</p>
+<p>O segundo caso é o nome diferente. <code>catalogo</code> no cache e <code>catalogos</code> na ação; ou
+<code>produto-7</code> no cache e <code>produtos-7</code> na ação. O terceiro é chamar
+<code>revalidateTag</code> no lugar errado: dentro de um Client Component (que nem compila) ou no Proxy, que
+não é ambiente de escrita. O quarto é invalidar antes de gravar, que reabre a janela para o valor antigo
+voltar.</p>
+<p>E o quinto, mais sutil: esperar que a invalidação mude a tela de quem já está com a página aberta. Ela
+não empurra nada para o navegador. Quem já está na página só vê o novo quando navegar ou quando a própria
+ação chamar <code>updateTag</code> e o roteador atualizar.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A etiqueta que ninguém declarou</p>
+<p>A Ana escreveu a ação com <code>revalidateTag("precos")</code>, rodou, e o preço continuou velho. Perdeu
+uma hora procurando erro na ação. O problema estava do outro lado: a função cacheada declarava
+<code>cacheTag("catalogo")</code>. A etiqueta <code>precos</code> não existia em lugar nenhum, e invalidar
+uma etiqueta inexistente é uma operação silenciosa e inútil. Desde então ela usa dois nomes no máximo, e
+confere os dois com um <code>grep</code> antes de subir.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A lista que ficou mentindo</p>
+<p>Depois de renomear o café, a página do produto mostrou o nome novo e a lista continuou com o antigo. A
+ação invalidava só <code>produto-7</code>, e a lista carrega a etiqueta <code>catalogo</code>. Corrigido, a
+ação invalida as duas, e a leitura do produto carrega as duas — assim, invalidar o conjunto também derruba o
+pedaço, e invalidar o pedaço não deixa a lista mentindo.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A invalidação no arquivo errado</p>
+<p>A Ana colocou <code>revalidateTag</code> dentro do componente do botão, que roda no navegador, e recebeu
+um erro de compilação falando de código de servidor. Depois moveu a chamada para o arquivo do Proxy, achando
+que era o lugar de “interceptar tudo” — e ali a função também não existe. Invalidação só acontece em código
+de servidor que grava: Server Action, Route Handler ou uma função marcada com <code>"use server"</code>.</p>
+</div>
+
+<h2>10. Testando a invalidação de ponta a ponta</h2>
+<p>Invalidar é fácil de escrever e difícil de confiar. O teste mínimo tem quatro passos e cabe num terminal.
+Primeiro, com o servidor de produção de pé (<code>npm run build</code> e <code>npm start</code>), abra a
+página duas vezes e confirme que a segunda é rápida — sinal de que veio do cache. Segundo, chame a ação que
+grava. Terceiro, abra a página de novo: o valor novo precisa aparecer. Quarto, abra uma terceira vez e
+confirme que voltou a ser rápido, agora com o valor novo guardado.</p>
+<pre class="term">$ npm start
+ ✓ Ready in 1.4s
+ GET /produtos 200 in 842ms      ← cache vazio: foi ao banco
+ GET /produtos 200 in 21ms       ← veio do cache
+ POST /reajustar 200 in 34ms     ← a ação gravou 1,50 e chamou revalidateTag
+ GET /produtos 200 in 26ms       ← serviu o antigo e revalidou em segundo plano
+ GET /produtos 200 in 19ms       ← agora sim: 1,50
+</pre>
+<p>Se o terceiro <code>GET</code> devolver o valor antigo e o quarto também, a tag não bateu. Se o terceiro já
+devolver o novo, ótimo. E se você precisar que a <em>própria</em> resposta da ação mostre o valor novo, o
+teste é outro: chame a action pelo formulário e olhe o painel de retorno, como na caixa do
+<code>updateTag</code>.</p>
+<p>Vale também um teste de estrago: invalide de propósito uma tag que não existe e confirme que nada muda.
+Se a página atualizar mesmo assim, o seu código está invalidando por outro caminho — e você precisa saber
+qual é antes de confiar no conjunto.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a ação</p>
+<div class="ex-code">"use server";
+
+import { <input data-answer="revalidateTag"> } from "next/cache";
+
+export async function salvarPreco(id, preco) {
+  await db.produtos.update({ where: { id }, data: { preco } });
+  <input data-answer="revalidateTag">("catalogo", "max");
+}</div>
+<p class="ex-dica">Dica: é a função que derruba o que carrega a etiqueta. Grave primeiro, invalide depois —
+nunca o contrário.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Onde fica a declaração da tag?</p>
+<label><input type="radio" name="q1"> no <code>next.config.ts</code>, junto do <code>cacheComponents</code></label>
+<label><input type="radio" name="q1"> dentro da função cacheada, com <code>cacheTag</code></label>
+<label><input type="radio" name="q1"> no <code>package.json</code>, na lista de scripts</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O padeiro salvou o preço e precisa ver o valor novo na
+resposta da própria ação. Qual função usar?</p>
+<label><input type="radio" name="q2"> <code>revalidatePath</code></label>
+<label><input type="radio" name="q2"> <code>cacheLife</code></label>
+<label><input type="radio" name="q2"> <code>updateTag</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. A ação invalidou <code>produto-7</code> e a lista
+continuou com o nome antigo. O que faltou?</p>
+<label><input type="radio" name="q3"> a leitura do produto carregar também a tag <code>catalogo</code></label>
+<label><input type="radio" name="q3"> reiniciar o servidor depois da gravação</label>
+<label><input type="radio" name="q3"> trocar <code>revalidateTag</code> por <code>cacheLife</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Validade responde “por quanto tempo”, tag responde “que assunto mudou”. <code>cacheTag</code> declara o
+nome dentro da função cacheada; <code>revalidateTag</code> derruba esse nome a partir de uma Server Action ou
+de um Route Handler, servindo o valor antigo enquanto revalida (<code>"max"</code> é o perfil recomendado, e
+<code>{ expire: 0 }</code> é o modo que obriga a esperar). <code>updateTag</code> é para quando a própria
+ação precisa mostrar o valor novo, e <code>revalidatePath</code> cobre o que não tem tag — com o cuidado de
+o caminho bater exatamente. O nome tem de ser idêntico nos dois lados, e cada leitura de pedaço deve carregar
+a tag do pedaço e a do conjunto. Grave antes de invalidar. E não espere que a invalidação empurre a tela de
+quem já está nela. Na próxima aula você aprende a caçar o cache que ficou velho quando nenhuma dessas pistas
+aparece.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

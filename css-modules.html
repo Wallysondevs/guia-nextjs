@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSS Modules | Guia Next.js</title>
+<meta name="description" content="CSS Modules no Next.js: o arquivo .module.css, o import styles, className, os nomes com hash, classes condicionais, composes e os erros comuns de quem começa.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>CSS <span class="hl">Modules</span></h1>
+<p class="intro">A Ana conseguiu deixar a vitrine bonita com um <code>globals.css</code> e classes comuns. Duas
+semanas depois ela abriu a página de promoções, mudou a cor de um card e — sem tocar na vitrine — o card da
+vitrine também mudou. Nesta aula ela descobre por que isso acontece e como o arquivo
+<code>page.module.css</code> resolve o problema: cada aula desta página usa a padaria da Ana como cenário,
+e nenhuma linha aqui exige que você já tenha programado antes.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o CSS global deixa uma página “contaminar” a outra.</li>
+  <li>O que muda quando o arquivo se chama <code>page.module.css</code>.</li>
+  <li>O que o <code>import styles from "./page.module.css"</code> devolve, de verdade.</li>
+  <li>Por que a classe que aparece no navegador tem um código estranho no fim.</li>
+  <li>Como aplicar uma, duas ou nenhuma classe conforme a situação.</li>
+  <li>Os três tropeços mais comuns e como sair deles sem abrir um chamado.</li>
+</ul>
+</div>
+
+<h2>1. O card que ficou laranja na página errada</h2>
+<p>O primeiro contato da Ana com CSS no Next foi pelo caminho mais natural: um arquivo só, chamado
+<code>globals.css</code>, com todas as regras do site. Ela escreveu uma classe <code>.card</code> para a
+vitrine, com borda clara, cantos arredondados e um respiro interno. Funcionou. Depois criou a página de
+promoções e escreveu, no mesmo arquivo, outra regra <code>.card</code> — agora com fundo laranja e letra
+maior, porque o card de promoção precisava chamar atenção.</p>
+<p>Salvou, abriu a vitrine e levou um susto: o card do pão francês estava laranja. Ela não tinha mexido na
+vitrine. O que aconteceu é a regra mais importante do CSS: <strong>o navegador aplica toda regra que casa com
+o elemento</strong>, não importa de qual arquivo ela veio. As duas regras <code>.card</code> caíram na mesma
+pilha. A que veio depois no arquivo venceu, e ela venceu em todas as páginas, porque o <code>globals.css</code>
+é carregado no layout raiz e vale para o site inteiro.</p>
+<p>Esse é o problema do <strong>escopo global</strong>. Um nome de classe é como o nome de uma gaveta aberta
+no meio da loja: qualquer pessoa pode mexer nela e qualquer etiqueta igual pega o conteúdo errado. Em um site
+de dez páginas dá para conviver com isso prestando atenção. Em um site de cem páginas, com três pessoas
+escrevendo CSS ao mesmo tempo, virou loteria. E quando entra uma biblioteca de componentes, com as próprias
+classes <code>.card</code>, <code>.btn</code> e <code>.container</code>, a loteria passa a ter mais
+bilhetes.</p>
+<p>A saída usada pela maioria dos projetos React tem nome: <strong>CSS Modules</strong>. A ideia é simples e
+um pouco mágica na primeira vez: você escreve <code>.card</code> normalmente, mas o build troca esse nome por
+outro, único, antes de entregar o CSS ao navegador. A sua regra passa a valer só onde você a aplicou. A
+<code>.card</code> da vitrine e a <code>.card</code> das promoções podem conviver para sempre, com regras
+diferentes, sem uma saber da outra.</p>
+
+<h2>2. Um arquivo CSS com o sobrenome <code>.module</code></h2>
+<p>No Next, criar um módulo de CSS não pede instalação, plugin nem configuração. Pede um nome de arquivo.
+Basta terminar com <code>.module.css</code>: <code>page.module.css</code>, <code>card.module.css</code>,
+<code>promocoes.module.css</code>. O que vem antes do ponto é escolha sua; o que vem depois é o contrato. Um
+arquivo chamado <code>page.css</code> continua sendo CSS global. O mesmo texto, o mesmo seletor, um
+comportamento completamente diferente — só por causa do <code>.module</code>.</p>
+<p>A convenção do guia é deixar o módulo ao lado do arquivo que o usa, com o mesmo nome-base. A página
+<code>app/page.jsx</code> ganha <code>app/page.module.css</code>; a página
+<code>app/promocoes/page.jsx</code> ganha <code>app/promocoes/page.module.css</code>. Assim, quando você abre
+a pasta do endereço, os dois arquivos que formam aquela tela estão juntos. O CSS global continua existindo,
+com outro papel: reset, cores da marca, fontes, e o que é realmente de todo mundo.</p>
+<pre class="term">$ ls app
+globals.css   layout.jsx   page.jsx   page.module.css
+
+$ ls app/promocoes
+page.jsx   page.module.css
+</pre>
+<p>Repare no que <em>não</em> existe nessa listagem: nenhuma pasta <code>styles</code>, nenhum arquivo de
+configuração. O Next reconhece o sufixo e liga o modo módulo sozinho. Se o seu projeto foi criado com o
+<code>create-next-app</code> e você escolheu CSS puro, o <code>app/globals.css</code> já vem importado no
+layout raiz, e é ali que ele deve ficar.</p>
+
+<h2>3. <code>import styles</code> e o objeto de classes</h2>
+<p>Para usar o módulo, o primeiro passo é importar. A linha tem quatro pedaços e vale destrinchar cada um,
+porque ela volta em toda aula de estilos deste guia:</p>
+<p><code>import styles from "./page.module.css";</code></p>
+<p>O que essa linha faz é diferente do que parece. Ela não “inclui o CSS na página” — o Next já cuida de
+carregar o arquivo. Ela pede ao build o <strong>objeto de classes</strong> daquele módulo: um objeto comum,
+com uma propriedade para cada classe que você escreveu, e o valor de cada propriedade é o nome final que o
+navegador vai ver. É por isso que, mais abaixo, você escreve <code>styles.card</code> em vez de
+<code>"card"</code>.</p>
+
+<dl class="anatomy">
+<dt>import</dt>
+<dd>A palavra que traz algo de outro arquivo para este. Sem ela, o nome <code>styles</code> não existe
+aqui dentro.</dd>
+<dt>styles</dt>
+<dd>O nome local do objeto. Quem escolhe é você: pode ser <code>estilos</code>, <code>s</code>,
+<code>css</code>. O guia usa <code>styles</code> porque é o que aparece em todo exemplo de documentação e
+de projeto alheio.</dd>
+<dt>from</dt>
+<dd>“vem de”. Separa o que você quer do lugar onde está.</dd>
+<dt>"./page.module.css"</dt>
+<dd>O caminho do arquivo, relativo a quem importa. O <code>./</code> quer dizer “nesta mesma pasta”. Sem ele,
+o Next procura o arquivo em outro lugar e não acha.</dd>
+<dt>styles.card</dt>
+<dd>O acesso a uma classe. Se o módulo tem <code>.card</code>, esta expressão devolve o nome final da classe.
+Se não tem, devolve <code>undefined</code> — e nenhuma mensagem de erro aparece.</dd>
+</dl>
+
+<p>Guarde a última linha do quadro: <strong>chave que não existe devolve <code>undefined</code> e não
+avisa</strong>. Um <code>console.log(styles)</code> temporário, logo depois do import, mostra o objeto
+inteiro no terminal do navegador e resolve a dúvida em segundos. É o primeiro recurso de quem está começando
+com CSS Modules.</p>
+
+<h2>4. O nome que aparece no navegador: o hash</h2>
+<p>Como o build troca o nome da classe? Ele junta três pedaços: o nome do arquivo, o nome da classe e um
+resumo curto do conteúdo. No projeto da Ana, a classe <code>.card</code> de <code>app/page.module.css</code>
+pode virar <code>page_card__a1b2c</code>. O nome exato muda de build para build e de projeto para projeto,
+porque o resumo depende do texto do arquivo. O que importa é a consequência: <strong>o nome é único</strong>,
+então nenhuma outra parte do site pode acertá-lo por acidente.</p>
+<pre class="term">$ curl -s http://localhost:3000 | grep -o 'class="[^"]*card[^"]*"' | head -3
+class="page_card__a1b2c"
+class="page_card__a1b2c"
+
+$ curl -s http://localhost:3000/promocoes | grep -o 'class="[^"]*card[^"]*"' | head -2
+class="promocoes_page_card__k9d1f"
+</pre>
+<p>Duas páginas, dois nomes diferentes para a mesma palavra <code>card</code>. As regras de cada módulo
+apontam para o próprio nome, então não há mais disputa: o card da vitrine recebe a borda clara, o da promoção
+recebe o fundo laranja, e nenhum dos dois recebe o do outro. É exatamente o mesmo princípio dos nomes longos
+que a Ana escrevia à mão (<code>card-vitrine</code>, <code>card-promocao</code>), só que automático e
+impossível de esquecer.</p>
+<p>Daí saem duas regras de convivência. A primeira: <strong>nunca escreva o nome com hash no JSX</strong>. Ele
+muda; o seu código quebraria na próxima alteração. A segunda: <strong>não escreva CSS nem teste apontando para
+o nome final</strong>. Você trabalha sempre com <code>styles.card</code>; o nome feio é problema do build.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Como se importa</th><th>O que acontece com <code>.card</code></th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>globals.css</code></td><td><code>import "./globals.css";</code></td><td>continua <code>.card</code> e vale no site inteiro</td><td>reset, cores, tipografia base</td></tr>
+<tr><td><code>page.module.css</code></td><td><code>import styles from "./page.module.css";</code></td><td>vira <code>page_card__a1b2c</code>, só nesta página</td><td>estilo de uma tela ou de um componente</td></tr>
+<tr><td><code>page.css</code></td><td><code>import "./page.css";</code></td><td>continua <code>.card</code> e vale no site inteiro</td><td>só quando o estilo é mesmo global</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>5. Aplicando a classe no JSX</h2>
+<p>Com o objeto em mãos, aplicar é fácil — mas o JSX cobra um detalhe. No HTML você escreve
+<code>class="card"</code>. No JSX, a palavra <code>class</code> é reservada da linguagem (serve para criar
+classes de JavaScript), então o atributo se chama <code>className</code>. E como o valor vem de uma variável,
+ele vai <strong>entre chaves</strong>, sem aspas: <code>className={styles.card}</code>. Aspas em volta de
+<code>styles.card</code> transformam a expressão em texto literal, e aí a classe aplicada é a palavra
+<code>styles.card</code> — que não existe em CSS nenhum.</p>
+<p>Na caixa abaixo, o módulo está escrito à mão em uma constante para você enxergar o objeto. Repare que a
+página pede <code>styles.preço</code>, com cedilha, e o objeto tem <code>preco</code>, sem. O JavaScript
+aceita nome de propriedade acentuado sem reclamar, então nada estoura: o parágrafo do preço simplesmente fica
+sem classe. Rode a caixa, veja o HTML e conserte.</p>
+
+<div class="trynext" data-goal="texto:class=&quot;preco&quot;">
+  <p class="try-task">O parágrafo do preço saiu sem classe, porque o nome que a página pede não existe no
+  objeto do módulo. Faça o preço receber a classe <code>preco</code> e clique em Verificar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+// o objeto que o import de um CSS Modules devolveria:
+const styles = { card: "card", preco: "preco" };
+
+export default function Home() {
+  return (
+    &lt;div className={styles.card}&gt;
+      &lt;h2&gt;Pão francês&lt;/h2&gt;
+      &lt;p className={styles.preço}&gt;R$ 8,00&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div class="card"&gt;&lt;h2&gt;Pão francês&lt;/h2&gt;&lt;p&gt;R$ 8,00&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const styles = { card: "card", preco: "preco" };
+
+export default function Home() {
+  return (
+    &lt;div className={styles.card}&gt;
+      &lt;h2&gt;Pão francês&lt;/h2&gt;
+      &lt;p className={styles.preco}&gt;R$ 8,00&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>O HTML gerado mostra a diferença sem rodeios: antes, o parágrafo era <code>&lt;p&gt;</code> puro; depois,
+<code>&lt;p class="preco"&gt;</code>. No projeto de verdade esse valor seria um nome com hash, mas o formato da
+marcação é o mesmo — e é por isso que a caixa serve para treinar o olho. Se o seu HTML não tem a classe, o
+problema está no JSX, não no CSS.</p>
+
+<h2>6. Duas classes no mesmo elemento</h2>
+<p>Elemento com mais de uma classe é rotina: o botão é sempre <code>botao</code> e, quando está em destaque,
+também <code>destaque</code>. No CSS Modules, as duas vêm do mesmo objeto e se juntam com um espaço no meio.
+O jeito mais legível é um <em>template literal</em> — texto entre crases, com buracos marcados por
+<code>${ }</code>:</p>
+<p><code>className={`${styles.card} ${destaque ? styles.destaque : ""}`}</code></p>
+<p>Lê-se assim: “monte um texto com o valor de <code>styles.card</code>, um espaço, e o valor de
+<code>styles.destaque</code> se a variável <code>destaque</code> for verdadeira; se não for, nada”. Quando
+<code>destaque</code> é falso, sobra um espaço no fim do atributo. O navegador ignora espaço sobrando, então
+não é erro — mas quem lê o HTML com atenção vê o rastro. Se te incomodar, use
+<code>.trim()</code> no fim.</p>
+
+<div class="trynext" data-goal="texto:class=&quot;card destaque&quot;">
+  <p class="try-task">O componente <code>Card</code> recebe a prop <code>destaque</code>, mas não usa: os dois
+  cards saem iguais. Faça o card marcado com <code>destaque</code> receber também a classe
+  <code>destaque</code>, mantendo o <code>card</code> para os dois.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const styles = { card: "card", destaque: "destaque" };
+
+function Card({ titulo, preco, destaque }) {
+  return (
+    &lt;div className={styles.card}&gt;
+      &lt;h2&gt;{titulo}&lt;/h2&gt;
+      &lt;p&gt;{preco}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}
+
+export default function Home() {
+  return (
+    &lt;section&gt;
+      &lt;Card titulo="Pão francês" preco="R$ 8,00" destaque /&gt;
+      &lt;Card titulo="Sonho" preco="R$ 6,00" /&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;section&gt;&lt;div class="card"&gt;&lt;h2&gt;Pão francês&lt;/h2&gt;&lt;p&gt;R$ 8,00&lt;/p&gt;&lt;/div&gt;&lt;div class="card"&gt;&lt;h2&gt;Sonho&lt;/h2&gt;&lt;p&gt;R$ 6,00&lt;/p&gt;&lt;/div&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const styles = { card: "card", destaque: "destaque" };
+
+function Card({ titulo, preco, destaque }) {
+  return (
+    &lt;div className={`${styles.card} ${destaque ? styles.destaque : ""}`}&gt;
+      &lt;h2&gt;{titulo}&lt;/h2&gt;
+      &lt;p&gt;{preco}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}
+
+export default function Home() {
+  return (
+    &lt;section&gt;
+      &lt;Card titulo="Pão francês" preco="R$ 8,00" destaque /&gt;
+      &lt;Card titulo="Sonho" preco="R$ 6,00" /&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+</div>
+
+<p>Compare os dois cards no HTML final: o primeiro recebe <code>class="card destaque"</code>, o segundo
+continua <code>class="card"</code>. Uma prop mudou o visual de um elemento só, e o CSS não precisou saber que
+o card é de promoção — ele só sabe que existe uma classe <code>destaque</code>. Essa separação entre
+<em>quem decide</em> (o JSX) e <em>como aparece</em> (o CSS) é o que torna o CSS Modules previsível.</p>
+
+<h2>7. <code>composes</code>: reaproveitar uma classe dentro de outra</h2>
+<p>Existe uma forma de compor classes sem sujar o JSX: a propriedade <code>composes</code>. Ela é exclusiva
+do CSS Modules e faz uma classe herdar a lista de outra. No exemplo da padaria, todo botão tem a mesma base e
+alguns são de compra:</p>
+<pre class="term">/* app/page.module.css */
+.botao {
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: 1px solid #d8c7b0;
+}
+
+.botaoComprar {
+  composes: botao;
+  background: #b45309;
+  color: #ffffff;
+}
+</pre>
+<p>No JSX basta <code>className={styles.botaoComprar}</code>. O nome final da classe
+<code>botaoComprar</code> já chega no navegador acompanhado do nome final de <code>botao</code>, como se você
+tivesse escrito as duas. A vantagem sobre o template literal é que o JSX não precisa saber que a base existe:
+no dia em que o botão base ganhar uma sombra, todos os botões que compõem dele ganham junto.</p>
+<p>Três avisos práticos. Primeiro: <code>composes</code> só funciona com classes, não com seletores de tag.
+Segundo: por padrão, a classe citada precisa estar <strong>no mesmo arquivo</strong>; para vir de outro módulo,
+a sintaxe é <code>composes: botao from "./botao.module.css";</code>. Terceiro: <code>composes</code> não é
+herança de propriedades CSS — é só uma lista de nomes. Se você abrir o DevTools e não achar
+“botaoComprar” no CSS, não é bug: o que existe é a classe base mais as regras próprias.</p>
+
+<h2>8. Quando escapar do módulo: <code>:global</code> e o CSS do site</h2>
+<p>Nem tudo deve ser escopado. O <code>body</code>, o reset, as cores da marca e as variáveis de tema precisam
+valer em toda parte — e o lugar delas é o <code>globals.css</code> importado no layout raiz. A regra de bolso
+é: se a regra depende de <em>onde</em> o elemento está, ela é do módulo; se depende de <em>quem é o site</em>,
+ela é global.</p>
+<p>Às vezes, dentro de um módulo, você precisa falar com uma classe que vem de fora — a classe que uma
+biblioteca de mapa ou de gráfico injeta, por exemplo. Para isso existe o <code>:global</code>:
+<code>.mapa :global(.leaflet-container) { border-radius: 12px; }</code>. A parte <code>.mapa</code> continua
+escopada; o que está entre parênteses fica com o nome cru. Use com parcimônia: cada <code>:global</code> é uma
+porta aberta no escopo que você acabou de construir.</p>
+
+<div class="trynext" data-goal="texto:class=&quot;card comprar&quot;">
+  <p class="try-task">O card precisa da classe própria e da classe do botão, que vem de outro módulo. Junte as
+  duas no <code>className</code>, com um espaço entre elas, e rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+// um objeto por módulo importado: page.module.css e botao.module.css
+const styles = { card: "card" };
+const botao = { comprar: "comprar" };
+
+export default function Home() {
+  return (
+    &lt;div className={styles.card}&gt;
+      &lt;h2&gt;Pão francês&lt;/h2&gt;
+      &lt;p&gt;R$ 8,00&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div class="card"&gt;&lt;h2&gt;Pão francês&lt;/h2&gt;&lt;p&gt;R$ 8,00&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const styles = { card: "card" };
+const botao = { comprar: "comprar" };
+
+export default function Home() {
+  return (
+    &lt;div className={`${styles.card} ${botao.comprar}`}&gt;
+      &lt;h2&gt;Pão francês&lt;/h2&gt;
+      &lt;p&gt;R$ 8,00&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Cada módulo importado é um objeto separado, com as classes daquele arquivo. Não existe um “registro
+global” de classes para consultar: se a classe está em <code>botao.module.css</code>, ela aparece em
+<code>botao</code> e em nenhum outro lugar. Por isso projetos grandes costumam ter muitos módulos pequenos, um
+por componente, em vez de um arquivo gigante.</p>
+
+<h2>9. Os erros que aparecem na primeira semana</h2>
+<p>Três tropeços concentram quase todas as dúvidas de quem começa. Vale conhecer os três antes de acontecerem,
+porque nenhum deles dá uma mensagem clara — o sintoma é sempre “a classe não pegou”.</p>
+<div class="cenario">
+<p class="cen-titulo">O arquivo não tem <code>.module</code> no nome</p>
+<p>A Ana criou <code>app/page.css</code>, importou com <code>import styles from "./page.css";</code> e
+escreveu <code>styles.card</code>. O import de um CSS comum não devolve objeto nenhum: ele só carrega o
+arquivo. O resultado é <code>styles</code> valendo <code>undefined</code> e um erro do tipo
+<em>Cannot read properties of undefined (reading 'card')</em>. Renomeie para <code>page.module.css</code> e
+o import passa a devolver o objeto.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A classe foi escrita entre aspas</p>
+<p><code>className="styles.card"</code> não é o mesmo que <code>className={styles.card}</code>. Com aspas, o
+JSX entende que o valor é o texto <code>styles.card</code>, e o HTML sai com uma classe chamada literalmente
+<code>styles.card</code> — que nenhum CSS conhece. No DevTools ela aparece, o que aumenta a confusão. Chaves
+para valor de JavaScript, aspas para texto fixo.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O nome da classe tem hífen</p>
+<p>O CSS aceita <code>.botao-destaque</code>, mas no JavaScript <code>styles.botao-destaque</code> é lido como
+“<code>styles.botao</code> menos <code>destaque</code>”, e o <code>destaque</code> não existe: erro de
+referência na hora. Duas saídas: usar colchetes, <code>styles["botao-destaque"]</code>, ou nomear a classe em
+camelCase no CSS — <code>.botaoDestaque</code> — e acessar com ponto. O guia prefere a segunda.</p>
+</div>
+<p>Nenhum desses erros aparece no terminal do <code>next dev</code> com letras vermelhas, porque nenhum deles
+é erro de compilação: são valores errados chegando numa marcação válida. Quem programa aprende a olhar o HTML
+gerado — <em>Inspecionar</em> no navegador, ou o painel das caixas deste guia — antes de acusar o CSS.</p>
+
+<h2>10. CSS Modules, CSS global ou Tailwind?</h2>
+<p>As três opções convivem no mesmo projeto e nenhuma é “a certa”. O que muda é o tipo de controle que você
+quer. CSS Modules dá escopo automático e deixa o CSS parecido com o CSS que você já conhece. CSS global serve
+para o que é de todo mundo. Tailwind troca o arquivo de CSS por classes utilitárias escritas direto no JSX —
+tem aula própria neste guia, logo depois desta.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Abordagem</th><th>Onde o estilo mora</th><th>Escopo</th><th>Combina com</th></tr></thead>
+<tbody>
+<tr><td>CSS global</td><td><code>globals.css</code></td><td>o site inteiro</td><td>reset, cores, tipografia</td></tr>
+<tr><td>CSS Modules</td><td><code>*.module.css</code> ao lado do componente</td><td>só onde a classe é aplicada</td><td>páginas e componentes com CSS próprio</td></tr>
+<tr><td>Tailwind</td><td>classes no <code>className</code></td><td>por elemento</td><td>protótipos rápidos e equipes grandes</td></tr>
+</tbody>
+</table>
+</div>
+<p>Na padaria da Ana, a combinação que dá menos dor de cabeça é: <code>globals.css</code> com as cores, a
+fonte e o reset; um módulo por página ou por componente; e o Tailwind só se a equipe inteira já o conhece.
+Misturar os três sem critério é o caminho mais curto para ninguém saber onde uma cor nasceu.</p>
+<p>Três hábitos que valem desde o primeiro dia. Nomeie a classe pelo papel — <code>preco</code>,
+<code>selo</code>, <code>estoque</code> — e não pela aparência, porque “laranja” deixa de fazer sentido quando
+a marca muda de cor. Mantenha o módulo curto: se passou de cem linhas, provavelmente são dois assuntos.
+E deixe o CSS cuidar do visual e o JSX cuidar da decisão: <code>destaque ? styles.destaque : ""</code> é
+exatamente essa divisão de trabalho.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o import e o uso da classe</p>
+<div class="ex-code">import <input data-answer="styles"> from "./page.module.css";
+
+export default function Home() {
+  return (
+    &lt;div className={<input data-answer="styles">.card}&gt;
+      &lt;h2&gt;Pão francês&lt;/h2&gt;
+    &lt;/div&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: o mesmo nome aparece duas vezes — uma no import, outra no acesso à classe. Ele pode
+ser qualquer um (o guia usa <code>styles</code>), desde que seja igual nos dois lugares. O caminho já está
+certo: termina em <code>.module.css</code>, que é o que faz o import devolver um objeto.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O arquivo <code>app/page.module.css</code> tem
+<code>.card</code>. O que o navegador recebe no lugar dessa classe?</p>
+<label><input type="radio" name="q1"> exatamente <code>card</code>, como no CSS escrito</label>
+<label><input type="radio" name="q1"> um nome único montado com arquivo, classe e um resumo, como <code>page_card__a1b2c</code></label>
+<label><input type="radio" name="q1"> nada, porque o Next remove as classes não usadas</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O módulo tem <code>.card</code>, mas o JSX pede
+<code>className={styles.preco}</code>. O que acontece?</p>
+<label><input type="radio" name="q2"> o Next avisa no terminal que a classe não existe</label>
+<label><input type="radio" name="q2"> a página quebra com erro de compilação</label>
+<label><input type="radio" name="q2"> o elemento sai sem classe, porque <code>undefined</code> vira atributo vazio</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual linha aplica a classe <code>card</code> vinda de um
+módulo?</p>
+<label><input type="radio" name="q3"> <code>className={styles.card}</code></label>
+<label><input type="radio" name="q3"> <code>className="styles.card"</code></label>
+<label><input type="radio" name="q3"> <code>class={styles.card}</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>CSS global é uma gaveta aberta: toda regra que casa com o elemento vale, venha de onde vier — e foi por
+isso que o card da vitrine da Ana ficou laranja. CSS Modules resolve isso trocando cada classe por um nome
+único no build. O gatilho é o nome do arquivo: terminar em <code>.module.css</code> liga o modo módulo; o
+mesmo CSS em <code>page.css</code> continua global. O import devolve um <strong>objeto de classes</strong>
+(<code>import styles from "./page.module.css"</code>) e você usa <code>styles.card</code> no
+<code>className</code>, sempre entre chaves. Duas classes se juntam com template literal
+(<code>{`${styles.card} ${destaque ? styles.destaque : ""}`}</code>) ou com <code>composes</code> dentro do
+próprio CSS. O nome que aparece no navegador tem hash e é descartável: nunca escreva à mão. Os erros da
+primeira semana são sempre os mesmos três — arquivo sem <code>.module</code>, classe entre aspas e nome com
+hífen. Na próxima aula, o mesmo problema de estilo aparece resolvido de outro jeito: classes utilitárias
+direto no JSX, com o Tailwind.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

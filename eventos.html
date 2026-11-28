@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eventos (onClick) | Guia Next.js</title>
+<meta name="description" content="Eventos no Next.js: o onClick com C maiúsculo, passar a função em vez de chamá-la, type=button dentro do formulário, disabled e o use client na padaria da Ana.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Eventos <span class="hl">(onClick)</span></h1>
+<p class="intro">A padaria da Ana já tem página, layout e lista de produtos. Só falta a parte que o cliente
+faz: clicar. Nesta aula a Ana liga o primeiro <code>onClick</code> e descobre por que um clique pode não
+acontecer — o nome do evento em minúscula, a função chamada cedo demais, o <code>&lt;button&gt;</code> que
+envia o formulário sem você pedir — e por que todo componente que escuta clique começa com
+<code>"use client"</code>. É a aula em que o site deixa de ser um cartaz e passa a responder.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um evento e quem escuta o clique no navegador.</li>
+  <li>Por que se escreve <code>onClick</code> e não <code>onclick</code>.</li>
+  <li>A diferença entre passar a função e chamar a função na hora de desenhar.</li>
+  <li>Como mandar um argumento para o clique usando uma arrow function.</li>
+  <li>O que muda quando o botão está dentro de um <code>&lt;form&gt;</code>.</li>
+  <li>Como impedir o clique com <code>disabled</code> e por que o <code>"use client"</code> é obrigatório.</li>
+</ul>
+</div>
+
+<h2>1. A padaria precisa reagir</h2>
+<p>Uma página feita só de HTML é um cartaz: mostra o preço, mostra o pão, e não faz mais nada. O cliente
+clica e nada acontece, porque não há ninguém escutando. Um <strong>evento</strong> é justamente isso — um
+aviso que o navegador dá quando algo acontece: o clique (<code>click</code>), a tecla apertada
+(<code>keydown</code>), o formulário enviado (<code>submit</code>), a página carregada
+(<code>load</code>). Quem quiser reagir precisa dizer ao navegador: “quando isso acontecer, chame esta
+função”.</p>
+<p>No Next.js você não escreve <code>addEventListener</code> nem procura o elemento no documento. Você
+declara a intenção no próprio JSX, com uma prop que começa por <code>on</code>: <code>onClick</code>,
+<code>onChange</code>, <code>onSubmit</code>. O React lê essa prop, guarda a função e a chama quando o
+evento acontecer. Na prática, é a mesma ideia do <code>addEventListener</code>, com a fiação escondida — e
+com uma vantagem: quando o elemento é redesenhado, a ligação continua certa.</p>
+<p>É importante separar duas coisas que o iniciante junta. O <em>HTML</em> que o servidor manda não tem
+clique nenhum dentro: a prop <code>onClick</code> não vira atributo, e o navegador não recebe
+<code>onClick="…"</code> no HTML final. Quem liga o clique é o React, no navegador, depois de baixar o
+JavaScript do componente. Por isso a tela pode aparecer antes de o clique funcionar — e por isso um
+componente de servidor não pode ter evento: ele nunca chega ao navegador para escutar nada.</p>
+<p>Guarde também uma consequência prática: um evento precisa de JavaScript vivo do outro lado. Se a página
+foi montada no servidor e enviada como HTML puro, o botão aparece, mas o clique não tem quem o escute. Essa
+é a razão de existir a diretiva <code>"use client"</code>, que você verá na seção 4.</p>
+
+<h2>2. <code>onClick</code>, com C e A maiúsculos</h2>
+<p>A primeira diferença em relação ao HTML antigo é o nome. No HTML escreve-se <code>onclick</code>, tudo em
+minúsculas; no JSX escreve-se <code>onClick</code>, com o C e o A maiúsculos. Não é estilo: é o nome da
+propriedade no objeto de props do React. Escrito em minúsculas, o React entende que você quer um atributo
+qualquer e avisa no console que aquele ali não é um evento.</p>
+<p>O segundo detalhe é o valor. No HTML antigo, <code>onclick</code> recebe um <em>texto</em> com código
+dentro: <code>onclick="somar()"</code>. No JSX, o valor é uma <em>função de verdade</em>, entregue entre
+chaves: <code>onClick={somar}</code>. Essa troca de texto por função é o coração da aula, e é onde quase
+todo mundo tropeça na primeira semana.</p>
+
+<dl class="anatomy">
+<dt>onClick</dt>
+<dd>O nome do evento. Sempre camelCase, começando com <code>on</code>: <code>onClick</code>,
+<code>onChange</code>, <code>onSubmit</code>, <code>onMouseEnter</code>.</dd>
+<dt>{ }</dt>
+<dd>As chaves avisam que o valor é JavaScript, e não texto. Sem elas, você entrega a palavra
+<code>somar</code> em vez da função.</dd>
+<dt>somar</dt>
+<dd>A função que deve rodar no clique. Aqui vai o <em>nome</em> dela, sem parênteses: você está entregando
+a receita, não pedindo o pão.</dd>
+<dt>(evento) =&gt; …</dt>
+<dd>Uma arrow function no lugar do nome. Serve para passar argumentos ou escrever um passo curto ali mesmo,
+sem criar uma função com nome.</dd>
+<dt>type="button"</dt>
+<dd>O tipo do botão. Dentro de um formulário, sem esse atributo, o botão envia o formulário — e a página
+recarrega.</dd>
+</dl>
+
+<p>Aqui está o aviso que o React imprime quando o nome sai em minúsculas. Ele aparece no terminal onde o
+<code>npm run dev</code> está rodando e também no console do navegador — vale ler a mensagem inteira, porque
+ela diz exatamente qual prop está errada:</p>
+<pre class="term">Warning: Invalid event handler property `onclick`. React events use the camelCase
+naming convention, for example `onClick`.
+</pre>
+<p>O aviso é gentil, mas o clique simplesmente não funciona. Na caixa abaixo, o clique está ligado a uma
+<code>&lt;div&gt;</code> — e uma div não é botão: ela não recebe foco pelo teclado, não é anunciada como
+botão por leitores de tela e não tem <code>type</code>. Sua tarefa é trocar a div por um
+<code>&lt;button&gt;</code> de verdade.</p>
+
+<div class="trynext" data-goal="texto:&lt;button type=&quot;button&quot;&gt;Adicionar pão&lt;/button&gt;">
+  <p class="try-task">O painel mostra o clique pendurado numa <code>&lt;div&gt;</code>. Troque por
+  <code>&lt;button type="button"&gt;</code> mantendo o mesmo <code>onClick</code> e o mesmo texto. O HTML
+  gerado precisa sair com a etiqueta <code>&lt;button type="button"&gt;</code> em volta do texto.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+
+function adicionarPao() {
+  // no navegador: setTotal(total + 1)
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Clique para levar um pão.&lt;/p&gt;
+      &lt;div onClick={adicionarPao}&gt;Adicionar pão&lt;/div&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Clique para levar um pão.&lt;/p&gt;&lt;div&gt;Adicionar pão&lt;/div&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+
+function adicionarPao() {
+  // no navegador: setTotal(total + 1)
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Clique para levar um pão.&lt;/p&gt;
+      &lt;button type="button" onClick={adicionarPao}&gt;Adicionar pão&lt;/button&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare no painel: o <code>onClick</code> não aparece no HTML. O React não escreve a função no documento;
+ele guarda a função numa lista interna e liga o evento quando hidrata a página. O que o HTML mostra é só a
+etiqueta e o <code>type</code>. É por isso que a conferência de um evento é feita na prévia e no console, e
+não no código-fonte da página.</p>
+
+<h2>3. Passe a função, não o resultado</h2>
+<p>Este é o erro mais comum de todos, e ele não gera mensagem vermelha. A diferença é de dois caracteres:
+<code>onClick={adicionar}</code> entrega a função; <code>onClick={adicionar()}</code> <em>chama</em> a função
+na hora em que a tela é desenhada e entrega o resultado dela. Como o resultado quase sempre não é uma
+função, o React fica com um valor inútil na mão e o clique não faz nada.</p>
+<p>Para entender de uma vez, veja o mesmo engano fora do React, num arquivo pequeno rodado no terminal da
+Ana:</p>
+<pre class="term">$ cat clique.js
+function adicionar() {
+  console.log("clicou de verdade");
+  return 1;
+}
+
+const cedoDemais = { onClick: adicionar() };
+const certo = { onClick: adicionar };
+
+console.log(typeof cedoDemais.onClick, typeof certo.onClick);
+$ node clique.js
+clicou de verdade
+number function
+</pre>
+<p>A frase “clicou de verdade” aparece <em>antes</em> de qualquer clique: a função rodou durante a montagem
+do objeto. O primeiro botão ficou com um número; o segundo, com a função. No navegador, o número é ignorado
+e o clique morre em silêncio. O conserto é tirar os parênteses.</p>
+<p>E se você precisar passar um argumento? Aí não dá para escrever <code>onClick={escolher(3)}</code>: isso
+chamaria a função na hora. O jeito é entregar uma função nova, curta, que chama a outra quando o clique
+acontecer: <code>onClick={() =&gt; escolher(3)}</code>. Leia como “no clique, rode esta seta, e a seta chama
+<code>escolher</code> com 3”.</p>
+
+<div class="trynext" data-goal="texto:6 pães">
+  <p class="try-task">Os três botões mostram “Escolher” e todos chamam a função durante o desenho. Faça cada
+  botão dizer quantos pães leva (<code>1 pães</code>, <code>3 pães</code>, <code>6 pães</code>) e troque a
+  chamada por uma arrow que só rode no clique.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+
+const quantidades = [1, 3, 6];
+
+function escolher(quantidade) {
+  // no navegador: setQuantidade(quantidade)
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Quantos pães?&lt;/h1&gt;
+      {quantidades.map((q) =&gt; (
+        &lt;button key={q} type="button" onClick={escolher(q)}&gt;Escolher&lt;/button&gt;
+      ))}
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Quantos pães?&lt;/h1&gt;&lt;button type="button"&gt;Escolher&lt;/button&gt;&lt;button type="button"&gt;Escolher&lt;/button&gt;&lt;button type="button"&gt;Escolher&lt;/button&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+
+const quantidades = [1, 3, 6];
+
+function escolher(quantidade) {
+  // no navegador: setQuantidade(quantidade)
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Quantos pães?&lt;/h1&gt;
+      {quantidades.map((q) =&gt; (
+        &lt;button key={q} type="button" onClick={() =&gt; escolher(q)}&gt;
+          {q} pães
+        &lt;/button&gt;
+      ))}
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Cada botão da lista precisa da sua própria função, e é a arrow que faz isso: a cada volta do
+<code>map</code>, uma seta nova é criada já sabendo qual é o <code>q</code> daquela volta. Se você usasse
+<code>onClick={escolher(q)}</code>, as três chamadas aconteceriam no desenho e o clique não teria nada para
+fazer. O mesmo raciocínio vale para o <code>key</code>: cada item precisa da sua identidade.</p>
+<p>Há um detalhe de português no texto: o ideal seria “1 pão” e “3 pães”. Uma condicional resolve — você viu
+o ternário na aula passada. Deixamos “pães” em todos os botões para não misturar os dois assuntos.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Você escreve</th><th>O React entende</th><th>O que acontece</th></tr></thead>
+<tbody>
+<tr><td><code>onClick={adicionar}</code></td><td>guarda a função</td><td>roda no clique, com o evento como argumento</td></tr>
+<tr><td><code>onClick={adicionar()}</code></td><td>roda agora e guarda o retorno</td><td>roda no desenho, e o clique quase sempre não faz nada</td></tr>
+<tr><td><code>onClick={() =&gt; adicionar(3)}</code></td><td>guarda uma seta</td><td>no clique, chama <code>adicionar(3)</code></td></tr>
+<tr><td><code>onclick="adicionar()"</code></td><td>um atributo desconhecido</td><td>aviso no console e nenhum clique</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>4. <code>"use client"</code>: o clique vive no navegador</h2>
+<p>Até aqui o guia mostrou que todo componente do Next roda no servidor por padrão. No servidor não existe
+navegador, não existe clique e não existe estado: o componente roda uma vez, devolve HTML e sai de cena.
+Então o evento precisa de outro tipo de componente, o <strong>Client Component</strong>, e a fronteira entre
+os dois é marcada com uma linha de texto na primeira linha do arquivo:</p>
+<pre class="term">"use client";
+
+import { useState } from "react";
+
+export default function BotaoDeComprar() {
+  const [enviando, setEnviando] = useState(false);
+  return (
+    &lt;button type="button" onClick={() =&gt; setEnviando(true)}&gt;
+      Encomendar
+    &lt;/button&gt;
+  );
+}
+</pre>
+<p>A diretiva não é um comentário: é uma instrução para o compilador. Ela diz “daqui para baixo, este
+arquivo e tudo o que ele importa viram código de navegador”. Sem ela, o Next reclama com uma mensagem que
+fala de <em>event handlers</em> e de <em>Client Component props</em>; com ela, o arquivo ganha o direito de
+escutar eventos, usar <code>useState</code> e rodar de novo a cada clique.</p>
+<p>O preço é o que você já ouviu: aquele arquivo vai virar JavaScript baixado pelo cliente. Por isso a regra
+prática é colocar o <code>"use client"</code> o mais para baixo possível: a página inteira fica no servidor e
+só o botão — o componente pequeno que precisa de clique — vai para o navegador. Assim o site continua leve e
+o botão funciona.</p>
+<p>Nas caixas desta aula, todos os arquivos de página começam com <code>"use client"</code> porque todos
+escutam um evento. Se você copiar o código e apagar essa linha, o clique para de funcionar mesmo que o HTML
+fique igual — um bom lembrete de que o JavaScript é que liga o evento.</p>
+
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que o componente faz</th><th>Server Component</th><th>Client Component</th></tr></thead>
+<tbody>
+<tr><td>Ler dados do banco ou de uma API</td><td>sim, com <code>await</code> no corpo</td><td>sim, mas com <code>fetch</code> dentro de efeito</td></tr>
+<tr><td>Escutar clique, tecla ou envio</td><td>não: não existe navegador</td><td>sim, com <code>"use client"</code></td></tr>
+<tr><td>Guardar valor entre cliques</td><td>não existe entre uma visita e outra</td><td>sim, com <code>useState</code></td></tr>
+<tr><td>JavaScript enviado ao cliente</td><td>nenhum</td><td>o do arquivo e o que ele importa</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>5. Botão dentro de formulário: o <code>type</code> decide</h2>
+<p>Um <code>&lt;button&gt;</code> tem um comportamento escondido: dentro de um <code>&lt;form&gt;</code>, se
+o atributo <code>type</code> não for declarado, ele vale <code>submit</code> — ou seja, ele envia o
+formulário. Na vida real, o navegador manda os dados e recarrega a página; como o React recomeça do zero, a
+sensação é “meu clique reiniciou tudo”. Não é bug do React: é o comportamento padrão do botão desde os
+primeiros anos da web.</p>
+<p>O conserto é declarar a intenção em cada botão. O botão principal, que envia, recebe
+<code>type="submit"</code>. Todos os outros — limpar, cancelar, adicionar mais um item — recebem
+<code>type="button"</code>, que não envia nada e só dispara o <code>onClick</code>. Parece detalhe, mas é a
+diferença entre um formulário que funciona e um que pisca a cada clique.</p>
+
+<div class="trynext" data-goal="texto:&lt;button type=&quot;button&quot;&gt;Limpar&lt;/button&gt;">
+  <p class="try-task">O formulário tem dois botões e nenhum <code>type</code>: os dois enviam o pedido. Marque
+  “Encomendar” como <code>type="submit"</code> e “Limpar” como <code>type="button"</code>, para o segundo
+  apenas disparar o clique.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+
+function enviarPedido() {
+  // no navegador: aqui o pedido é enviado
+}
+
+export default function Home() {
+  return (
+    &lt;form&gt;
+      &lt;h1&gt;Encomenda de pão&lt;/h1&gt;
+      &lt;input type="text" name="nome" placeholder="Seu nome" /&gt;
+      &lt;button onClick={enviarPedido}&gt;Encomendar&lt;/button&gt;
+      &lt;button&gt;Limpar&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form&gt;&lt;h1&gt;Encomenda de pão&lt;/h1&gt;&lt;input type="text" placeholder="Seu nome" name="nome"/&gt;&lt;button&gt;Encomendar&lt;/button&gt;&lt;button&gt;Limpar&lt;/button&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+
+function enviarPedido() {
+  // no navegador: aqui o pedido é enviado
+}
+
+export default function Home() {
+  return (
+    &lt;form&gt;
+      &lt;h1&gt;Encomenda de pão&lt;/h1&gt;
+      &lt;input type="text" name="nome" placeholder="Seu nome" /&gt;
+      &lt;button type="submit" onClick={enviarPedido}&gt;Encomendar&lt;/button&gt;
+      &lt;button type="button"&gt;Limpar&lt;/button&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<p>Quando você precisa impedir o envio no próprio código, existe o objeto do evento: ele chega como primeiro
+argumento da função e traz <code>preventDefault()</code>. Chamar esse método dentro do
+<code>onSubmit</code> cancela o comportamento do navegador e deixa você decidir o que fazer. É o que a seção
+7 mostra em detalhe.</p>
+
+<h2>6. Clique que não deve acontecer</h2>
+<p>Todo evento bem escrito escuta um clique; todo evento bem pensado também sabe quando <em>não</em> escutar.
+O exemplo clássico é o botão de encomendar: dois cliques rápidos podem virar dois pedidos e duas cobranças.
+A defesa mais simples é o atributo <code>disabled</code>, que é booleano — está lá, está desligado; não está,
+está ligado.</p>
+<p>O <code>disabled</code> pode ser fixo ou vir de uma expressão. Como todo atributo no JSX, ele aceita
+chaves: <code>disabled={itens.length === 0}</code> desliga o botão quando não há itens. Repare que o valor é
+verdadeiro ou falso, sempre. Um número ou um texto ali não dá erro, mas passa pelas regras de verdadeiro e
+falso do JavaScript — o texto vazio desliga, o texto “não” mantém ligado —, então use sempre uma
+comparação. E desligado quer dizer desligado mesmo: o navegador não dispara o
+evento, e o <code>onClick</code> nem é lido.</p>
+
+<div class="trynext" data-goal="texto:Encomendar 1 item">
+  <p class="try-task">O botão está sempre desligado: a Ana não consegue encomendar nem com item na sacola.
+  Troque o <code>disabled</code> fixo por uma comparação que só desliga quando a lista está vazia e
+  acrescente a contagem no rótulo, para sair “Encomendar 1 item”.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+
+const itens = [{ id: 1, nome: "Pão francês" }];
+
+function enviar() {
+  // no navegador: aqui o pedido é enviado
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Encomenda&lt;/h1&gt;
+      &lt;ul&gt;
+        {itens.map((item) =&gt; &lt;li key={item.id}&gt;{item.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+      &lt;button type="button" disabled onClick={enviar}&gt;Encomendar&lt;/button&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Encomenda&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;/ul&gt;&lt;button type="button" disabled=""&gt;Encomendar&lt;/button&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+"use client";
+
+const itens = [{ id: 1, nome: "Pão francês" }];
+
+function enviar() {
+  // no navegador: aqui o pedido é enviado
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Encomenda&lt;/h1&gt;
+      &lt;ul&gt;
+        {itens.map((item) =&gt; &lt;li key={item.id}&gt;{item.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+      &lt;button type="button" disabled={itens.length === 0} onClick={enviar}&gt;
+        Encomendar {itens.length} item
+      &lt;/button&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>No painel, o botão da solução sai sem o <code>disabled</code>, porque a expressão deu falso. Se você
+esvaziar o array e rodar de novo, ele sai com <code>disabled</code> — e o HTML é a única pista de que o
+clique está bloqueado. Vale a pena conferir as duas pontas, como na aula de condicionais.</p>
+
+<h2>7. O objeto do evento</h2>
+<p>Quando o clique acontece, o React chama a sua função com um argumento: o <strong>objeto do
+evento</strong>. Ele é grande e tem muita coisa, mas quatro propriedades resolvem quase tudo:
+<code>type</code>, com o nome do evento; <code>target</code>, com o elemento que disparou; <code>currentTarget</code>,
+com o elemento onde o evento foi ligado; e <code>preventDefault()</code>, que cancela o comportamento
+padrão do navegador — enviar o formulário, seguir um link, marcar uma caixa.</p>
+<p>Você só recebe esse objeto se declarar o parâmetro. Se escrever <code>function aoClicar()</code> sem
+parâmetros, tudo bem: o React passa o objeto de qualquer forma, e você simplesmente o ignora. Mas se
+precisar de <code>preventDefault()</code>, o parâmetro é obrigatório — e o nome pode ser qualquer um, embora
+<code>evento</code> seja a escolha mais legível em português.</p>
+<p>Cuidado com uma armadilha de leitura: <code>target</code> é quem disparou o evento, que pode ser um filho
+dentro do botão (um ícone, por exemplo). <code>currentTarget</code> é o elemento onde você pôs o
+<code>onClick</code>. Em formulários e menus, quase sempre você quer o segundo.</p>
+
+<h2>8. O clique que vem de um componente filho</h2>
+<p>Componente pequeno precisa de evento com frequência, e a solução do guia é sempre a mesma: o componente
+pai dono da informação decide o que fazer, o filho só avisa. No código, o filho recebe uma prop com nome de
+ação — <code>aoClicar</code>, <code>aoEscolher</code>, <code>aoEnviar</code> — e a repassa ao
+<code>onClick</code>.</p>
+<p>Dois cuidados evitam metade dos bugs. O primeiro é não chamar a prop recebida:
+<code>onClick={aoClicar}</code>, nunca <code>onClick={aoClicar()}</code>. O segundo é dar um nome padronizado
+e checar se ela chegou; se o pai esquecer de passar, o clique morre sem aviso. Em componentes que podem ser
+usados sem ação, dá para tratar o caso: <code>onClick={aoClicar ?? (() =&gt; {})}</code> — feio, mas honesto.
+Em geral, é melhor exigir a prop e deixar o erro aparecer cedo.</p>
+<p>Repare que essa arquitetura é a mesma que permite o botão viver no navegador e a informação viver no
+servidor. O componente cliente recebe o texto e a função; a página continua leve; o clique continua
+funcionando. É esse desenho que o guia vai repetir nas aulas de estado e de formulários.</p>
+
+<h2>9. Os tropeços do clique</h2>
+<p>Três sintomas cobrem quase todos os problemas desta aula. Todos aparecem em páginas que abrem
+normalmente — o que os torna difíceis é justamente a falta de erro vermelho.</p>
+<div class="cenario">
+<p class="cen-titulo">“O clique não faz nada”</p>
+<p>A Ana escreveu <code>onClick="adicionar()"</code>, com o valor em texto, e nada aconteceu. O React avisa no
+console que esperava uma função e recebeu um texto. O conserto é entregar a função entre chaves, sem
+parênteses: <code>onClick={adicionar}</code>. Se precisar de argumento, use a seta.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“A página recarrega sozinha”</p>
+<p>O botão estava dentro de um formulário sem <code>type</code>. Cada clique virava um envio e a página
+voltava ao estado inicial, com a sacola vazia. O conserto é declarar <code>type="button"</code> no botão que
+não envia e <code>type="submit"</code> no que envia.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“Funciona em uma página e não na outra”</p>
+<p>O arquivo do componente estava sem <code>"use client"</code>. O Next montou o HTML no servidor, o botão
+apareceu bonito e o clique não tinha código nenhum do outro lado. A mensagem no terminal fala de
+<em>event handlers</em> e de componentes de cliente: é o pedido da diretiva.</p>
+</div>
+
+<h2>10. Checklist do clique</h2>
+<p>Antes de dizer que um evento está pronto, passe por quatro perguntas. O nome está em camelCase? O valor é
+uma função, e não o resultado de uma chamada? O botão declara o <code>type</code>? O arquivo começa com
+<code>"use client"</code>? Quatro “sim” e o clique funciona; qualquer “não” explica o sintoma.</p>
+<p>Vale também testar como o cliente testa. Clique com o mouse, clique com o teclado — <code>Tab</code> até o
+botão e <code>Enter</code> —, clique duas vezes rápido, e clique com o botão desligado. O
+<code>&lt;button&gt;</code> responde aos quatro; a <code>&lt;div&gt;</code> com <code>onClick</code> falha
+no teclado. Essa é a razão de o guia insistir tanto na etiqueta certa, e não só no evento certo.</p>
+<p>Na próxima aula, o clique vai finalmente mudar alguma coisa que fica na tela: o contador de pães. Para
+isso o componente precisa <em>lembrar</em> de um valor entre um clique e outro — e é exatamente o que o
+<code>useState</code> faz. O <code>onClick</code> que você aprendeu aqui é a metade que avisa; o estado é a
+metade que guarda.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o botão que envia o pedido</p>
+<div class="ex-code">export default function Botao({ enviando, enviarComPedido }) {
+  return (
+    &lt;button
+      type="button"
+      disabled={<input data-answer="enviando">}
+      onClick={<input data-answer="enviarComPedido">}
+    &gt;
+      Encomendar
+    &lt;/button&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: no <code>disabled</code> vai o nome da prop que diz se está enviando; no
+<code>onClick</code> vai o nome da função, sem parênteses — você está entregando a receita, não pedindo o
+pão.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Por que <code>onClick={adicionar()}</code> costuma dar
+errado?</p>
+<label><input type="radio" name="q1"> porque o React não aceita arrow function no clique</label>
+<label><input type="radio" name="q1"> porque os parênteses chamam a função durante o desenho e o clique
+recebe o retorno dela</label>
+<label><input type="radio" name="q1"> porque <code>onClick</code> precisa de um texto entre aspas</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Um botão dentro de <code>&lt;form&gt;</code> está
+recarregando a página. Qual é o conserto?</p>
+<label><input type="radio" name="q2"> trocar <code>&lt;form&gt;</code> por <code>&lt;div&gt;</code></label>
+<label><input type="radio" name="q2"> escrever <code>onclick</code> em minúsculas</label>
+<label><input type="radio" name="q2"> declarar <code>type="button"</code> nos botões que não enviam</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que acontece com um <code>onClick</code> num arquivo
+sem <code>"use client"</code>?</p>
+<label><input type="radio" name="q3"> o clique não existe: o componente roda só no servidor e o navegador não
+recebe a função</label>
+<label><input type="radio" name="q3"> o clique funciona, mas sem o objeto do evento</label>
+<label><input type="radio" name="q3"> o Next troca o <code>onClick</code> por um link automaticamente</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Evento é um aviso do navegador, e no JSX ele se declara com uma prop em camelCase:
+<code>onClick</code>. O valor é sempre uma função — o nome dela sem parênteses, ou uma arrow quando você
+precisa mandar um argumento. Chamar a função no lugar de entregá-la é o erro silencioso mais comum. Dentro de
+um formulário, declare o <code>type</code> de cada botão: <code>submit</code> envia,
+<code>button</code> só dispara o clique. Use <code>disabled</code> para desligar o clique de verdade, e
+lembre que ele aceita uma expressão booleana. Por fim, todo componente que escuta evento precisa de
+<code>"use client"</code>, porque clique é coisa de navegador, e o servidor não tem navegador. Com o
+<code>onClick</code> ligado, a próxima peça é a memória: o <code>useState</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+<script src="assets/site.js"></script>
+</body>
+</html>

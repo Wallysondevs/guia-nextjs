@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docker | Guia Next.js</title>
+<meta name="description" content="Docker no Next.js: Dockerfile com node alpine, npm ci e next build, multi-stage com output standalone, .dockerignore, portas, variáveis de build e healthcheck.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><span class="hl">Docker</span></h1>
+<p class="intro">Na aula passada a Ana pôs o painel de pedidos num servidor — e descobriu que “funciona no
+meu notebook” não é garantia de nada. A máquina dela tem uma versão de Node, o servidor tem outra; ela tem
+as pastas certas, o servidor não. Docker resolve exatamente esse desencontro: empacota o app, o Node e as
+dependências numa imagem só, que roda igual em qualquer lugar. Nesta aula ela escreve o
+<code>Dockerfile</code>, aprende o que é camada e cache, liga o <code>output: "standalone"</code>, cuida
+da porta e do <code>localhost</code> — o erro que mais confunde quem começa — e deixa o contêiner se
+declarando saudável de verdade.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é uma imagem e por que ela acaba com o “na minha máquina funciona”.</li>
+  <li>Como escrever um <code>Dockerfile</code> de Next.js linha por linha.</li>
+  <li>O que o multi-stage e o <code>output: "standalone"</code> economizam.</li>
+  <li>Por que <code>localhost</code> dentro do contêiner não é o seu computador.</li>
+  <li>A diferença entre variável de build e variável de execução.</li>
+  <li>Como usar <code>HEALTHCHECK</code> e <code>docker compose</code> sem mentir para si mesmo.</li>
+</ul>
+</div>
+
+<h2>1. Por que Docker</h2>
+<p>Um projeto Next.js depende de três coisas além do seu código: a versão do Node, as bibliotecas
+instaladas em <code>node_modules</code> e um punhado de variáveis de ambiente. Quando você copia a pasta
+para o servidor, essas três coisas continuam sendo responsabilidade de quem copiou. É aí que nasce o
+famoso “na minha máquina funciona”: a sua máquina tem Node 22, o servidor tem Node 18; o seu
+<code>node_modules</code> foi instalado em Linux, o do colega em outro sistema.</p>
+<p>Docker muda o objeto que você entrega. Em vez de entregar código e uma lista de instruções, você
+entrega uma <strong>imagem</strong>: um pacote fechado com o sistema base, o Node, as dependências e o
+build. Rodar a imagem cria um <strong>contêiner</strong>, que é o processo em execução daquele pacote. A
+imagem é imutável; o contêiner é descartável. Se algo deu errado, você joga o contêiner fora e sobe
+outro — não fica consertando à mão uma máquina que ninguém sabe mais como foi montada.</p>
+<p>Para a padaria da Ana isso significa uma coisa prática: a imagem que rodou no notebook dela é a mesma
+que roda no servidor, e é a mesma que roda no computador da pessoa que assumir o projeto depois. O
+diagnóstico para de começar com “qual versão você tem aí?”.</p>
+
+<dl class="anatomy">
+<dt>FROM node:22-alpine</dt>
+<dd>A base da imagem: Linux mínimo com Node 22. Todo o resto é construído em cima desta linha.</dd>
+<dt>WORKDIR /app</dt>
+<dd>A pasta de trabalho dentro da imagem. Os comandos seguintes rodam ali, e é para lá que o código é copiado.</dd>
+<dt>COPY package*.json ./</dt>
+<dd>Copia só os manifestos de dependências nesta camada — de propósito, para aproveitar o cache.</dd>
+<dt>RUN npm ci</dt>
+<dd>Instala exatamente o que está no <code>package-lock.json</code>. É executado no build da imagem.</dd>
+<dt>RUN npm run build</dt>
+<dd>Gera a pasta <code>.next</code> dentro da imagem. Depois desta linha, o código-fonte já cumpriu seu papel.</dd>
+<dt>CMD ["npm", "run", "start"]</dt>
+<dd>O comando do contêiner em execução. É a única linha que roda toda vez que a imagem sobe.</dd>
+</dl>
+
+<h2>2. O Dockerfile mínimo</h2>
+<p>O <code>Dockerfile</code> é um arquivo de texto na raiz do projeto, sem extensão. Cada linha é uma
+instrução, executada em ordem durante o build. A versão mais simples que funciona para o app da Ana é
+esta:</p>
+<pre class="term">FROM node:22-alpine
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+EXPOSE 3000
+CMD ["npm", "run", "start"]
+</pre>
+<p>A ordem das linhas não é estilo: é estratégia de cache. O Docker guarda o resultado de cada instrução
+numa camada e reaproveita a camada se nada antes dela mudou. Como <code>package*.json</code> muda pouco e
+o código muda o tempo todo, copiar os manifestos primeiro e o resto depois faz o
+<code>npm ci</code> acontecer só quando as dependências mudam. Quem escreve <code>COPY . .</code> antes do
+<code>npm ci</code> reinstala tudo a cada vírgula alterada e transforma um build de trinta segundos em um
+de cinco minutos.</p>
+<p>A linha <code>EXPOSE 3000</code> não abre nada: é documentação. Ela avisa quem lê o arquivo em que
+porta o processo pretende escutar. Quem publica a porta é o <code>-p</code> do <code>docker run</code>,
+como você vai ver já já.</p>
+
+<h2>3. Build e execução</h2>
+<p>Com o arquivo no lugar, dois comandos resolvem a vida. O primeiro constrói a imagem e dá um nome a ela.
+O segundo cria um contêiner a partir dessa imagem, ligando uma porta do seu computador a uma porta de
+dentro do contêiner.</p>
+<pre class="term">$ docker build -t padaria-da-ana .
+[+] Building 42.7s (11/11) FINISHED
+ => [1/5] FROM node:22-alpine
+ => [2/5] COPY package*.json ./
+ => [3/5] RUN npm ci
+ => [4/5] COPY . .
+ => [5/5] RUN npm run build
+ => exporting to image
+ => => naming to docker.io/library/padaria-da-ana
+
+$ docker run --rm -p 3000:3000 padaria-da-ana
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 512ms
+
+$ curl -I http://localhost:3000
+HTTP/1.1 200 OK
+</pre>
+<p>O <code>-p 3000:3000</code> tem duas metades e é aí que muita gente se perde: a primeira é a porta do
+seu computador, a segunda é a porta dentro do contêiner. Se você escrever <code>-p 8080:3000</code>, o
+navegador abre em <code>localhost:8080</code> e o Next continua achando que escuta na 3000. O
+<code>--rm</code> apaga o contêiner quando ele termina, para não acumular lixo.</p>
+<p>Repare no tempo: o primeiro build levou 42 segundos. O segundo, depois de mudar uma frase na home, leva
+poucos segundos, porque as camadas de <code>npm ci</code> vieram do cache. É essa diferença que faz
+valer a pena pensar na ordem das instruções.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Comando</th><th>O que faz</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>docker build -t nome .</code></td><td>monta a imagem a partir do Dockerfile</td><td>a cada mudança de código</td></tr>
+<tr><td><code>docker run -p 3000:3000</code></td><td>cria um contêiner a partir da imagem</td><td>para testar local</td></tr>
+<tr><td><code>docker ps</code></td><td>lista contêineres vivos</td><td>quando “sumiu” alguma coisa</td></tr>
+<tr><td><code>docker logs nome</code></td><td>mostra a saída do processo</td><td>quando o contêiner morre</td></tr>
+<tr><td><code>docker compose up -d</code></td><td>sobe app e banco juntos, em rede própria</td><td>no dia a dia do servidor</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>4. Multi-stage com <code>standalone</code></h2>
+<p>A imagem do exemplo anterior carrega o código-fonte, as dependências de desenvolvimento e o cache do
+npm. Tudo isso é peso que ninguém usa em produção. Duas ideias se somam para resolver: o build em várias
+etapas (<em>multi-stage</em>) e o modo <code>standalone</code>.</p>
+<p>No Dockerfile com etapas, você usa uma imagem gorda para instalar e compilar, e copia só o resultado
+para uma imagem final magra. O <code>output: "standalone"</code>, ligado no
+<code>next.config.mjs</code>, faz o build separar um pacote que já contém as dependências de produção
+organizadas.</p>
+<pre class="term">FROM node:22-alpine AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM node:22-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/public ./public
+EXPOSE 3000
+CMD ["node", "server.js"]
+</pre>
+<p>As três linhas <code>COPY --from=builder</code> são o resumo da aula. A primeira traz o servidor e as
+dependências; a segunda traz o JavaScript e o CSS que o navegador baixa; a terceira traz as imagens
+públicas. Esquecer a segunda é o erro clássico: a página abre sem estilo, porque o HTML chegou e o CSS
+não. Esquecer a terceira é o segundo: as fotos dos pães viram quadrados vazios.</p>
+<p>O resultado é uma imagem por volta de 200 MB, contra mais de 1 GB no modo ingênuo. Menos bytes para
+enviar ao servidor, menos superfície para vulnerabilidade, menos tempo para subir uma réplica nova quando o
+domingo aperta.</p>
+
+<h2>5. <code>.dockerignore</code> e o tamanho da imagem</h2>
+<p>O comando <code>docker build</code> envia o contexto — a pasta inteira — para o motor antes de
+começar. Se você não disser o que ignorar, vão junto <code>node_modules</code>, <code>.next</code>,
+<code>.git</code> e o arquivo com as senhas. O <code>.dockerignore</code> é irmão do
+<code>.gitignore</code> e resolve isso:</p>
+<pre class="term">node_modules
+.next
+.git
+.env*.local
+.env.production
+Dockerfile
+docker-compose.yml
+npm-debug.log
+</pre>
+<p>Ignorar <code>node_modules</code> não é só economia: é correção. As dependências instaladas no seu
+notebook podem ter sido compiladas para outra arquitetura; dentro da imagem, o <code>npm ci</code> instala
+a versão certa para aquele sistema. Copiar a pasta de fora é uma das formas mais rápidas de conseguir um
+erro incompreensível em <code>sharp</code> ou <code>bcrypt</code>.</p>
+<p>O mesmo vale para <code>.next</code>: o build tem de acontecer <strong>dentro</strong> da imagem. Um
+<code>.next</code> copiado de fora carrega caminhos absolutos da máquina de origem e referências a pacotes
+que a imagem nova pode não ter.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A imagem ficou com 1,4 GB</p>
+<p>O <code>docker images</code> mostrava um tamanho absurdo para um site de padaria. Causa: sem
+<code>.dockerignore</code>, o contexto levou <code>node_modules</code> e <code>.next</code> do notebook, e
+o <code>COPY . .</code> colocou tudo dentro da imagem — em cima do que o <code>npm ci</code> já tinha
+instalado. Tirar as duas linhas do contexto e reconstruir derrubou o tamanho para menos de um quinto.</p>
+</div>
+
+<h2>6. A porta e o <code>localhost</code></h2>
+<p>Dentro do contêiner existe uma rede própria. O <code>localhost</code> ali é o próprio contêiner, não o
+seu computador, e muito menos o computador de quem visita a padaria. Isso gera dois erros simétricos. O
+primeiro é o app escutar só em <code>127.0.0.1</code> dentro do contêiner: ninguém de fora alcança, porque
+o <code>-p</code> não encontra nada para repassar. O segundo é o HTML com
+<code>http://localhost:3000</code> escrito nos links: no navegador do cliente, esse endereço aponta para o
+computador do próprio cliente, e o link não leva a lugar nenhum.</p>
+<p>A regra é simples e vale para qualquer hospedagem. Dentro do contêiner, escute em
+<code>0.0.0.0</code>. Nos links e nas chamadas feitas pelo navegador, use caminho relativo
+(<code>/painel</code>) ou uma variável de ambiente com o endereço público. O servidor standalone já nasce
+escutando em <code>0.0.0.0</code>, o que explica por que ele funciona no Docker e o
+<code>next start</code> às vezes não.</p>
+
+<div class="trynext" data-goal="texto:href=&quot;/painel&quot;" data-rota="/painel">
+  <p class="try-task">O contêiner subiu, mas o link do painel não abre para os clientes: ele aponta para
+  <code>localhost:3000</code>, que no navegador de cada visitante é o computador do visitante. Use caminho
+  relativo no <code>href</code> e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;nav&gt;
+          &lt;a href="http://localhost:3000/painel"&gt;Painel&lt;/a&gt;
+        &lt;/nav&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/painel/page.jsx
+export default function Painel() {
+  return &lt;h1&gt;Painel da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /painel
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /painel ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;nav&gt;&lt;a href="http://localhost:3000/painel"&gt;Painel&lt;/a&gt;&lt;/nav&gt;&lt;h1&gt;Painel da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;nav&gt;
+          &lt;a href="/painel"&gt;Painel&lt;/a&gt;
+        &lt;/nav&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/painel/page.jsx
+export default function Painel() {
+  return &lt;h1&gt;Painel da Ana&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>7. Variável de build e variável de execução</h2>
+<p>Docker tem dois momentos: construir a imagem e rodar o contêiner. O Next também tem dois: o build, que
+congela o HTML e o JavaScript, e a execução, que responde aos pedidos. Quando os dois se cruzam, nasce a
+confusão mais comum do deploy.</p>
+<p>As variáveis <code>NEXT_PUBLIC_*</code> são lidas no <strong>build</strong> e escritas dentro do
+JavaScript que vai para o navegador. Se você mudar o valor só no <code>docker run</code>, nada acontece:
+o valor antigo já está dentro dos arquivos. Para mudar, é preciso reconstruir a imagem com o valor novo,
+o que em Docker se faz com <code>--build-arg</code> e uma declaração <code>ARG</code> no
+<code>Dockerfile</code>.</p>
+<p>As variáveis de servidor — senha do banco, chave de API privada — são o contrário: devem entrar no
+<strong>execução</strong>, nunca no build. Elas não são embutidas em nada, e você quer poder trocá-las sem
+reconstruir a imagem. No <code>docker run</code>, isso é <code>-e NOME=valor</code> ou
+<code>--env-file .env.production</code>.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Variável</th><th>Quando entra</th><th>Muda sem rebuild?</th><th>Onde usar</th></tr></thead>
+<tbody>
+<tr><td><code>NEXT_PUBLIC_*</code></td><td>no build</td><td>não</td><td>endereço público, chave de mapa</td></tr>
+<tr><td>segredo de servidor</td><td>na execução</td><td>sim</td><td>banco, e-mail, pagamento</td></tr>
+<tr><td><code>PORT</code></td><td>na execução</td><td>sim</td><td>porta do processo</td></tr>
+<tr><td><code>HOSTNAME</code></td><td>na execução</td><td>sim</td><td>endereço de escuta</td></tr>
+<tr><td><code>NODE_ENV</code></td><td>no build</td><td>não</td><td>produção, sempre</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A chave nova não aparece no site</p>
+<p>A Ana trocou a chave do mapa no <code>docker run</code>, reiniciou o contêiner e o mapa continuou com a
+chave velha. A variável era <code>NEXT_PUBLIC_MAPA</code>: o valor foi gravado no JavaScript durante o
+build, e o build estava dentro de uma imagem construída antes da troca. O conserto é reconstruir —
+<code>docker build</code> com o novo <code>--build-arg</code> —, não reiniciar.</p>
+</div>
+
+<h2>8. <code>HEALTHCHECK</code> e <code>docker compose</code></h2>
+<p>Um contêiner pode estar “rodando” e completamente quebrado: o processo vivo, mas toda requisição
+devolvendo erro. Por isso existe o <code>HEALTHCHECK</code>, uma instrução que o Docker executa de tempos
+em tempos para perguntar ao app se ele está bem. A pergunta é uma URL da própria aplicação.</p>
+<pre class="term">HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
+  CMD wget -qO- http://127.0.0.1:3000/saude || exit 1
+</pre>
+<p>Na imagem alpine, o <code>wget</code> do busybox já vem instalado — é por isso que ele aparece aqui em
+vez do <code>curl</code>, que exigiria instalar um pacote. O <code>|| exit 1</code> é o detalhe que faz
+funcionar: o healthcheck considera saudável só quem termina com código zero.</p>
+<p>A página <code>/saude</code> precisa existir e precisa dizer a verdade. Um endereço que sempre responde
+“ok” transforma o healthcheck em teatro: ele fica verde enquanto o banco está fora e o painel não carrega
+pedido nenhum. A versão honesta faz uma consulta simples e responde com o resultado.</p>
+
+<div class="trynext" data-goal="texto:Produtos no banco: 2;;rota:/saude" data-rota="/saude">
+  <p class="try-task">O <code>HEALTHCHECK</code> aponta para <code>/saude</code>, mas a página responde só
+  “ok” — verde mesmo com o banco fora. Faça a página contar quantos produtos vieram da consulta (aqui a
+  lista faz o papel do <code>SELECT</code>) e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/saude/page.jsx
+export default function Saude() {
+  return &lt;p&gt;ok&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /saude
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /saude ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;ok&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/saude/page.jsx
+const produtos = ["Pão francês", "Café"];
+
+export default function Saude() {
+  return &lt;p&gt;Produtos no banco: {produtos.length}&lt;/p&gt;;
+}</pre>
+</div>
+
+<p>Para subir o app junto com o banco, entra o <code>docker compose</code>. Ele descreve os serviços num
+arquivo e sobe todos com um comando, na mesma rede, com volumes para o que precisa sobreviver. O
+<code>depends_on</code> com <code>condition: service_healthy</code> é o que evita o app tentar conectar
+antes de o banco estar pronto.</p>
+<pre class="term">$ docker compose up -d --build
+[+] Running 3/3
+ ✔ Network padaria_default  Created
+ ✔ Container padaria-db     Healthy
+ ✔ Container padaria-app    Started
+
+$ docker compose ps
+NAME           SERVICE   STATUS                   PORTS
+padaria-app    app       Up (healthy)             0.0.0.0:3000-&gt;3000
+padaria-db     db        Up (healthy)             5432/tcp
+</pre>
+
+<h2>9. Usuário, tamanho e limpeza</h2>
+<p>Por padrão, o processo dentro do contêiner roda como superusuário. Isso é cômodo e é ruim: se alguém
+conseguir executar código pelo app, começa com poder total dentro daquele sistema. A imagem final deve
+criar um usuário comum e trocar para ele antes do <code>CMD</code>, com
+<code>addgroup</code>, <code>adduser</code> e <code>USER nextjs</code>.</p>
+<p>Tamanho é o outro lado. As escolhas que mais pesam, em ordem: usar <code>node:22-alpine</code> em vez da
+imagem completa, instalar com <code>npm ci --omit=dev</code> quando não houver etapa separada, copiar só o
+necessário no último estágio e não deixar o cache do npm dentro da imagem. Cada uma dessas linhas vale
+dezenas de megabytes.</p>
+<p>Limpeza também é rotina. <code>docker system df</code> mostra o que está ocupando disco;
+<code>docker image prune</code> apaga imagens sem nome; <code>docker compose down</code> derruba os
+serviços do projeto. Em servidor pequeno, imagem antiga esquecida é a causa mais banal de disco cheio — e
+disco cheio derruba banco de dados, não só o site.</p>
+
+<h2>10. Os erros do primeiro Docker</h2>
+<p>Três erros cobrem a primeira semana. O primeiro é o build falhar dentro da imagem por causa de um
+arquivo que não compila — e o Next é bem específico: se uma página não exporta o componente como padrão, o
+build para antes de gerar qualquer coisa. O sintoma é uma imagem que nunca fica pronta, com a mensagem do
+erro no meio de muitas linhas de log.</p>
+<p>O segundo é a imagem gigante, quase sempre por falta de <code>.dockerignore</code>. O terceiro é o
+contêiner que sobe e morre em segundos: o <code>CMD</code> aponta para um arquivo que não está na imagem
+final, ou o processo tenta escutar numa porta que o <code>-p</code> não publica. Nos dois casos, o
+<code>docker logs</code> do contêiner conta a história em uma linha.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria" data-rota="/">
+  <p class="try-task">O <code>docker build</code> para com a mensagem abaixo. Conserte a página para o
+  Next reconhecer o componente padrão e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The page file must export a default React component: app/page.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A imagem que sobe e morre em três segundos</p>
+<p><code>docker ps</code> mostra o contêiner por um instante e depois nada. O <code>docker logs</code>
+revela <em>Cannot find module '/app/server.js'</em>: o <code>CMD</code> chamava <code>server.js</code>,
+mas a etapa final copiou <code>.next/standalone</code> para um subdiretório. O arquivo existia — em outro
+lugar. Caminho errado no <code>COPY</code> é o campeão dessa categoria.</p>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a instrução do healthcheck</p>
+<div class="ex-code">HEALTHCHECK --interval=30s CMD wget -qO- http://127.0.0.1:3000/<input data-answer="saude"> || exit <input data-answer="1"></div>
+<p class="ex-dica">Dica: a URL é a página que consulta o banco, e o código de saída que o Docker entende
+como “saudável” é o zero — por isso o <code>exit</code> do erro precisa ser diferente de zero.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o <code>EXPOSE 3000</code> faz de verdade?</p>
+<label><input type="radio" name="q1"> abre a porta 3000 no firewall do servidor</label>
+<label><input type="radio" name="q1"> documenta a porta pretendida; quem publica é o <code>-p</code></label>
+<label><input type="radio" name="q1"> reinicia o app quando a porta cai</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Por que escutar em <code>0.0.0.0</code> dentro do
+contêiner?</p>
+<label><input type="radio" name="q2"> porque o Next não aceita outro endereço</label>
+<label><input type="radio" name="q2"> para o Docker conseguir instalar as dependências</label>
+<label><input type="radio" name="q2"> para aceitar conexões que vêm da rede, não só do próprio contêiner</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que precisa acontecer para mudar
+<code>NEXT_PUBLIC_*</code> em produção?</p>
+<label><input type="radio" name="q3"> reconstruir a imagem, porque o valor entra no build</label>
+<label><input type="radio" name="q3"> reiniciar o contêiner com <code>-e</code></label>
+<label><input type="radio" name="q3"> apagar o volume do banco</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Docker entrega o app como imagem fechada: Node, dependências e build juntos, iguais em qualquer máquina.
+O <code>Dockerfile</code> executa instruções em camadas, e a ordem importa porque cada camada é cacheada —
+manifestos antes do código. Com multi-stage e <code>output: "standalone"</code>, a imagem final leva só o
+necessário: servidor, <code>.next/static</code> e <code>public</code>, e fica na casa das centenas de
+megabytes. O <code>.dockerignore</code> evita copiar <code>node_modules</code>, <code>.next</code> e
+segredos. Dentro do contêiner, escute em <code>0.0.0.0</code> e nunca escreva
+<code>http://localhost:3000</code> nos links: use caminho relativo. Variável
+<code>NEXT_PUBLIC_*</code> entra no build e exige reconstruir; segredo entra na execução e muda com
+<code>-e</code>. O <code>HEALTHCHECK</code> só vale se a página consultada disser a verdade, e o
+<code>docker compose</code> sobe app e banco juntos esperando o banco ficar saudável. Na próxima aula, o
+domínio: tirar a padaria de um endereço de teste e pôr o nome dela na barra do navegador.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

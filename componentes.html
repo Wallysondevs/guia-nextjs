@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Componentes | Guia Next.js</title>
+<meta name="description" content="Componentes no Next.js: a função que devolve JSX, a maiúscula obrigatória no nome, o return que não pode faltar, composição, uso no projeto da padaria e os erros do começo.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><span class="hl">Componentes</span></h1>
+<p class="intro">A Ana reparou numa coisa incômoda: a etiqueta de preço da padaria estava copiada em três
+lugares do código, com três formatos ligeiramente diferentes. Mudar o preço virou caçada. Nesta aula ela
+conhece o <strong>componente</strong> — uma função com nome que devolve um pedaço de tela — e descobre que
+a regra da maiúscula, o <code>return</code> obrigatório e a composição são o que transformam um monte de
+JSX num site que dá para manter.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um componente, em uma frase e em código.</li>
+  <li>Por que o nome do componente começa com maiúscula.</li>
+  <li>Por que o <code>return</code> é obrigatório e o que acontece quando ele falta.</li>
+  <li>Como usar o mesmo componente várias vezes com dados diferentes.</li>
+  <li>Como um componente chama outro — a composição.</li>
+  <li>Onde o componente mora no projeto e por que ele não cria rota.</li>
+</ul>
+</div>
+
+<h2>1. Uma função que devolve um pedaço de tela</h2>
+<p>Componente é uma função que devolve JSX. Só isso. Se você escreveu
+<code>function Etiqueta() { return &lt;li&gt;Pão francês&lt;/li&gt;; }</code>, você já criou um
+componente. Não precisa de classe, de arquivo especial, de configuração nem de registro em lugar nenhum.
+O nome “componente” assusta, mas a definição cabe num tweet.</p>
+<p>A diferença entre um componente e uma função comum não está no que ela faz, e sim em <em>quem a
+chama</em>. Uma função de cálculo você chama no seu código. Um componente é chamado pelo React, quando
+ele está desenhando a tela. Você escreve <code>&lt;Etiqueta /&gt;</code> e o React vai lá, executa a
+função, pega o que ela devolveu e encaixa no lugar.</p>
+<p>Por que separar em componentes? Pelo mesmo motivo que a Ana não escreve o preço em cada etiqueta à
+mão: para mudar uma vez e valer em todos os lugares. Um componente é a embalagem reutilizável do seu
+HTML. Quando o layout da etiqueta muda — o preço passa a ficar em negrito, por exemplo — você mexe numa
+função e as dez ocorrências acompanham.</p>
+<p>Repare que a página inteira também é um componente. <code>app/page.jsx</code> exporta uma função que
+devolve JSX; o Next chama essa função quando alguém abre <code>/</code>. O layout idem. A diferença é que
+<code>page</code> e <code>layout</code> são nomes reservados: o Next os procura pelo nome do arquivo. Um
+componente comum, como a sua etiqueta, é usado por quem você quiser, onde quiser.</p>
+
+<h2>2. A maiúscula que separa dois mundos</h2>
+<p>Aqui está a regra que mais confunde no começo: <strong>componente começa com letra maiúscula</strong>.
+Não é estilo, é sintaxe. O React olha a primeira letra do nome: se for minúscula, ele entende que você
+quer uma tag de HTML e escreve aquilo literalmente no HTML final; se for maiúscula, ele entende que é uma
+função sua e a executa.</p>
+<p>É por isso que <code>&lt;div&gt;</code>, <code>&lt;p&gt;</code> e <code>&lt;li&gt;</code> são
+minúsculos — são tags do navegador — enquanto <code>&lt;Etiqueta /&gt;</code> é maiúsculo. Se você
+escrever <code>&lt;etiqueta /&gt;</code> num arquivo onde existe a função <code>Etiqueta</code>, o React
+não reclama do nome da função: ele simplesmente desenha uma tag desconhecida chamada
+<code>etiqueta</code>, vazia, e o conteúdo desaparece.</p>
+<p>O detalhe engraçado é que a função <code>Etiqueta</code> pode existir, estar correta, ser exportada —
+e mesmo assim nunca ser chamada, porque ninguém escreveu o nome dela com maiúscula. O código não dá erro;
+só não aparece. É o tipo de bug que faz a pessoa reler a função dez vezes antes de olhar a etiqueta.</p>
+
+<div class="trynext" data-goal="texto:<li>Pão francês — R$ 1,20</li>">
+  <p class="try-task">O componente <code>Etiqueta</code> existe e está certo, mas a página escreve o nome
+  dele em minúscula. Corrija a etiqueta no JSX e clique em Verificar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function Etiqueta({ nome, preco }) {
+  return (
+    &lt;li&gt;
+      {nome} — R$ {preco}
+    &lt;/li&gt;
+  );
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;etiqueta nome="Pão francês" preco="1,20" /&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;etiqueta nome="Pão francês" preco="1,20"&gt;&lt;/etiqueta&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function Etiqueta({ nome, preco }) {
+  return (
+    &lt;li&gt;
+      {nome} — R$ {preco}
+    &lt;/li&gt;
+  );
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;Etiqueta nome="Pão francês" preco="1,20" /&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Olhe a saída do inicial com atenção: aparece
+<code>&lt;etiqueta nome="Pão francês" preco="1,20"&gt;&lt;/etiqueta&gt;</code>. O React não “errou”: ele
+fez exatamente o que você pediu — uma tag chamada <em>etiqueta</em>, com dois atributos que ela nem
+conhece. O navegador ignora a tag desconhecida e mostra o vazio. Trocar a letra resolve tudo, porque agora
+o React sabe que precisa executar a sua função.</p>
+
+<dl class="anatomy">
+<dt><code>function Etiqueta(…) { }</code></dt>
+<dd>A declaração do componente. O nome com maiúscula é a única exigência de forma; o resto é JavaScript
+comum.</dd>
+<dt><code>{ nome, preco }</code></dt>
+<dd>As props que o componente recebe. Na aula seguinte você vê esse parêntese por dentro; por ora,
+pense em “os dados que chegam”.</dd>
+<dt><code>return &lt;li&gt;…&lt;/li&gt;</code></dt>
+<dd>O que o componente devolve. Sem <code>return</code> não há tela: a função roda, não devolve nada e o
+React desenha o vazio.</dd>
+<dt><code>&lt;Etiqueta nome="…" /&gt;</code></dt>
+<dd>O uso. Etiqueta que abre e fecha na mesma linha quando não tem filhos. O nome tem de bater com o da
+função.</dd>
+<dt><code>export default function Page()</code></dt>
+<dd>O caso especial: em <code>page.jsx</code> e <code>layout.jsx</code> o componente vai exportado como
+padrão, porque é o Next que o chama.</dd>
+</dl>
+
+<h2>3. Um componente, vários usos</h2>
+<p>Componente não guarda estado entre usos: cada <code>&lt;Etiqueta /&gt;</code> é uma execução nova da
+mesma função. Isso significa que você pode usar o mesmo componente cinco vezes com dados diferentes e
+cada um sai do jeito certo. O que muda de um para o outro são as props — o “recheio” que você passa na
+hora de usar.</p>
+<p>Na padaria, a etiqueta aparece no balcão, na vitrine e no catálogo. Mesmo formato, nomes e preços
+diferentes. Escrever o componente uma vez e usá-lo três vezes é o equivalente a ter um carimbo: você
+desenha o carimbo uma vez e carimba quantas etiquetas quiser.</p>
+<p>Cuidado com uma armadilha de leitura: <code>function Etiqueta()</code> define o carimbo, mas não
+desenha nada. Quem desenha é o uso, <code>&lt;Etiqueta /&gt;</code>. Se você declarar dez componentes e
+não usar nenhum, a página continua vazia. E se usar o mesmo componente duas vezes, a função roda duas
+vezes — o que é ótimo, mas significa que ela deve ser rápida e sem efeitos colaterais.</p>
+
+<h2>4. O <code>return</code> que não pode faltar</h2>
+<p>Um componente sem <code>return</code> é uma função que devolve <code>undefined</code>. O React aceita
+isso sem reclamar: <code>undefined</code> simplesmente não desenha nada. A página não quebra, o terminal
+não mostra erro, o componente simplesmente não aparece — e você jura que o problema está no CSS.</p>
+<p>Esse é o irmão silencioso do erro da maiúscula. Nos dois casos a tela fica sem o conteúdo, e nos dois
+casos o código está “certo” aos olhos do compilador. Por isso vale criar o hábito de conferir duas coisas
+em todo componente novo: o nome tem maiúscula? a função tem <code>return</code>?</p>
+<p>Na caixa abaixo, o componente <code>Cabecalho</code> existe, tem o texto dentro de uma variável e não
+devolve nada. Complete o <code>return</code> com um título e veja a página ganhar o cabeçalho que
+faltava.</p>
+
+<div class="trynext" data-goal="texto:<h1>Padaria da Ana</h1>">
+  <p class="try-task">O topo da página está vazio: o componente <code>Cabecalho</code> monta o texto mas
+  esquece de devolver. Acrescente o <code>return</code> com o <code>&lt;h1&gt;</code> e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function Cabecalho() {
+  const titulo = "Padaria da Ana";
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;Cabecalho /&gt;
+      &lt;p&gt;Pão quentinho todo dia&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;Pão quentinho todo dia&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function Cabecalho() {
+  const titulo = "Padaria da Ana";
+  return &lt;h1&gt;{titulo}&lt;/h1&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;Cabecalho /&gt;
+      &lt;p&gt;Pão quentinho todo dia&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Uma linha e o componente passou a existir de verdade. Note que a variável <code>titulo</code> já
+estava lá: o JavaScript executava aquela linha e jogava o resultado fora, porque não havia
+<code>return</code> para levar o valor até o React. É literalmente isso que “devolver” significa.</p>
+
+<h2>5. Composição: um componente dentro do outro</h2>
+<p>Componentes chamam componentes. Uma página chama um cartão, o cartão chama uma etiqueta, a etiqueta
+chama um preço. Essa árvore é a forma natural de organizar uma tela grande, e é o que chamamos de
+<strong>composição</strong>. Cada peça conhece só o que precisa: a etiqueta não sabe que existe uma
+página, e a página não precisa saber como a etiqueta é desenhada por dentro.</p>
+<p>O ganho é o mesmo da cozinha: a Ana não faz o pão e o café no mesmo movimento. Ela tem a receita do
+pão, a receita do café e uma receita de balcão que chama as duas. Se o café mudar de máquina, o balcão não
+muda.</p>
+<p>Na caixa abaixo, o componente <code>Promocao</code> já está escrito, mas ninguém o usa. A ficha do
+produto mostra nome e preço e esquece a promoção do dia. Coloque o componente dentro da ficha e a
+faixa aparece.</p>
+
+<div class="trynext" data-goal="texto:Promoção do dia: pão francês a R$ 1,20">
+  <p class="try-task">O componente <code>Promocao</code> existe e não é usado em lugar nenhum. Use-o
+  dentro de <code>Ficha</code>, abaixo do preço, e rode.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function Promocao() {
+  return &lt;p className="promo"&gt;Promoção do dia: pão francês a R$ 1,20&lt;/p&gt;;
+}
+
+function Ficha({ nome, preco }) {
+  return (
+    &lt;article&gt;
+      &lt;h2&gt;{nome}&lt;/h2&gt;
+      &lt;p&gt;Preço: R$ {preco}&lt;/p&gt;
+    &lt;/article&gt;
+  );
+}
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;Ficha nome="Pão francês" preco="1,20" /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;article&gt;&lt;h2&gt;Pão francês&lt;/h2&gt;&lt;p&gt;Preço: R$ 1,20&lt;/p&gt;&lt;/article&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function Promocao() {
+  return &lt;p className="promo"&gt;Promoção do dia: pão francês a R$ 1,20&lt;/p&gt;;
+}
+
+function Ficha({ nome, preco }) {
+  return (
+    &lt;article&gt;
+      &lt;h2&gt;{nome}&lt;/h2&gt;
+      &lt;p&gt;Preço: R$ {preco}&lt;/p&gt;
+      &lt;Promocao /&gt;
+    &lt;/article&gt;
+  );
+}
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;Ficha nome="Pão francês" preco="1,20" /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare que <code>Promocao</code> não recebe prop nenhuma e não precisa: ela é uma peça fixa que a
+ficha encaixa. Esse é o jeito mais simples de composição, e o mais comum no começo. Quando a peça precisa
+variar, ela ganha props — e é a aula seguinte.</p>
+<p>Tem um limite prático para tanta divisão: componente demais também atrapalha. Se cada
+<code>&lt;p&gt;</code> virar componente, você passa o dia pulando de arquivo em arquivo para ler uma
+frase. A regra de bolso é dividir quando existe <strong>repetição</strong> ou quando a peça tem nome
+próprio no negócio — “etiqueta”, “ficha”, “carrinho”. O resto fica junto.</p>
+
+<h2>6. Onde o componente mora no projeto</h2>
+<p>No Next.js, nem todo componente tem lugar marcado. Só os arquivos reservados — <code>page.jsx</code>,
+<code>layout.jsx</code>, <code>error.jsx</code> — são procurados pelo nome. Um componente comum pode ficar
+em qualquer pasta dentro do projeto; você decide pela organização. A convenção mais usada é criar uma
+pasta <code>app/componentes</code> (ou <code>components</code>) e colocar lá os arquivos, um por
+componente, com o mesmo nome da função.</p>
+<p>Para usar, você importa. <code>import Etiqueta from "./componentes/etiqueta"</code> traz o componente
+exportado como padrão daquele arquivo. O caminho é relativo ao arquivo que importa — e é aí que muita
+gente se perde: <code>./</code> é a pasta atual, <code>../</code> sobe uma. O guia tem uma aula inteira
+sobre <code>import</code> e <code>export</code>.</p>
+<p>As caixas desta aula mantêm os componentes no mesmo arquivo da página, de propósito: assim você vê a
+declaração e o uso na mesma tela. Num projeto de verdade, cada peça ganharia o seu arquivo, e o resultado
+no navegador seria idêntico.</p>
+
+<pre class="term">$ ls app
+layout.jsx  page.jsx  produtos
+
+$ ls app/produtos
+page.jsx
+
+$ ls app/componentes
+etiqueta.jsx  ficha.jsx  promocao.jsx
+</pre>
+
+<p>A árvore de arquivos mostra a divisão de responsabilidades. <code>app/</code> guarda as rotas e os
+arquivos especiais; <code>app/componentes/</code> guarda as peças reutilizáveis, sem rota nenhuma. Essa
+separação não é obrigatória, mas evita a bagunça de ter trinta arquivos misturados na raiz do
+<code>app</code>.</p>
+
+<h2>7. Componente não cria rota</h2>
+<p>Essa confusão custa uma tarde a quase todo mundo. O Next transforma <em>pastas</em> em endereços e
+<em>arquivos com nome reservado</em> em telas. Um componente chamado <code>ficha.jsx</code> dentro de
+<code>app/</code> não vira a rota <code>/ficha</code> — ele é apenas um arquivo que alguém importa. Quem
+cria rota é a pasta com um <code>page.jsx</code> lá dentro.</p>
+<p>O build deixa isso claro. Rode <code>npm run build</code> e leia a tabela: só aparecem as rotas que
+têm <code>page.jsx</code>. Se você criou <code>app/componentes/etiqueta.jsx</code>, nada novo aparece na
+tabela, e isso é o comportamento correto.</p>
+
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully in 1740ms
+ ✓ Generating static pages (3/3)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+
+<p>Três rotas, três arquivos <code>page.jsx</code>: a raiz, o catálogo e o 404 que o Next cria sozinho.
+As pastas de componentes ficaram de fora porque não têm página. Guarde essa leitura: a tabela de rotas é
+o raio-X do site, e ela nunca mente.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Vira rota?</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td><code>app/page.jsx</code></td><td>sim, <code>/</code></td><td>nome reservado na raiz do <code>app</code></td></tr>
+<tr><td><code>app/produtos/page.jsx</code></td><td>sim, <code>/produtos</code></td><td>a pasta dá o endereço, o arquivo dá a tela</td></tr>
+<tr><td><code>app/componentes/ficha.jsx</code></td><td>não</td><td>nome livre: é peça, não página</td></tr>
+<tr><td><code>app/layout.jsx</code></td><td>não, embrulha todas</td><td>layout é moldura, não endereço</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. Componente de servidor, por padrão</h2>
+<p>No App Router, todo componente é <strong>de servidor</strong> até que se diga o contrário. Isso quer
+dizer que a função roda no servidor, e o navegador recebe apenas o HTML que ela produziu. Consequência
+prática: não existe estado, não existe clique, não existe <code>useEffect</code> ali — essas coisas
+precisam do navegador.</p>
+<p>Quando você precisa de interação, o arquivo começa com <code>"use client"</code> na primeira linha. A
+partir daí o componente também roda no navegador, e o React envia JavaScript para ele. O componente de
+cliente pode usar <code>useState</code>, <code>onClick</code> e tudo o que você conhece do React
+tradicional.</p>
+<p>Essa divisão não é detalhe avançado: ela muda como você desenha a tela. A regra de bolso é começar
+tudo no servidor, porque é mais leve e mais rápido, e marcar como cliente só a menor peça que precisa de
+clique — um botão de “adicionar ao carrinho”, por exemplo, e não a página inteira.</p>
+
+<h2>9. Os tropeços do começo</h2>
+<p>Os três primeiros erros de quem começa com componentes têm a mesma cara: a página aparece, mas falta
+um pedaço. Nenhum deles mostra erro vermelho no terminal, e é por isso que assustam.</p>
+<p>O primeiro é a minúscula no uso. O componente existe, mas você escreveu <code>&lt;ficha /&gt;</code> e
+o React desenhou uma tag desconhecida. No console do navegador aparece um aviso bem claro: <em>“The tag
+&lt;ficha&gt; is unrecognized in this browser. If you meant to render a React component, start its name
+with an uppercase letter.”</em></p>
+<p>O segundo é o <code>return</code> esquecido. A função roda, calcula tudo, e devolve
+<code>undefined</code>. Nenhum aviso, nenhum erro: só o vazio.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O componente devolve dois irmãos e a compilação para</p>
+<p>Você quis devolver um título e um parágrafo. O JSX exige um único elemento no retorno, então a
+compilação falha com uma mensagem sobre elementos adjacentes. Embrulhe em um fragmento
+<code>&lt;&gt;</code> … <code>&lt;/&gt;</code>, ou numa <code>&lt;div&gt;</code> se a caixa fizer sentido
+no layout.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O componente está dentro do componente</p>
+<p>Declarar <code>function Preco()</code> dentro de <code>function Ficha()</code> funciona uma vez, mas
+cria uma função nova a cada desenho — e, com estado no meio, o React perde a conta. Declare os
+componentes no nível do arquivo, um ao lado do outro, e use um dentro do outro pelo nome.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">Você mudou o componente e a página não mudou</p>
+<p>Provavelmente o arquivo que está na tela importa outro componente com o mesmo nome, ou você editou
+<code>app/componentes/etiqueta.jsx</code> enquanto a página usa a versão copiada dentro de
+<code>page.jsx</code>. Procure pela definição com o editor: se existem duas funções
+<code>Etiqueta</code>, a que aparece é a que o arquivo atual conhece.</p>
+</div>
+
+<h2>10. Quando vale criar um componente</h2>
+<p>Criar componente é fácil; criar componente na hora certa é o que separa código bom de código
+espalhado. Três sinais indicam que chegou a hora: o mesmo trecho de JSX aparece em dois lugares, o trecho
+tem um nome que a Ana usaria numa frase (“etiqueta”, “ficha”, “carrinho”), ou o arquivo passou de umas
+duzentas linhas e ficou difícil de ler.</p>
+<p>Do outro lado, três sinais de que não valia: o componente é usado uma vez e tem três linhas, a peça
+existe só para repassar props, ou você quebrou tanto que precisa abrir cinco arquivos para entender uma
+frase. Componente é ferramenta de clareza; quando ele atrapalha a leitura, é sinal de que passou do
+ponto.</p>
+<p>Um bom exercício para a semana: pegue a página da padaria e desenhe a árvore de componentes num papel.
+No topo, <code>Page</code>. Abaixo, <code>Cabecalho</code>, <code>ListaDeProdutos</code>,
+<code>Rodape</code>. Abaixo da lista, <code>Ficha</code>; dentro da ficha, <code>Etiqueta</code>. Se o
+desenho fizer sentido para a Ana, o código também vai fazer.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Você escreve</th><th>O React entende</th><th>Aparece no HTML</th></tr></thead>
+<tbody>
+<tr><td><code>&lt;etiqueta /&gt;</code></td><td>tag desconhecida</td><td><code>&lt;etiqueta&gt;&lt;/etiqueta&gt;</code>, vazia</td></tr>
+<tr><td><code>&lt;Etiqueta /&gt;</code></td><td>o seu componente</td><td>o que o componente devolver</td></tr>
+<tr><td><code>&lt;div /&gt;</code></td><td>tag do navegador</td><td><code>&lt;div&gt;&lt;/div&gt;</code></td></tr>
+<tr><td><code>&lt;Div /&gt;</code></td><td>um componente chamado <code>Div</code></td><td>erro se <code>Div</code> não existir</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>A última linha da tabela merece um aviso: se você usar um nome com maiúscula que não foi declarado nem
+importado, o React quebra a página com <em>Element type is invalid</em>. É o contrário do caso da
+minúscula: ali ele desenha o vazio em silêncio; aqui ele reclama alto. Sempre que esse erro aparecer,
+conte com calma quantas letras maiúsculas existem no seu arquivo importado e se o caminho do
+<code>import</code> aponta para o arquivo certo.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a declaração e o uso</p>
+<div class="ex-code">function <input data-answer="Etiqueta|etiqueta">() {
+  <input data-answer="return"> &lt;li&gt;Pão francês — R$ 1,20&lt;/li&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;<input data-answer="Etiqueta|etiqueta"> /&gt;
+    &lt;/ul&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: o nome do componente aparece duas vezes, e a maiúscula é obrigatória nas duas —
+na declaração e no uso. A palavra que falta no meio é a que devolve o JSX.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que é um componente no Next.js?</p>
+<label><input type="radio" name="q1"> uma pasta especial dentro de <code>app</code></label>
+<label><input type="radio" name="q1"> uma função que devolve JSX e pode ser usada várias vezes</label>
+<label><input type="radio" name="q1"> um arquivo HTML que o navegador carrega à parte</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Por que <code>&lt;etiqueta /&gt;</code> não mostra a
+sua função <code>Etiqueta</code>?</p>
+<label><input type="radio" name="q2"> porque falta exportar o componente</label>
+<label><input type="radio" name="q2"> porque o componente precisa de props</label>
+<label><input type="radio" name="q2"> porque minúscula é lida como tag de HTML, não como componente</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O componente rodou, mas não aparece nada na tela. Qual
+é a primeira coisa a conferir?</p>
+<label><input type="radio" name="q3"> se a função tem <code>return</code></label>
+<label><input type="radio" name="q3"> se o arquivo está em <code>app/</code></label>
+<label><input type="radio" name="q3"> se o build foi rodado de novo</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Componente é uma função com nome que devolve JSX e pode ser reutilizada. O nome começa com
+<strong>maiúscula</strong> porque o React usa a primeira letra para separar componente de tag HTML; com
+minúscula, ele desenha uma tag desconhecida e o conteúdo some. Sem <code>return</code> não há tela: a
+função roda e devolve <code>undefined</code>. Usar o componente é escrever
+<code>&lt;Etiqueta /&gt;</code>; usar de novo com outros dados é só repetir a etiqueta. Componentes chamam
+componentes — a composição é a forma de montar telas grandes a partir de peças com nome de negócio. No
+projeto, as peças podem morar em <code>app/componentes</code>, mas só <code>page.jsx</code> cria rota. E,
+por padrão, todo componente roda no servidor; interatividade pede <code>"use client"</code>. Na próxima
+aula você aprende a mandar dados para dentro do componente: as <strong>props</strong>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

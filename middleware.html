@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>middleware.js | Guia Next.js</title>
+<meta name="description" content="middleware.js no Next.js: o porteiro que roda antes da página, o matcher, NextResponse.next e redirect, leitura de cookie e o que o middleware não pode fazer.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><code>middleware.js</code>: o <span class="hl">porteiro</span> do site</h1>
+<p class="intro">A padaria da Ana tem uma porta na frente e um balcão no fundo. Toda pessoa que chega passa
+pela porta antes de chegar ao balcão — e é na porta que se pergunta “o senhor vai aonde?”. No Next.js essa
+porta tem nome: <code>middleware.js</code>. É um arquivo único, na raiz do projeto, com uma função que roda
+<em>antes</em> de qualquer página ou rota de API. Ela pode deixar passar, mandar para outra página ou
+reescrever o caminho. Nesta aula a Ana usa o middleware para barrar quem chega em <code>/painel</code> sem
+crachá, aprende a escolher em quais caminhos ele roda, leva o destino junto no redirecionamento e descobre
+por que essa portaria não substitui a fechadura da seção anterior.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Onde fica o <code>middleware.js</code> e por que ele não mora dentro de <code>app</code>.</li>
+  <li>O que a função recebe e quais são as três respostas possíveis.</li>
+  <li>Como o <code>matcher</code> decide em quais caminhos o porteiro trabalha.</li>
+  <li>Como ler o cookie da sessão e redirecionar sem perder o destino.</li>
+  <li>Por que o middleware não consegue validar a sessão no banco.</li>
+  <li>Por que ele é uma portaria, e não a fechadura.</li>
+</ul>
+</div>
+
+<h2>1. O porteiro que trabalha antes da porta</h2>
+<p>Até agora, tudo que a Ana escreveu rodava <em>depois</em> que o Next já tinha escolhido a rota. O
+<code>page.jsx</code> monta a tela, o <code>route.js</code> responde à API, o <code>layout.jsx</code>
+embrulha. O middleware é diferente: ele roda antes. Recebe o pedido cru, olha o caminho, olha os headers,
+olha os cookies, e decide o que acontece com aquele pedido antes de qualquer componente existir.</p>
+<p>Essa posição privilegiada resolve três problemas de uma vez. O primeiro é barrar cedo: por que renderizar
+o painel inteiro para depois descobrir que a pessoa não tem sessão? O segundo é redirecionar com regra
+uniforme: em vez de repetir a checagem em dez páginas, escreve uma vez. O terceiro é padronizar resposta:
+toda API da loja ganha os mesmos headers de CORS, todo pedido ganha um identificador de log. O porteiro não
+desenha nada — ele decide se a pessoa entra e por qual porta.</p>
+<p>O arquivo fica na <strong>raiz do projeto</strong>, ao lado de <code>package.json</code> e
+<code>next.config.js</code>, e não dentro de <code>app</code>. Se o projeto usa a pasta <code>src</code>, ele
+vai em <code>src/middleware.js</code>. Existe <strong>um só por projeto</strong>: não há middleware por rota,
+como há <code>layout.jsx</code> por pasta. Quem escolhe em quais caminhos ele roda é uma configuração
+chamada <code>matcher</code>, que você verá na seção 3.</p>
+
+<h2>2. A anatomia do arquivo</h2>
+<p>O arquivo exporta uma função chamada <code>middleware</code> e, opcionalmente, um objeto
+<code>config</code> com o <code>matcher</code>. A função recebe um <code>NextRequest</code> — o mesmo tipo de
+objeto que o Route Handler recebe, com <code>url</code>, <code>headers</code>, <code>cookies</code> e
+<code>nextUrl</code> — e devolve uma resposta. Sempre devolve alguma coisa: se você esquecer o
+<code>return</code>, o pedido fica pendurado até dar tempo esgotado.</p>
+<dl class="anatomy">
+<dt><code>middleware.js</code></dt>
+<dd>O arquivo único, na raiz do projeto (ou em <code>src/</code>). O nome é reservado: o Next procura por ele.</dd>
+<dt><code>export function middleware(request)</code></dt>
+<dd>A função que roda em cada pedido que casa com o matcher. Recebe o <code>NextRequest</code>.</dd>
+<dt><code>request.nextUrl</code></dt>
+<dd>O endereço do pedido em pedaços: <code>pathname</code>, <code>searchParams</code>, <code>origin</code>.
+Tem <code>clone()</code> para você montar uma cópia antes de mudar.</dd>
+<dt><code>request.cookies.get("sid")</code></dt>
+<dd>Lê o cookie do pedido. Devolve <code>{ name, value }</code> ou <code>undefined</code>.</dd>
+<dt><code>NextResponse.next()</code></dt>
+<dd>“Pode passar.” O pedido segue para a rota normalmente.</dd>
+<dt><code>NextResponse.redirect(url)</code></dt>
+<dd>“Vá para este endereço.” Responde <code>307</code> com <code>Location</code>; a página nem é montada.</dd>
+<dt><code>NextResponse.rewrite(url)</code></dt>
+<dd>“Mostre outra rota, mas mantenha o endereço na barra.” Útil para versões e testes A/B.</dd>
+<dt><code>config.matcher</code></dt>
+<dd>A lista de caminhos em que a função roda. Sem ela, roda em tudo — inclusive nos arquivos estáticos.</dd>
+</dl>
+<p>Um detalhe importante: o middleware não pode usar tudo que o resto do projeto usa. Ele roda em um
+ambiente mais restrito, pensado para responder rápido e perto do visitante. Bibliotecas que dependem de
+<code>fs</code>, de conexão TCP ou de binários nativos não funcionam ali. É por isso que ele não consulta o
+banco e não valida assinatura pesada — ele olha o crachá, e a página confere a ficha.</p>
+
+<h2>3. O matcher: em quais caminhos o porteiro trabalha</h2>
+<p>Sem <code>matcher</code>, a função roda em <strong>todo</strong> pedido: a página, a imagem, o CSS, o
+JavaScript, o <code>favicon.ico</code>, a chamada de API, o arquivo de fonte. Isso é caro e perigoso. Caro
+porque cada arquivo estático passa a pagar o preço de uma execução. Perigoso porque um redirecionamento
+distraído faz o CSS ser redirecionado para <code>/entrar</code>, e a página aparece sem estilo — um bug que
+parece de CSS e é de matcher.</p>
+<p><p>O sintoma, no terminal, é este:</p>
+<pre class="term">$ curl -i http://localhost:3000/_next/static/css/app.css
+
+HTTP/1.1 307 Temporary Redirect
+location: /entrar?de=%2F_next%2Fstatic%2Fcss%2Fapp.css
+</pre>
+<p>O navegador pediu um arquivo de estilo e recebeu um redirecionamento para o login. O arquivo nunca chega,
+e a página aparece sem cor. Se o seu site “perdeu o CSS” depois de você criar o middleware, olhe o
+<code>matcher</code> antes de olhar o CSS.</p>
+<p>O <code>matcher</code> é uma lista de padrões. O formato aceita caminho exato (<code>/painel</code>),
+curinga de um segmento (<code>/painel/:id</code>), curinga de vários (<code>/painel/:path*</code>) e
+expressão regular. Os padrões precisam ser texto literal no arquivo: o Next os lê na hora do build e não
+aceita valor calculado em tempo de execução.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Padrão</th><th>Casa com</th><th>Não casa com</th></tr></thead>
+<tbody>
+<tr><td><code>/painel</code></td><td><code>/painel</code></td><td><code>/painel/pedidos</code></td></tr>
+<tr><td><code>/painel/:path*</code></td><td><code>/painel</code>, <code>/painel/pedidos</code>, <code>/painel/pedidos/7</code></td><td><code>/cardapio</code></td></tr>
+<tr><td><code>/api/:path*</code></td><td><code>/api/pedidos</code>, <code>/api/pedidos/7</code></td><td><code>/api</code> sem barra final</td></tr>
+<tr><td><code>/:path*</code></td><td>tudo, inclusive <code>/_next/static/...</code></td><td>nada</td></tr>
+</tbody>
+</table>
+</div>
+<p>Repare na diferença entre <code>/painel</code> e <code>/painel/:path*</code>. A primeira linha é o erro
+clássico: proteger só a página inicial do painel e deixar todas as filhas abertas. A caixa abaixo reproduz
+esse erro em uma função que decide se o middleware roda. Corrija para aceitar o caminho e seus
+descendentes.</p>
+
+<div class="trynext" data-goal="texto:/painel/pedidos → roda">
+  <p class="try-task">A função só reconhece <code>/painel</code> exato, então <code>/painel/pedidos</code>
+  passa direto sem porteiro. Faça ela aceitar o caminho e tudo que estiver dentro dele — mas não
+  <code>/painel-antigo</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const caminhos = [
+  "/painel",
+  "/painel/pedidos",
+  "/painel-antigo",
+  "/cardapio"
+];
+
+function roda(caminho) {
+  return caminho === "/painel";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {caminhos.map(function (c) {
+        return &lt;li key={c}&gt;{c} → {roda(c) ? "roda" : "não roda"}&lt;/li&gt;;
+      })}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;/painel → roda&lt;/li&gt;&lt;li&gt;/painel/pedidos → não roda&lt;/li&gt;&lt;li&gt;/painel-antigo → não roda&lt;/li&gt;&lt;li&gt;/cardapio → não roda&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const caminhos = [
+  "/painel",
+  "/painel/pedidos",
+  "/painel-antigo",
+  "/cardapio"
+];
+
+function roda(caminho) {
+  return caminho === "/painel" || caminho.startsWith("/painel/");
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {caminhos.map(function (c) {
+        return &lt;li key={c}&gt;{c} → {roda(c) ? "roda" : "não roda"}&lt;/li&gt;;
+      })}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>startsWith("/painel/")</code> com a barra no fim é o que separa <code>/painel/pedidos</code> de
+<code>/painel-antigo</code>. Sem a barra, o segundo também casaria — e o seu middleware passaria a proteger
+uma página que não deveria, ou pior, deixaria de fora uma que deveria. Detalhe de uma barra, bug de um
+dia.</p>
+
+<h2>4. <code>next()</code> ou <code>redirect()</code>: as duas respostas</h2>
+<p>O corpo do middleware é uma sequência de decisões. Para cada pedido, ele responde uma de três coisas:
+“pode passar”, “vá para cá” ou “mostre outra rota”. A escolha depende do que ele encontrou. No caso da
+padaria: se o caminho é público, passa; se é do painel e não há crachá, redireciona para o login; se há
+crachá, passa.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Resposta</th><th>Status</th><th>O que acontece</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>NextResponse.next()</code></td><td>segue</td><td>a rota monta a página normalmente</td><td>pedido liberado</td></tr>
+<tr><td><code>NextResponse.redirect(url)</code></td><td><code>307</code></td><td>o navegador refaz o pedido no novo endereço</td><td>login, logout, domínio antigo</td></tr>
+<tr><td><code>NextResponse.rewrite(url)</code></td><td>segue</td><td>mostra outra rota, mantendo a URL na barra</td><td>versão nova, manutenção, A/B</td></tr>
+<tr><td><code>NextResponse.json(dados, { status: 401 })</code></td><td><code>401</code></td><td>responde sem montar página</td><td>API sem credencial</td></tr>
+</tbody>
+</table>
+</div>
+<p>O <code>redirect</code> é o mais usado e o mais perigoso, porque é fácil criar um laço. Se o middleware
+manda <code>/entrar</code> para <code>/entrar</code>, o navegador tenta de novo para sempre e mostra o erro
+<em>“too many redirects”</em>. A defesa é ter uma lista de caminhos públicos e deixá-los passar
+<strong>antes</strong> de qualquer regra de sessão.</p>
+
+<div class="trynext" data-goal="texto:/entrar → next">
+  <p class="try-task">Toda página sem crachá é mandada para <code>/entrar</code> — inclusive a própria
+  <code>/entrar</code>, o que cria um laço. Faça a tela de login e o cardápio passarem direto.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const pedidos = [
+  { caminho: "/entrar", sid: null },
+  { caminho: "/cardapio", sid: null },
+  { caminho: "/painel", sid: null },
+  { caminho: "/painel", sid: "abc123" }
+];
+
+function decidir(p) {
+  if (!p.sid) return "redirect /entrar";
+  return "next";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {pedidos.map(function (p, i) {
+        return &lt;li key={i}&gt;{p.caminho} → {decidir(p)}&lt;/li&gt;;
+      })}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;/entrar → redirect /entrar&lt;/li&gt;&lt;li&gt;/cardapio → redirect /entrar&lt;/li&gt;&lt;li&gt;/painel → redirect /entrar&lt;/li&gt;&lt;li&gt;/painel → next&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const publicos = ["/entrar", "/cardapio", "/"];
+
+const pedidos = [
+  { caminho: "/entrar", sid: null },
+  { caminho: "/cardapio", sid: null },
+  { caminho: "/painel", sid: null },
+  { caminho: "/painel", sid: "abc123" }
+];
+
+function decidir(p) {
+  if (publicos.includes(p.caminho)) return "next";
+  if (!p.sid) return "redirect /entrar";
+  return "next";
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {pedidos.map(function (p, i) {
+        return &lt;li key={i}&gt;{p.caminho} → {decidir(p)}&lt;/li&gt;;
+      })}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>A lista de públicos é a primeira coisa que o middleware deve olhar, antes de qualquer regra. Ela também
+precisa incluir o que o navegador pede sem ser página: <code>/_next/static</code>,
+<code>/_next/image</code> e <code>/favicon.ico</code>. Na prática, é mais seguro resolver isso pelo
+<code>matcher</code> — mas a lista de exceções dentro da função é a segunda rede de proteção.</p>
+
+<h2>5. O crachá no meio do caminho</h2>
+<p>O middleware lê o cookie pelo próprio <code>request</code>, sem importar <code>next/headers</code>. O
+código é direto: <code>request.cookies.get("sid")</code> devolve o par ou <code>undefined</code>. A partir
+daí, a decisão. E aqui entra a pergunta que separa o iniciante do experiente: o que exatamente esse cookie
+prova?</p>
+<p>Prova que o navegador tem um valor. Nada mais. O middleware não tem acesso ao banco, então não sabe se
+aquela sessão existe, se expirou ou se foi apagada no logout. Ele sabe que o crachá está na mão da pessoa — e
+é só isso que uma portaria consegue verificar de relance. Para saber se a ficha está válida, alguém precisa
+abrir o arquivo, e esse alguém é a página.</p>
+<p>Daí a regra que vale para todo projeto: <strong>o middleware filtra, a página valida</strong>. O
+middleware evita renderizar à toa e melhora a experiência (a pessoa vai direto para o login). A página
+protegida chama <code>sessaoAtual()</code> e, se vier <code>null</code>, redireciona de novo. Parece
+redundante; é defesa em profundidade. No dia em que alguém mudar o <code>matcher</code> e esquecer uma rota,
+a página continua protegida.</p>
+<div class="warning">
+<strong>Portaria não é cofre</strong>
+<p>Middleware que só olha se o cookie existe é o padrão da indústria, e é seguro <em>desde que</em> a página
+confira a ficha. Confiar só no middleware é como contratar um porteiro que não tem a lista de moradores: ele
+vê o crachá e abre a porta.</p>
+</div>
+
+<h2>6. Levar o destino junto</h2>
+<p>Barrar é metade do trabalho. A outra metade é não perder a pessoa no caminho. Se ela clicou em
+<code>/painel/pedidos</code> e foi mandada para <code>/entrar</code>, depois do login precisa voltar para
+<code>/painel/pedidos</code> — e não para o painel genérico. O middleware sabe o caminho original; basta
+colocá-lo na URL de destino, como parâmetro.</p>
+<p>O cuidado é codificar o valor. Um caminho pode ter <code>&amp;</code>, <code>?</code>, acento e barra; se
+você concatenar cru, o parâmetro quebra no primeiro caractere especial. A função
+<code>encodeURIComponent</code> resolve, e o <code>searchParams</code> da página de login decodifica de volta.
+No middleware, o jeito mais limpo é clonar o <code>nextUrl</code>, trocar o <code>pathname</code> e usar
+<code>searchParams.set</code>, que já cuida da codificação.</p>
+
+<div class="trynext" data-goal="texto:/entrar?de=%2Fpainel%2Fpedidos">
+  <p class="try-task">O redirecionamento manda todo mundo para <code>/entrar</code> e esquece de onde a
+  pessoa vinha. Leve o caminho original no parâmetro <code>de</code>, codificado, para o login devolver a
+  cliente ao lugar certo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function destino(caminho) {
+  return "/entrar";
+}
+
+export default function Home() {
+  const caminho = "/painel/pedidos";
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;caminho pedido: {caminho}&lt;/li&gt;
+      &lt;li&gt;destino: {destino(caminho)}&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;caminho pedido: /painel/pedidos&lt;/li&gt;&lt;li&gt;destino: /entrar&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function destino(caminho) {
+  return "/entrar?de=" + encodeURIComponent(caminho);
+}
+
+export default function Home() {
+  const caminho = "/painel/pedidos";
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;caminho pedido: {caminho}&lt;/li&gt;
+      &lt;li&gt;destino: {destino(caminho)}&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>O resultado é <code>/entrar?de=%2Fpainel%2Fpedidos</code>, e a página de login lê com
+<code>searchParams.get("de")</code>, recebendo <code>/painel/pedidos</code> de volta. Aí entra a validação da
+aula anterior: só aceite caminho interno que comece com uma barra. Sem isso, o middleware vira o melhor
+amigo do phishing, porque o link malicioso chega com a marca da padaria.</p>
+
+<h2>7. O que o middleware não pode fazer</h2>
+<p>Três limitações explicam quase todos os bugs de quem começa. A primeira é o ambiente: o middleware roda
+em um runtime restrito, sem acesso ao sistema de arquivos e sem conexões de banco tradicionais. Tentar
+importar o cliente do PostgreSQL ali costuma dar erro de build, e quando não dá, a conexão não funciona. A
+segunda é o tempo: ele está no caminho crítico de <em>todos</em> os pedidos que casam com o matcher; uma
+consulta lenta ali atrasa o site inteiro. A terceira é a informação: ele vê o pedido, não o banco.</p>
+<p>Isso não é defeito de projeto, é a natureza da peça. O middleware é um filtro rápido na borda. Se você
+precisa de dados para decidir, a decisão pertence à página ou ao Route Handler. O middleware só antecipa o
+que dá para saber com o que veio no pedido: caminho, método, header, cookie, IP.</p>
+<p>Também não é lugar de regra de negócio. “Cliente com mais de dez pedidos ganha desconto” não se resolve
+na portaria; resolve-se onde os pedidos estão. E não é lugar de segurança de dado sensível: se o dado é da
+Ana, quem confere se quem pediu é a Ana é a consulta que busca o dado. O middleware só evita que a página
+seja montada para quem nem crachá tem.</p>
+
+<h2>8. Middleware, proxy e o Next 16</h2>
+<p>No Next 16, esse mesmo arquivo ganhou um nome novo: <code>proxy.js</code>, e a função passou a se chamar
+<code>proxy</code>. A ideia é a mesma — um código que roda antes das rotas —, mas o nome “proxy” descreve
+melhor o que ele é e evita a confusão com o middleware do Express. O <code>middleware.js</code> continua
+funcionando, com aviso de que está descontinuado, e a migração é renomear o arquivo e a função.</p>
+<p>Na prática, os dois convivem por um tempo. Este guia usa <code>middleware.js</code> porque é o nome que
+aparece na maioria dos projetos e dos tutoriais, e porque o conceito é o mesmo. Quando você abrir um projeto
+novo no Next 16, espere encontrar <code>proxy.js</code>; quando abrir um projeto de dois anos, espere
+<code>middleware.js</code>. Saber que são a mesma peça evita a sensação de que o framework mudou de assunto
+do nada.</p>
+<p>Há uma diferença de runtime que vale anotar: o <code>proxy</code> do Next 16 roda no runtime do Node,
+enquanto o <code>middleware</code> clássico rodava no Edge. Isso significa que, no formato novo, algumas
+bibliotecas que antes davam erro passam a funcionar. Mas o conselho de arquitetura continua: mantenha o
+porteiro leve. Fast é a razão de ele existir.</p>
+<pre class="syntax">// middleware.js (raiz do projeto)
+import { NextResponse } from "next/server";
+
+const publicos = ["/entrar", "/cardapio", "/"];
+
+export function middleware(request) {
+  const caminho = request.nextUrl.pathname;
+
+  if (publicos.includes(caminho)) {
+    return NextResponse.next();
+  }
+
+  const sid = request.cookies.get("sid")?.value;
+  if (sid) {
+    return NextResponse.next();
+  }
+
+  const destino = request.nextUrl.clone();
+  destino.pathname = "/entrar";
+  destino.searchParams.set("de", caminho);
+  return NextResponse.redirect(destino);
+}
+
+export const config = {
+  matcher: ["/painel/:path*", "/api/pedidos/:path*"]
+};
+</pre>
+<p>Leia de cima para baixo e a lógica aparece: caminho público passa; com crachá, passa; sem crachá, vai para
+o login levando o destino. O <code>matcher</code> no fim limita a execução a duas famílias de caminho, o que
+deixa o CSS, as imagens e a página inicial fora do caminho crítico. É o arquivo inteiro de que a padaria
+precisa.</p>
+
+<h2>9. Os erros que aparecem no primeiro dia</h2>
+<div class="cenario">
+<p class="cen-titulo">Laço de redirecionamento</p>
+<p>O middleware manda tudo que não tem crachá para <code>/entrar</code> — inclusive <code>/entrar</code>. O
+navegador pede <code>/entrar</code>, recebe <code>307</code> para <code>/entrar</code>, pede de novo, e o
+Chrome desiste com <em>“too many redirects”</em>. O conserto é a lista de públicos verificada antes de
+qualquer regra de sessão.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O site perde o CSS</p>
+<p>O <code>matcher</code> é <code>/:path*</code> e o redirecionamento pega <code>/_next/static/...</code>. O
+navegador recebe <code>307</code> no lugar do arquivo, a página aparece sem estilo e o console mostra erro de
+MIME type. O conserto é restringir o matcher ou excluir <code>_next</code> explicitamente.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O painel abre com sessão inventada</p>
+<p>Alguém digita um cookie qualquer no DevTools, com o nome certo e valor aleatório. O middleware vê o cookie
+e deixa passar. Se a página confia no middleware e não valida a ficha, o painel aparece. O conserto é a
+página chamar <code>sessaoAtual()</code> e tratar <code>null</code> como “não logado”.</p>
+</div>
+<pre class="term">$ curl -i http://localhost:3000/painel/pedidos
+
+HTTP/1.1 307 Temporary Redirect
+location: /entrar?de=%2Fpainel%2Fpedidos
+
+$ curl -i http://localhost:3000/painel/pedidos \
+    -H "Cookie: sid=abc123"
+
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+</pre>
+<p>Os dois comandos são o teste manual do middleware: sem cookie, <code>307</code> com o destino; com
+cookie, <code>200</code> com o HTML. Se o primeiro devolver <code>200</code>, o matcher não está pegando a
+rota. Se devolver <code>307</code> sem o parâmetro <code>de</code>, o redirecionamento está incompleto.</p>
+
+<h2>10. Quando usar e quando não usar</h2>
+<p>O middleware brilha em quatro casos. Redirecionar domínio antigo para o novo. Exigir presença de crachá em
+uma família de rotas. Padronizar headers (CORS, segurança, identificador de log) em toda resposta. Escolher
+entre duas versões de uma página sem mudar a URL. Nesses quatro, ele economiza código e melhora a
+experiência.</p>
+<p>Ele atrapalha em outros quatro. Validar sessão no banco — não tem acesso. Decidir regra de negócio — não
+tem dado. Fazer consulta pesada — está no caminho crítico. Servir de única defesa de uma página — não vê a
+ficha. Nesses quatro, a lógica pertence à página ou ao handler, e o middleware só ajuda a chegar mais rápido
+na resposta certa.</p>
+<p>Com o porteiro no lugar, a padaria fecha o ciclo: a cliente entra, recebe o crachá, o middleware confere o
+crachá antes de cada página do painel, a página confere a ficha e o botão de sair apaga as duas coisas.
+Nenhuma peça faz o trabalho da outra, e é exatamente por isso que o conjunto funciona.</p>
+<p>Vale um último hábito: sempre que escrever um middleware, escreva também o teste de mesa. Liste os
+caminhos que devem passar, os que devem ser redirecionados e os que nem devem chegar ali. Se os três grupos
+estiverem claros antes do código, o <code>matcher</code> sai certo de primeira — e você não vai descobrir na
+produção que o CSS estava sendo mandado para o login.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o middleware do painel</p>
+<div class="ex-code">export function middleware(request) {
+  if (publicos.includes(request.nextUrl.pathname)) {
+    return NextResponse.<input data-answer="next">();
+  }
+  const sid = request.cookies.get("sid")?.value;
+  if (!sid) {
+    const destino = request.nextUrl.clone();
+    destino.pathname = "/entrar";
+    return NextResponse.<input data-answer="redirect">(destino);
+  }
+  return NextResponse.next();
+}</div>
+<p class="ex-dica">Dica: a primeira resposta é “pode passar” e a segunda é “vá para este endereço”. Os dois
+métodos existem no <code>NextResponse</code> e o nome em inglês é o mesmo da ação.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Onde fica o <code>middleware.js</code>?</p>
+<label><input type="radio" name="q1"> dentro de <code>app/middleware.js</code></label>
+<label><input type="radio" name="q1"> em cada pasta de rota que precisa de proteção</label>
+<label><input type="radio" name="q1"> na raiz do projeto (ou em <code>src/</code>)</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. Para que serve o <code>config.matcher</code>?</p>
+<label><input type="radio" name="q2"> escolher qual função roda em cada método HTTP</label>
+<label><input type="radio" name="q2"> limitar em quais caminhos o middleware roda</label>
+<label><input type="radio" name="q2"> definir o tempo máximo de execução</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O middleware viu o cookie <code>sid</code>. O que ele
+provou?</p>
+<label><input type="radio" name="q3"> que o navegador tem um valor; a validade é da página</label>
+<label><input type="radio" name="q3"> que a sessão existe no banco e não expirou</label>
+<label><input type="radio" name="q3"> que a pessoa é administradora</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>middleware.js</code> é um arquivo único na raiz do projeto (ou em <code>src/</code>) com uma
+função que roda antes das rotas e decide o destino do pedido: <code>NextResponse.next()</code> deixa passar,
+<code>redirect</code> manda para outro endereço e <code>rewrite</code> mostra outra rota sem trocar a URL. O
+<code>config.matcher</code> limita em quais caminhos ele roda — sem isso, ele pega até o CSS. Caminhos
+públicos passam primeiro, senão o login se redireciona para si mesmo. O cookie é lido com
+<code>request.cookies.get("sid")</code>, mas presença não é validade: o middleware não consulta o banco, então
+ele filtra e a página valida com <code>sessaoAtual()</code>. No redirecionamento, leve o caminho original em
+<code>de</code> com <code>encodeURIComponent</code> e valide o destino no login. No Next 16 a mesma peça se
+chama <code>proxy.js</code> e roda no Node. Use o porteiro para barrar cedo e padronizar resposta; deixe a
+regra de negócio e a fechadura com quem tem acesso aos dados.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

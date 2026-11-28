@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Erros | Guia Next.js</title>
+<meta name="description" content="Consulta rápida dos erros do Next.js: as mensagens mais comuns, o que cada uma quer dizer, onde olhar (terminal, console ou overlay) e como escrever error.jsx e not-found.jsx.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><span class="hl">Erros</span> do Next</h1>
+<p class="intro">Todo mundo que escreve Next passa pelos mesmos oito ou dez erros, e a maioria deles tem
+conserto de uma linha. A diferença entre quem sofre e quem resolve é saber ler a mensagem: o Next quase
+sempre diz o arquivo, a linha e a causa. Nesta consulta rápida a Ana reúne as mensagens que mais aparecem no
+terminal e no navegador, o que cada uma quer dizer, onde procurar e como escrever as telas de erro que o
+visitante vê quando algo dá errado de verdade.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Como ler uma mensagem do Next sem pânico, parte por parte.</li>
+  <li>Os três erros de convenção que travam o build.</li>
+  <li>O que fazer com <code>Module not found</code> e com gancho no arquivo errado.</li>
+  <li>Quando o Next mostra 404 e quando mostra 500.</li>
+  <li>Como escrever <code>error.jsx</code>, <code>global-error.jsx</code> e <code>not-found.jsx</code>.</li>
+</ul>
+</div>
+
+<h2>1. O erro é a primeira mensagem, não o fim</h2>
+<p>Um erro de Next tem sempre duas partes: uma frase em inglês e um lugar. A frase diz o que está errado; o
+lugar diz onde. Quem lê as duas resolve rápido. Quem lê só a frase e vai direto ao Google costuma achar
+resposta para outro problema — e mexe em arquivo que não tinha nada a ver.</p>
+<p>Existe uma razão para as mensagens serem específicas: o Next conhece as suas convenções. Ele sabe que
+<code>page.jsx</code> precisa de layout raiz, que o layout precisa de <code>&lt;html&gt;</code>, que
+componente de servidor não aceita estado. Quando uma dessas regras é quebrada, ele não tenta adivinhar: para
+e aponta.</p>
+<p>Vale combinar três hábitos desde o começo. O primeiro é ler a mensagem <em>inteira</em>, inclusive o
+trecho de código que ela mostra. O segundo é olhar o arquivo citado antes de olhar qualquer outro. O terceiro
+é mudar uma coisa por vez — se você alterar cinco arquivos e o erro sumir, não vai saber o que consertou.</p>
+<p>E há um alívio: erro de desenvolvimento não estraga projeto. O pior que acontece é a tela não abrir. Tudo
+o que você precisa está no disco, e o servidor volta ao normal no próximo salvamento.</p>
+
+<h2>2. Anatomia de uma mensagem do Next</h2>
+<p>Antes de decorar as mensagens, vale reconhecer as peças. A maioria dos erros segue o mesmo formato, tanto
+no terminal quanto na sobreposição que aparece no navegador.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.2s
+
+ ⨯ page.jsx doesn't have a root layout. To fix this error, make sure every page has a root layout.
+ GET / 500 in 92ms
+</pre>
+<dl class="anatomy">
+<dt>⨯</dt>
+<dd>O marcador de falha. Quando aparece no terminal, o pedido não terminou bem; o código HTTP costuma ser
+500.</dd>
+<dt>o nome da mensagem</dt>
+<dd>A frase em inglês que descreve a causa. É a parte mais importante e a que quase sempre é copiada
+inteira.</dd>
+<dt>o arquivo</dt>
+<dd>O caminho de quem causou o problema, sempre a partir da raiz do projeto, como
+<code>app/page.jsx</code>.</dd>
+<dt>a linha e a coluna</dt>
+<dd>A posição exata. No terminal vem como <code>2:1</code>; na sobreposição, o trecho aparece com um
+circunflexo embaixo.</dd>
+<dt>o trecho de código</dt>
+<dd>Duas ou três linhas em volta, com a linha culpada marcada. Serve para confirmar se o erro é de sintaxe ou
+de conceito.</dd>
+<dt>digest</dt>
+<dd>Um código curto que o servidor mostra no lugar da mensagem em produção, para não vazar detalhe para o
+visitante. Serve para achar o mesmo erro no log.</dd>
+</dl>
+<p>Com essas peças, a leitura fica mecânica: localize o arquivo, vá à linha, leia a frase. Se a frase falar
+de layout, o problema é de estrutura; se falar de módulo, é de caminho; se falar de hidratação, é de
+servidor e cliente discordando.</p>
+<p>Um detalhe importante: em produção, a tela que o visitante vê nunca mostra a mensagem técnica. Ela mostra
+“Application error: a server-side exception has occurred” e um <code>digest</code>. O texto completo está no
+log do servidor. Por isso a fase de desenvolvimento é o único momento confortável para errar — aproveite.</p>
+
+<h2>3. Os três erros de convenção da primeira semana</h2>
+<p>Três mensagens respondem por quase todo bloqueio de quem está começando, e todas são de convenção: o Next
+esperava um arquivo em um lugar e não encontrou, ou encontrou sem o que precisava. A boa notícia é que o
+conserto é sempre criar ou ajustar um arquivo de nome conhecido.</p>
+<p>O primeiro é <code>page.jsx doesn't have a root layout</code>. Você criou a página e esqueceu o embrulho
+raiz. O segundo é <code>The root layout must contain &lt;html&gt; and &lt;body&gt; tags</code> — o
+<code>layout.jsx</code> existe, mas devolve uma <code>div</code> em vez do documento inteiro. O terceiro é a
+reclamação de que o arquivo não exporta um componente padrão: alguém escreveu <code>export function</code> em
+vez de <code>export default function</code>.</p>
+<div class="trynext" data-goal="texto:Bem-vindo à padaria">
+  <p class="try-task">Só existe a página. Rode a caixa, leia a mensagem do motor — é a mesma do Next — e
+  depois crie o <code>app/layout.jsx</code> com <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>.</p>
+<pre class="jsx">// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ page.jsx doesn't have a root layout. To fix this error, make sure every page has a root layout.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+<p>O segundo erro tem uma pegadinha de leitura: a mensagem fala de <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>, mas o problema pode estar só no <code>&lt;body&gt;</code> ausente. Confira o
+arquivo inteiro, não apenas a primeira tag que a mensagem cita.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana">
+  <p class="try-task">O layout existe, mas devolve uma <code>&lt;div&gt;</code> em vez do documento. Faça o
+  layout raiz devolver <code>&lt;html&gt;</code> com <code>&lt;body&gt;</code> em volta do
+  <code>children</code> e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;div className="site"&gt;
+      &lt;header&gt;Padaria da Ana&lt;/header&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Pão quentinho&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The root layout must contain &lt;html&gt; and &lt;body&gt; tags.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Pão quentinho&lt;/h1&gt;;
+}</pre>
+</div>
+<p>O terceiro é o mais silencioso: o arquivo compila, o editor não reclama, e o Next só descobre o problema na
+hora de renderizar. A pista está sempre na palavra <code>default</code>. Se a função não é exportada como
+padrão, ela existe para o JavaScript, mas não para o roteador.</p>
+
+<div class="trynext" data-goal="texto:Painel de pedidos">
+  <p class="try-task">A página não aparece porque o componente foi exportado sem <code>default</code>. Faça
+  o export certo e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export function Home() {
+  return &lt;h1&gt;Painel de pedidos&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The page file must export a default React component: app/page.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Painel de pedidos&lt;/h1&gt;;
+}</pre>
+</div>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Mensagem</th><th>Causa</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td><code>page.jsx doesn't have a root layout</code></td><td>falta <code>app/layout.jsx</code></td><td>criar o layout raiz</td></tr>
+<tr><td><code>The root layout must contain &lt;html&gt; and &lt;body&gt; tags</code></td><td>layout devolve <code>&lt;div&gt;</code></td><td>devolver <code>&lt;html&gt;&lt;body&gt;</code></td></tr>
+<tr><td><code>The page file must export a default React component</code></td><td>falta <code>export default</code></td><td>trocar por <code>export default function</code></td></tr>
+<tr><td><code>404</code> ao abrir um endereço</td><td>nome de arquivo ou pasta errado</td><td>conferir <code>page.jsx</code> minúsculo em <code>app/</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>4. <code>Module not found</code>: o caminho não existe</h2>
+<p>A mensagem <code>Module not found: Can't resolve 'x'</code> é a mais comum depois das de convenção, e
+quase sempre é de digitação. O Next diz exatamente o que não achou, entre aspas. Compare letra por letra com o
+que você quis escrever: <code>next/link</code> não é <code>next/Link</code>, e sistema de arquivos diferencia
+maiúscula de minúscula mesmo que o seu editor não diferencie.</p>
+<p>Há três famílias. A primeira é caminho relativo errado: <code>./componentes/botao</code> quando a pasta
+se chama <code>components</code>. A segunda é pacote não instalado: você importou <code>date-fns</code> e
+esqueceu o <code>npm install</code>. A terceira é o alias: <code>@/lib/db</code> só funciona se o
+<code>jsconfig.json</code> ou o <code>tsconfig.json</code> tiver o atalho configurado.</p>
+<p>Quando o arquivo existe e o erro continua, olhe a extensão. Importar <code>./dados</code> resolve
+<code>dados.js</code> e <code>dados.json</code>, mas não <code>dados.csv</code>. E quando o erro aparece só no
+build, desconfie de importação feita dentro de uma função que só é chamada em certo caminho — o build compila
+tudo, mesmo o que o seu teste não exercitou.</p>
+<p>Um caso especial merece atenção: importar código de servidor em arquivo de cliente. O erro costuma vir como
+<code>Module not found</code> por causa de um pacote nativo, mas a causa real é conceitual — aquele arquivo
+lê banco e não pode ir para o navegador. O conserto não é instalar nada; é mover a chamada para o
+servidor.</p>
+
+<h2>5. Gancho no lugar errado e a fronteira do cliente</h2>
+<p>Desde que todo componente passou a rodar no servidor por padrão, apareceu uma família nova de erros: usar
+recurso de navegador em componente de servidor. O sintoma típico é uma mensagem falando de
+<code>useState</code>, <code>useEffect</code> ou “Client Component”, com a instrução de marcar o arquivo.</p>
+<p>A leitura correta é: “este código precisa de interatividade, e interatividade só existe no navegador”. O
+conserto mínimo é acrescentar <code>"use client"</code> na primeira linha do arquivo. O conserto bom é
+acrescentar no arquivo <em>menor possível</em>, deixando o resto no servidor.</p>
+<p>Existem dois erros vizinhos que confundem. O primeiro é usar <code>async</code> no componente de cliente:
+componente de cliente não pode ser <code>async</code>, então a busca precisa sair de lá — vai para o
+servidor ou para dentro de um <code>useEffect</code>. O segundo é passar função como prop de servidor para
+cliente, que não é serializável; o padrão é a função morar no cliente ou virar Server Action.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>A mensagem fala de…</th><th>Provável causa</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td><code>useState</code>, <code>useEffect</code>, <code>onClick</code></td><td>gancho em componente de servidor</td><td><code>"use client"</code> no arquivo menor possível</td></tr>
+<tr><td><code>async/await</code> em cliente</td><td>componente de cliente assíncrono</td><td>buscar no servidor ou em <code>useEffect</code></td></tr>
+<tr><td><code>useSearchParams</code> e Suspense</td><td>gancho que lê a URL sem limite</td><td>envolver o trecho em <code>&lt;Suspense&gt;</code></td></tr>
+<tr><td>função passada como prop</td><td>valor não serializável</td><td>Server Action ou função no cliente</td></tr>
+<tr><td><code>window</code> ou <code>document</code></td><td>API de navegador no servidor</td><td>mover para <code>useEffect</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. Erros de dado: o <code>undefined</code> que quebra a página</h2>
+<p>A segunda família mais comum não é de Next: é de JavaScript. O componente recebe um dado que ainda não
+chegou e tenta ler uma propriedade de <code>undefined</code>. A mensagem é
+<code>Cannot read properties of undefined (reading 'nome')</code>, e a linha apontada é sempre a que leu a
+propriedade — não a que causou o problema.</p>
+<p>No App Router, a causa número um é esquecer o <code>await</code> em <code>params</code>. O valor chega
+como promessa, você desestrutura sem esperar, e o campo sai <code>undefined</code>. A mensagem do Next para
+esse caso é específica: <code>params should be awaited before using its properties</code>. Quando você vir
+essa frase, o conserto é uma palavra.</p>
+<p>Outra causa frequente é confiar no corpo da resposta sem conferir <code>res.ok</code>. O
+<code>fetch</code> não lança erro em 404; ele devolve uma resposta com <code>ok: false</code>. Se o código
+chama <code>res.json()</code> em cima de uma página de erro, o que estoura é um erro de JSON, longe da causa
+verdadeira.</p>
+<p>E há o erro clássico do React: <code>Objects are not valid as a React child</code>. Você tentou imprimir
+um objeto inteiro em vez de uma propriedade. Quase sempre é um <code>{produto}</code> onde deveria estar
+<code>{produto.nome}</code> — e o React está certo em reclamar, porque não sabe como desenhar um objeto.</p>
+
+<h2>7. 404 não é erro: é endereço que não existe</h2>
+<p>O código 404 quer dizer “não achei”, e o Next já traz uma página para ele. Todo projeto tem
+<code>/_not-found</code> na tabela do build, mesmo que você nunca tenha escrito nada. Personalizar é opcional
+e recomendável: um 404 com o menu da padaria e um link para a vitrine salva a visita.</p>
+<p>Para criar o seu, use <code>app/not-found.jsx</code>. Ele é um componente normal — sem
+<code>"use client"</code> obrigatório, sem prop especial — e aparece em qualquer rota não encontrada do
+segmento onde estiver. Se estiver em <code>app/loja/not-found.jsx</code>, vale para os endereços dentro de
+<code>/loja</code>.</p>
+<p>Quando a página existe mas o dado não, o 404 tem de ser provocado. É para isso que serve a função
+<code>notFound()</code> do <code>next/navigation</code>: você chama no servidor, o Next interrompe a
+renderização e mostra a página de não encontrado, com o código certo. Sem ela, a página responde 200 com a
+mensagem “produto não encontrado” — o que é ruim para o usuário e péssimo para o buscador.</p>
+<div class="cenario">
+<p class="cen-titulo">O produto invisível que respondia 200</p>
+<p>A rota <code>/produtos/999</code> não existia no banco. A página renderizava um aviso em cinza e devolvia
+200, então o robô de busca indexou 400 endereços de produto inexistente, e o suporte recebeu e-mail de
+cliente perguntando por que o site mostrava “não encontrado” em letras pequenas. Trocar o aviso por
+<code>notFound()</code> resolveu os dois problemas de uma vez.</p>
+</div>
+
+<h2>8. <code>error.jsx</code> e <code>global-error.jsx</code></h2>
+<p>Quando algo quebra durante a renderização, o Next procura o arquivo <code>error.jsx</code> mais próximo e
+mostra o componente dele no lugar da página. É a rede de proteção: o visitante vê uma mensagem humana em vez
+de uma tela branca, e o resto do layout continua de pé.</p>
+<p>Esse arquivo tem duas exigências que confundem. A primeira: ele precisa de <code>"use client"</code>,
+porque recebe um evento de “tentar de novo” e usa estado. A segunda: ele recebe duas props,
+<code>error</code> e <code>reset</code>. Com <code>reset()</code> você tenta renderizar o trecho outra vez,
+sem recarregar a página inteira.</p>
+<p>O <code>error.jsx</code> só captura erros do segmento em que está e dos filhos. Se o erro acontecer no
+layout raiz, ele não é capturado — para isso existe <code>app/global-error.jsx</code>, que substitui o
+documento inteiro e por isso precisa trazer <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>.</p>
+<div class="cenario">
+<p class="cen-titulo">O erro que o error.jsx não pegou</p>
+<p>A Ana colocou a leitura da sessão dentro do layout raiz. Quando o banco caiu, o layout quebrou e o
+<code>error.jsx</code> da pasta não apareceu: ele é filho do layout que falhou. O visitante viu a tela
+genérica do Next. A saída foi criar <code>global-error.jsx</code> e, principalmente, tirar a consulta do
+layout — erro de banco não deve derrubar o embrulho do site inteiro.</p>
+</div>
+
+<h2>9. Onde olhar: terminal, console ou sobreposição</h2>
+<p>Antes de procurar a causa, descubra onde o erro mora. Os três lugares mostram coisas diferentes, e ir ao
+lugar errado faz você perder tempo com uma mensagem que não tem a ver com o problema.</p>
+<p>O <em>terminal</em> mostra o que o servidor viu: compilação, renderização, consulta, aviso de convenção.
+Erro de build só existe ali. O <em>console do navegador</em> mostra o que o cliente viu: hidratação, prop
+inválida, requisição falhando. E a <em>sobreposição</em> do Next, aquela caixa escura que cobre a tela no
+desenvolvimento, mostra os dois lados com um botão de “tentar de novo”.</p>
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+
+Failed to compile.
+
+./app/page.jsx:7:9
+Type error: Property 'nome' does not exist on type '{}'.
+
+  5 | export default async function Page({ params }) {
+  6 |   const { id } = await params;
+&gt; 7 |   const produto = await buscar(id);
+    |         ^
+  8 |   return &lt;h1&gt;{produto.nome}&lt;/h1&gt;;
+</pre>
+<p>Repare que o build parou antes de gerar página nenhuma: quando o compilador acha um erro de tipo, ele não
+tem como continuar. Nesse caso a mensagem é de TypeScript, mas a leitura é a mesma — arquivo, linha, frase.
+Se o seu projeto é JavaScript puro, o build só para em erro de sintaxe ou de convenção.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Onde você olha</th><th>O que aparece ali</th><th>Erro típico</th></tr></thead>
+<tbody>
+<tr><td>terminal do <code>dev</code> ou do <code>build</code></td><td>compilação, renderização e convenção</td><td><code>Module not found</code>, falta de layout</td></tr>
+<tr><td>console do navegador</td><td>hidratação, props e requisições do cliente</td><td><code>Hydration failed</code></td></tr>
+<tr><td>sobreposição do Next</td><td>os dois lados, com “tentar de novo”</td><td>erro durante a renderização</td></tr>
+<tr><td>log do servidor em produção</td><td>mensagem completa e <code>digest</code></td><td>500 que o visitante não vê</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O erro que só existia no navegador</p>
+<p>O terminal dizia <code>✓ Compiled successfully</code> e o build passava. Ao abrir a página, o console
+mostrava um erro de hidratação e nada funcionava. O problema estava no cliente — um valor que o servidor
+gerava diferente do navegador — e nenhuma mensagem apareceria no terminal. Quem procura erro de cliente no
+terminal procura no lugar errado.</p>
+</div>
+<p>Um truque que ajuda: reproduza em aba anônima e com o servidor recém-ligado. Se o erro desaparece na aba
+anônima, é cache ou extensão do navegador; se desaparece depois de reiniciar, é estado preso em memória. Nos
+dois casos, o código pode estar certo.</p>
+
+<h2>10. Catálogo de bolso</h2>
+<p>Esta é a lista para deixar aberta no segundo monitor. Cada linha tem a mensagem, a causa mais provável e o
+conserto que funciona na maioria dos casos.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Mensagem</th><th>Causa provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td><code>page.jsx doesn't have a root layout</code></td><td>sem <code>app/layout.jsx</code></td><td>criar o layout raiz com <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code></td></tr>
+<tr><td><code>Module not found: Can't resolve</code></td><td>caminho, pacote ou alias errado</td><td>conferir letra por letra e instalar o pacote</td></tr>
+<tr><td><code>You're importing a component that needs …</code></td><td>gancho em componente de servidor</td><td><code>"use client"</code> no arquivo menor possível</td></tr>
+<tr><td><code>params should be awaited</code></td><td>faltou <code>await</code> em <code>params</code></td><td><code>const { id } = await params</code></td></tr>
+<tr><td><code>Cannot read properties of undefined</code></td><td>dado que não chegou</td><td>conferir a busca e tratar o vazio</td></tr>
+<tr><td><code>Objects are not valid as a React child</code></td><td>objeto impresso direto no JSX</td><td>imprimir uma propriedade do objeto</td></tr>
+<tr><td><code>Hydration failed …</code></td><td>servidor e cliente renderizaram diferente</td><td>tirar data, sorteio e <code>window</code> do primeiro desenho</td></tr>
+<tr><td><code>EADDRINUSE</code></td><td>porta 3000 ocupada</td><td>fechar o outro servidor ou usar <code>-p 3001</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Se a sua mensagem não está na lista, o caminho é sempre o mesmo: copie a frase inteira, localize o arquivo
+citado, leia a linha apontada e teste a hipótese mais barata primeiro. Em nove de dez vezes, o erro está na
+linha citada — e, quando não está, está na linha de cima.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete os três consertos clássicos</p>
+<div class="ex-code">// 1. layout raiz devolvendo o documento
+return &lt;<input data-answer="html"> lang="pt-BR"&gt;&lt;<input data-answer="body">&gt;{children}&lt;/<input data-answer="body">&gt;&lt;/<input data-answer="html">&gt;;
+
+// 2. página exportada como padrão
+export <input data-answer="default"> function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// 3. parâmetro desembrulhado
+const { id } = <input data-answer="await"> params;</div>
+<p class="ex-dica">Dica: as duas primeiras linhas são as tags de documento do layout raiz; depois vem a
+palavra que faz o roteador enxergar o componente; por último, a palavra que espera a promessa.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O terminal diz que a página não tem layout raiz. O que
+fazer?</p>
+<label><input type="radio" name="q1"> apagar a pasta <code>.next</code> e reiniciar</label>
+<label><input type="radio" name="q1"> criar <code>app/layout.jsx</code> com <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code></label>
+<label><input type="radio" name="q1"> marcar a página com <code>"use client"</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual arquivo captura erro do layout raiz?</p>
+<label><input type="radio" name="q2"> <code>app/error.jsx</code></label>
+<label><input type="radio" name="q2"> <code>app/not-found.jsx</code></label>
+<label><input type="radio" name="q2"> <code>app/global-error.jsx</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O produto não existe no banco. Qual é a resposta
+certa?</p>
+<label><input type="radio" name="q3"> chamar <code>notFound()</code> e deixar o 404 aparecer</label>
+<label><input type="radio" name="q3"> devolver 200 com um texto “não encontrado”</label>
+<label><input type="radio" name="q3"> redirecionar para a página inicial sem aviso</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Erro no Next vem em duas partes — a frase e o lugar —, e quase todo conserto está na linha apontada. Os
+três erros de convenção são falta de layout raiz, layout sem <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code> e arquivo sem <code>export default</code>. <code>Module not found</code> é caminho
+ou pacote; gancho em componente de servidor pede <code>"use client"</code> no arquivo menor possível;
+<code>params</code> sem <code>await</code> devolve <code>undefined</code>. Endereço inexistente é 404, não
+erro — personalize com <code>not-found.jsx</code> e provoque com <code>notFound()</code>. Falha de
+renderização é capturada por <code>error.jsx</code>, e a falha do layout raiz só por
+<code>global-error.jsx</code>. E o primeiro passo é sempre descobrir onde olhar: terminal, console ou
+sobreposição.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>
