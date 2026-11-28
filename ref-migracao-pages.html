@@ -240,14 +240,15 @@ diferenças que derrubam migração malfeita. A primeira é que <code>params</co
 <strong>Promise</strong>: é preciso <code>await</code> antes de ler qualquer propriedade. A segunda é que
 <code>params</code> é somente leitura — não existe “esperar a URL ficar pronta”, porque no servidor a URL
 já chegou pronta.</p>
-<p>Na tradução mecânica, quem lê <code>query.id</code> tende a escrever <code>params.id</code> e seguir
-em frente. O código compila, o build passa e a tela mostra “Produto” sem número. A caixa abaixo mostra o
-antes e o depois com o endereço <code>/produtos/7</code>.</p>
+<p>Na tradução mecânica, a página costuma chegar assim: o componente não recebe nada, porque no Pages
+Router o valor vinha sozinho. Compila, o build passa, a rota aparece na tabela — e a tela mostra
+“Produto” sem número nenhum. A caixa abaixo reproduz o caso no endereço <code>/produtos/7</code>; a
+solução é declarar <code>params</code> e desembrulhar com <code>await</code>.</p>
 
 <div class="trynext" data-goal="texto:Produto 7;;rota:/produtos/[id]" data-rota="/produtos/7">
-<p class="try-task">A rota existe, mas a página mostra “Produto” sem o número. Desembrulhe
-<code>params</code> com <code>await</code> e mostre o <code>7</code>. Lembre que o componente precisa ser
-<code>async</code> para poder esperar.</p>
+<p class="try-task">A rota existe, mas a página mostra “Produto” sem o número: o componente não lê
+nada. Receba <code>params</code>, desembrulhe com <code>await</code> e mostre o <code>7</code>. Lembre que
+o componente precisa ser <code>async</code> para poder esperar.</p>
 <pre class="jsx">// app/layout.jsx
 export default function RootLayout({ children }) {
   return (
@@ -259,27 +260,20 @@ export default function RootLayout({ children }) {
   );
 }
 
-// app/page.jsx
-export default function Home() {
-  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
-}
-
 // app/produtos/[id]/page.jsx
-export default function Produto({ params }) {
-  const { id } = params;
-  return &lt;h1&gt;Produto {id}&lt;/h1&gt;;
+export default function Produto() {
+  return &lt;h1&gt;Produto&lt;/h1&gt;;
 }</pre>
 <pre class="out">
 Route (app)
-┌ ○ /
-├ ○ /_not-found
+┌ ○ /_not-found
 └ ƒ /produtos/[id]
 
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de / ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+── HTML de /produtos/7 ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Produto&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -290,11 +284,6 @@ export default function RootLayout({ children }) {
       &lt;/body&gt;
     &lt;/html&gt;
   );
-}
-
-// app/page.jsx
-export default function Home() {
-  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
 }
 
 // app/produtos/[id]/page.jsx

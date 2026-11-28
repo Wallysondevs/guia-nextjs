@@ -204,11 +204,13 @@ interpolação de qualquer atributo. É assim que o menu da aula de <code>usePat
 ativo: <code>className=&#123;ativo ? "ativo" : ""&#125;</code>. O CSS não sabe que houve uma conta; ele só
 vê a classe que chegou.</p>
 
-<div class="trynext" data-goal="texto:class=&quot;preco&quot;">
-  <p class="try-task">O preço está sem classe, então o CSS global não tem como pintá-lo. Ponha a classe
-  <code>preco</code> no parágrafo do valor e rode até o painel mostrar
-  <code>class="preco"</code>.</p>
+<div class="trynext" data-goal="texto:class=&quot;catalogo&quot;;;texto:class=&quot;preco&quot;">
+  <p class="try-task">Duas classes do CSS global ficaram sem uso: a seção do catálogo perdeu
+  <code>catalogo</code> e o preço perdeu <code>preco</code>. Ponha as duas no lugar e rode até o painel
+  mostrar <code>class="catalogo"</code> na <code>section</code> e <code>class="preco"</code> no valor.</p>
 <pre class="jsx">// app/globals.css
+.catalogo { padding: 16px; }
+.catalogo header { border-bottom: 1px solid #e6d9c6; }
 .preco { color: #7a4b1e; font-weight: 700; }
 body { margin: 0; font-family: system-ui, sans-serif; }
 
@@ -217,7 +219,17 @@ export default function RootLayout({ children }) {
   return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
 }
 
-// app/page.jsx
+// app/catalogo/layout.jsx
+export default function CatalogoLayout({ children }) {
+  return (
+    &lt;section&gt;
+      &lt;header&gt;Catálogo da Ana&lt;/header&gt;
+      {children}
+    &lt;/section&gt;
+  );
+}
+
+// app/catalogo/page.jsx
 const horarios = ["6h", "8h", "10h", "12h", "16h"];
 
 export default function Pao() {
@@ -225,7 +237,6 @@ export default function Pao() {
     &lt;main&gt;
       &lt;h1&gt;Pão francês&lt;/h1&gt;
       &lt;p&gt;R$ 9,00&lt;/p&gt;
-      &lt;p&gt;Assado na casa da Ana, na esquina da rua das Flores.&lt;/p&gt;
       &lt;ul&gt;
         {horarios.map((h) =&gt; (
           &lt;li key={h}&gt;Forno às {h}&lt;/li&gt;
@@ -233,19 +244,22 @@ export default function Pao() {
       &lt;/ul&gt;
     &lt;/main&gt;
   );
-}</pre>
+}
+</pre>
 <pre class="out">
 Route (app)
-┌ ○ /
-└ ○ /_not-found
+┌ ○ /_not-found
+└ ○ /catalogo
 
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de / ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;&lt;p&gt;R$ 9,00&lt;/p&gt;&lt;p&gt;Assado na casa da Ana, na esquina da rua das Flores.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Forno às 6h&lt;/li&gt;&lt;li&gt;Forno às 8h&lt;/li&gt;&lt;li&gt;Forno às 10h&lt;/li&gt;&lt;li&gt;Forno às 12h&lt;/li&gt;&lt;li&gt;Forno às 16h&lt;/li&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+── HTML de /catalogo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;section&gt;&lt;header&gt;Catálogo da Ana&lt;/header&gt;&lt;main&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;&lt;p&gt;R$ 9,00&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Forno às 6h&lt;/li&gt;&lt;li&gt;Forno às 8h&lt;/li&gt;&lt;li&gt;Forno às 10h&lt;/li&gt;&lt;li&gt;Forno às 12h&lt;/li&gt;&lt;li&gt;Forno às 16h&lt;/li&gt;&lt;/ul&gt;&lt;/main&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/globals.css
+.catalogo { padding: 16px; }
+.catalogo header { border-bottom: 1px solid #e6d9c6; }
 .preco { color: #7a4b1e; font-weight: 700; }
 body { margin: 0; font-family: system-ui, sans-serif; }
 
@@ -254,7 +268,17 @@ export default function RootLayout({ children }) {
   return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
 }
 
-// app/page.jsx
+// app/catalogo/layout.jsx
+export default function CatalogoLayout({ children }) {
+  return (
+    &lt;section className="catalogo"&gt;
+      &lt;header&gt;Catálogo da Ana&lt;/header&gt;
+      {children}
+    &lt;/section&gt;
+  );
+}
+
+// app/catalogo/page.jsx
 const horarios = ["6h", "8h", "10h", "12h", "16h"];
 
 export default function Pao() {
@@ -262,7 +286,6 @@ export default function Pao() {
     &lt;main&gt;
       &lt;h1&gt;Pão francês&lt;/h1&gt;
       &lt;p className="preco"&gt;R$ 9,00&lt;/p&gt;
-      &lt;p&gt;Assado na casa da Ana, na esquina da rua das Flores.&lt;/p&gt;
       &lt;ul&gt;
         {horarios.map((h) =&gt; (
           &lt;li key={h}&gt;Forno às {h}&lt;/li&gt;
@@ -270,7 +293,8 @@ export default function Pao() {
       &lt;/ul&gt;
     &lt;/main&gt;
   );
-}</pre>
+}
+</pre>
 </div>
 
 <h2>6. O nome da classe é uma chave</h2>
@@ -508,15 +532,6 @@ ganhou na cascata antes de você culpar o Next.</p>
 </main>
 </div>
 
-<script>/* sonda temporaria */
-setInterval(function(){
-  document.querySelectorAll(".trynext").forEach(function(c,i){
-    var st = c.querySelector(".try-status");
-    if (!st) return;
-    if (st.__last !== st.textContent) { st.__last = st.textContent; console.log("[pg] box" + (i+1) + " t=" + Math.round(performance.now()) + " " + st.textContent); }
-  });
-}, 25);
-</script>
 <script src="assets/site.js"></script>
 </body>
 </html>

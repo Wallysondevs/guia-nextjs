@@ -117,7 +117,7 @@ Route (app)
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de /paes/[slug] ──
+── HTML de /paes/pao-frances ──
 &lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Pão&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
@@ -182,8 +182,8 @@ Route (app)
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de /loja/[cidade]/[dia] ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Entregas em [cidade]&lt;/h1&gt;&lt;p&gt;Peça até as 18h.&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+── HTML de /loja/centro/2026-02-14 ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Entregas em centro&lt;/h1&gt;&lt;p&gt;Peça até as 18h.&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -250,7 +250,7 @@ Route (app)
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de /produtos/[id] ──
+── HTML de /produtos/7 ──
 &lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;section&gt;&lt;h2&gt;Produto&lt;/h2&gt;&lt;p&gt;R$ 9,90&lt;/p&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
@@ -337,8 +337,8 @@ escolha entre os dois é editorial, não técnica — e a Ana vai tomar essa dec
 <code>searchParams</code>.</p>
 
 <h2>8. A tabela de rotas e o símbolo <code>ƒ</code></h2>
-<p>Toda página com colchetes aparece no build com o símbolo <code>ƒ</code>, que quer dizer
-<em>dinâmica</em>: o HTML é montado a cada pedido, porque o conteúdo depende de algo que só se sabe
+<p>Uma página com colchetes, sem lista de valores pré-gerados, aparece no build com o símbolo
+<code>ƒ</code>, que quer dizer <em>dinâmica</em>: o HTML é montado a cada pedido, porque o conteúdo depende de algo que só se sabe
 quando alguém pede. Isso não é um defeito; é a natureza da rota. Você pode, mais tarde, dizer ao Next
 quais valores devem ser pré-gerados no build com <code>generateStaticParams</code> — assunto de uma aula
 inteira, logo depois desta.</p>

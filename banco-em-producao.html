@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Banco em produção | Guia Next.js</title>
+<meta name="description" content="Banco em produção no Next.js: pool de conexões, o problema N+1, índices, transações, migrations seguras, réplicas com atraso e a rotina de plantão.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Banco em <span class="hl">produção</span></h1>
+<p class="intro">O banco da Ana no notebook tem uma pessoa usando e nenhuma pressa. O de produção tem
+clientes no 4G, três instâncias do app e um limite de conexões que ninguém leu. Foi assim que a padaria
+descobriu, num domingo, que abrir uma conexão nova a cada visita funciona muito bem até a visita número
+cem. Nesta aula a Ana aprende a reutilizar conexões, a achar a consulta que se repete, a criar índice com
+critério, a escrever transação de verdade e a mexer no banco de produção sem derrubar o almoço de ninguém.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o banco de produção não é o do notebook.</li>
+  <li>O que é pool de conexões e o erro clássico de abrir uma por requisição.</li>
+  <li>Como reconhecer e consertar o problema N+1.</li>
+  <li>Quando um índice ajuda — e quando só ocupa espaço.</li>
+  <li>Transações: o que acontece quando a segunda etapa falha.</li>
+  <li>Migrations, réplicas, backup e a rotina de plantão do banco.</li>
+</ul>
+</div>
+
+<h2>1. O banco do notebook e o banco de verdade</h2>
+<p>No desenvolvimento, o banco roda na mesma máquina do app. A latência é de microssegundos, você é o único
+usuário, o volume é de trinta linhas e ninguém está olhando. Em produção, o banco está em outra máquina,
+atrás de rede, com centenas de conexões simultâneas, dados de meses e um limite de recursos que não perdoa
+descuido. O mesmo código que responde em 3 ms no notebook pode responder em 300 ms — e derrubar o site
+quando cem pessoas entram ao mesmo tempo.</p>
+<p>Três diferenças explicam quase todos os incidentes. A primeira é a <strong>latência</strong>: cada ida e
+volta custa tempo, então dez consultas em fila custam dez vezes mais que uma consulta que traz tudo. A
+segunda é a <strong>concorrência</strong>: o banco tem um número máximo de conexões, e o app precisa caber
+nele. A terceira é o <strong>custo de errar</strong>: um <code>DELETE</code> sem <code>WHERE</code> no
+notebook é um susto; em produção é um incidente com backup e madrugada.</p>
+<p>Por isso, a regra de ouro desta aula: trate o banco como um recurso caro e compartilhado. Cada conexão é
+um telefone ocupado, cada consulta é uma ligação e cada transação é uma fila. Quem escreve pensando nisso
+faz app que escala; quem escreve pensando no notebook descobre o limite no pior dia possível.</p>
+
+<h2>2. Pool: reutilize a conexão</h2>
+<p>Abrir uma conexão com o banco é caro: tem handshake de rede, autenticação, alocação de memória do lado do
+servidor. Fazer isso a cada requisição é como contratar um padeiro novo para cada pão. O
+<strong>pool</strong> resolve: o app abre um conjunto pequeno de conexões no início e as empresta para as
+consultas, devolvendo ao final. Quem precisa espera na fila, em vez de abrir a conexão número cem.</p>
+<p>Na caixa abaixo, doze consultas abrem doze conexões — e o painel mostra o estrago. O banco de produção
+da padaria tem um limite baixo, justamente para proteger o servidor. Reutilize uma conexão só e o número
+cai para um.</p>
+
+<div class="trynext" data-goal="texto:conexões: 1 de 12 consultas;;texto:total de produtos: 12">
+  <p class="try-task">Cada consulta está abrindo a própria conexão. Abra uma vez, reuse nas doze consultas e
+  rode de novo: o painel precisa mostrar <code>conexões: 1 de 12 consultas</code> e continuar mostrando
+  <code>total de produtos: 12</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+let abertas = 0;
+
+function abrirConexao() {
+  abertas = abertas + 1;
+  return { id: abertas };
+}
+
+function contarProdutos() {
+  const conexao = abrirConexao();
+  return { conexao, total: 12 };
+}
+
+const resultados = [];
+for (let i = 0; i &lt; 12; i++) {
+  resultados.push(contarProdutos());
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;conexões: {abertas} de 12 consultas&lt;/p&gt;
+      &lt;p&gt;total de produtos: {resultados[0].total}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;conexões: 12 de 12 consultas&lt;/p&gt;&lt;p&gt;total de produtos: 12&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+let abertas = 0;
+
+function abrirConexao() {
+  abertas = abertas + 1;
+  return { id: abertas };
+}
+
+const conexao = abrirConexao();
+
+function contarProdutos() {
+  return { conexao, total: 12 };
+}
+
+const resultados = [];
+for (let i = 0; i &lt; 12; i++) {
+  resultados.push(contarProdutos());
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;conexões: {abertas} de 12 consultas&lt;/p&gt;
+      &lt;p&gt;total de produtos: {resultados[0].total}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Na prática você quase nunca escreve esse controle à mão. O cliente do banco já traz um pool: no
+<code>pg</code>, é a classe <code>Pool</code>; no Prisma, é o cliente compartilhado; no Drizzle, é o pool do
+driver. O erro comum é criar o cliente <em>dentro</em> da função que consulta — e aí cada chamada abre uma
+conexão nova, exatamente como na caixa. Crie o cliente uma vez, no módulo, e importe de lá.</p>
+<div class="cenario">
+<p class="cen-titulo">O banco recusou a conexão número 101</p>
+<p>O deploy de domingo criou o cliente dentro do manipulador de cada requisição. Com dez visitantes, tudo
+bem; com cem, o PostgreSQL respondeu “sorry, too many clients already” e o app inteiro caiu, porque até a
+home precisava do banco. O conserto foi mover a criação do cliente para fora da função e reduzir o pool
+para um número que cabe no servidor.</p>
+</div>
+
+<h2>3. A string de conexão e o tamanho do pool</h2>
+<p>O endereço do banco vem de variável de ambiente, nunca do código. Junto vêm os parâmetros que controlam o
+comportamento do cliente — e o mais importante é o limite de conexões do pool. Um número grande parece
+generoso e é o contrário: cada conexão consome memória no servidor, e o banco tem um teto global.</p>
+<pre class="term">$ echo $DATABASE_URL
+postgresql://padaria_app@localhost:5432/padaria?connection_limit=5
+
+$ psql "$DATABASE_URL" -c "select count(*) from produtos;"
+ count 
+-------
+    12
+(1 row)
+</pre>
+<dl class="anatomy">
+<dt>connectionString</dt>
+<dd>O endereço completo do banco: usuário, host, porta, nome do banco e parâmetros. Vive em variável de
+ambiente e nunca é escrita no código.</dd>
+<dt>max (ou connection_limit)</dt>
+<dd>O teto de conexões que o pool abre. É o número que precisa caber no limite do servidor, dividido pelo
+número de instâncias do app.</dd>
+<dt>idleTimeoutMillis</dt>
+<dd>Quanto tempo uma conexão ociosa fica aberta antes de ser devolvida ao sistema. Valor alto segura
+conexão sem uso; valor baixo demais reabre conexão toda hora.</dd>
+<dt>pooler</dt>
+<dd>Um serviço entre o app e o banco, como o PgBouncer, que mantém poucas conexões reais e as compartilha.
+É o caminho em ambiente serverless, onde cada função abriria a sua.</dd>
+<dt>statement_timeout</dt>
+<dd>O tempo máximo que uma consulta pode durar. Sem ele, uma consulta travada segura a conexão para sempre
+e derruba o pool inteiro.</dd>
+</dl>
+
+<p>O número certo não se adivinha: divide-se o limite do servidor pelo número de instâncias do app.
+Exemplo: o PostgreSQL aceita 100 conexões, o app roda em 3 instâncias, sobram 33 para cada uma — e você usa
+5, deixando folga para migrations, backup e o plantão conectar. A conta é sempre para baixo, porque o
+momento de descobrir que errou é o pior possível.</p>
+<p>Se o app roda em ambiente serverless (uma função por requisição, muitas instâncias), o pool local não
+resolve sozinho. Aí entra um <strong>pooler externo</strong>, como o PgBouncer ou o pooler do provedor: o
+app fala com o pooler, que mantém poucas conexões reais com o banco. É a diferença entre “cada função abre
+sua conexão” e “todo mundo compartilha um telefone”.</p>
+
+<h2>4. N+1: a consulta que se multiplica</h2>
+<p>O problema mais comum de banco em produção tem nome esquisito e causa simples: você consulta a lista de
+produtos (1 consulta) e, para cada produto, consulta a categoria (mais N). Com 3 produtos, são 4 consultas;
+com 300, são 301. A página fica lenta de um jeito que piora com o sucesso — quanto mais dados, pior.
+O nome é <strong>N+1</strong>.</p>
+<p>Na caixa abaixo, cada produto faz sua própria busca de categoria. A saída mostra o contador de consultas.
+Conserte trazendo tudo numa consulta só — o equivalente ao <code>JOIN</code> ou ao
+<code>include</code> do ORM — e veja o contador cair para um.</p>
+
+<div class="trynext" data-goal="texto:consultas: 1">
+  <p class="try-task">A lista faz uma consulta por produto. Traga o nome e a categoria numa consulta única,
+  mantendo os três itens na tela, para o painel mostrar <code>consultas: 1</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", categoriaId: 1 },
+  { id: 2, nome: "Café", categoriaId: 2 },
+  { id: 3, nome: "Bolo de fubá", categoriaId: 1 }
+];
+
+const categorias = { 1: "Padaria", 2: "Bebidas" };
+
+let consultas = 0;
+
+function buscarProdutos() {
+  consultas = consultas + 1;
+  return produtos;
+}
+
+function buscarCategoria(id) {
+  consultas = consultas + 1;
+  return categorias[id];
+}
+
+export default function Home() {
+  const linhas = buscarProdutos().map((p) =&gt; ({
+    nome: p.nome,
+    categoria: buscarCategoria(p.categoriaId)
+  }));
+  return (
+    &lt;div&gt;
+      &lt;p&gt;consultas: {consultas}&lt;/p&gt;
+      &lt;ul&gt;
+        {linhas.map((l) =&gt; (
+          &lt;li key={l.nome}&gt;{l.nome} — {l.categoria}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;consultas: 4&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Pão francês — Padaria&lt;/li&gt;&lt;li&gt;Café — Bebidas&lt;/li&gt;&lt;li&gt;Bolo de fubá — Padaria&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", categoriaId: 1 },
+  { id: 2, nome: "Café", categoriaId: 2 },
+  { id: 3, nome: "Bolo de fubá", categoriaId: 1 }
+];
+
+const categorias = { 1: "Padaria", 2: "Bebidas" };
+
+let consultas = 0;
+
+function buscarProdutosComCategoria() {
+  consultas = consultas + 1;
+  return produtos.map((p) =&gt; ({
+    nome: p.nome,
+    categoria: categorias[p.categoriaId]
+  }));
+}
+
+export default function Home() {
+  const linhas = buscarProdutosComCategoria();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;consultas: {consultas}&lt;/p&gt;
+      &lt;ul&gt;
+        {linhas.map((l) =&gt; (
+          &lt;li key={l.nome}&gt;{l.nome} — {l.categoria}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Como descobrir que existe um N+1 no seu código? Duas formas. A primeira é ligar o log de consultas do
+ORM em desenvolvimento e olhar a quantidade por página — dezenas de linhas iguais com um id diferente é a
+assinatura do problema. A segunda é medir: página que fica mais lenta conforme a lista cresce quase sempre é
+N+1, não falta de índice.</p>
+<p>O conserto tem três sabores. O <code>include</code> do ORM traz a relação junto. O <code>JOIN</code>
+explícito resolve no SQL. E, quando a lista é grande e a relação é fixa, carregar a tabela auxiliar inteira
+num mapa (como o dicionário de categorias) resolve em memória — desde que ela seja pequena e estável. O que
+não pode é deixar a consulta dentro do <code>map</code>.</p>
+
+<h2>5. Índice: o atalho do banco</h2>
+<p>Sem índice, o banco lê a tabela inteira para achar uma linha. Com o índice certo, ele vai direto. É a
+diferença entre procurar uma receita folheando o livro todo e usar o sumário. O detalhe é que índice não é
+de graça: ocupa disco, pesa na escrita (cada <code>INSERT</code> precisa atualizar o índice) e precisa ser
+escolhido para as consultas que você realmente faz.</p>
+<p>O comando para saber o que está acontecendo é <code>EXPLAIN ANALYZE</code>. Ele mostra o plano e o tempo
+real. Quando aparece <em>Seq Scan</em> numa tabela grande com filtro seletivo, é sinal de índice faltando;
+quando aparece <em>Index Scan</em> e ainda está lento, o problema é outro.</p>
+<pre class="term">$ psql "$DATABASE_URL" -c "explain analyze select * from pedidos where cliente_id = 42;"
+
+Seq Scan on pedidos  (cost=0.00..1840.00 rows=12 width=88)
+                    (actual time=0.015..18.402 rows=12 loops=1)
+  Filter: (cliente_id = 42)
+  Rows Removed by Filter: 4988
+
+$ psql "$DATABASE_URL" -c "create index pedidos_cliente_id_idx on pedidos (cliente_id);"
+CREATE INDEX
+
+$ psql "$DATABASE_URL" -c "explain analyze select * from pedidos where cliente_id = 42;"
+
+Index Scan using pedidos_cliente_id_idx on pedidos  (actual time=0.020..0.045 rows=12 loops=1)
+</pre>
+<p>Repare no <code>Rows Removed by Filter: 4988</code>: o banco leu cinco mil linhas para devolver doze. Com
+o índice, leu só o necessário e o tempo caiu de 18 ms para 0,045 ms. Num banco de brinquedo a diferença
+parece pequena; num de verdade, é a página abrindo ou não.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Consulta que você faz</th><th>Índice que ajuda</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td><code>where cliente_id = 42</code></td><td>simples em <code>cliente_id</code></td><td>o banco pula direto para as linhas daquele cliente</td></tr>
+<tr><td><code>where categoria = 'pao' order by nome</code></td><td>composto em <code>(categoria, nome)</code></td><td>filtra e já entrega na ordem, sem ordenar depois</td></tr>
+<tr><td><code>where lower(email) = '…'</code></td><td>de expressão em <code>lower(email)</code></td><td>índice comum não serve para função aplicada à coluna</td></tr>
+<tr><td><code>where ativo = true</code> (quase tudo ativo)</td><td>provavelmente nenhum</td><td>o filtro não reduz o suficiente para compensar</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. Transação: tudo ou nada</h2>
+<p>Uma operação de negócio costuma tocar mais de uma linha: baixa o estoque, cria o pedido, registra o
+pagamento. Se a segunda etapa falhar depois da primeira, o banco fica num estado que não existe na vida
+real — dinheiro saiu do cliente e não chegou na padaria. A <strong>transação</strong> garante que ou todas as
+etapas acontecem, ou nenhuma.</p>
+<p>Na linguagem do banco, isso é <code>BEGIN</code>, uma sequência de comandos e, no fim,
+<code>COMMIT</code> para confirmar ou <code>ROLLBACK</code> para desfazer. O cliente do banco permite
+escrever isso à mão, e os ORMs oferecem uma função que recebe um bloco e cuida do resto. O importante é o
+comportamento: erro no meio, tudo volta ao que era.</p>
+
+<div class="trynext" data-goal="texto:origem: 10;;texto:destino: 5">
+  <p class="try-task">A transferência debita a origem, falha na etapa seguinte e deixa o dinheiro no limbo.
+  Envolva as duas etapas numa transação que desfaz tudo quando o erro aparece: os saldos têm de voltar a
+  <code>origem: 10</code> e <code>destino: 5</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const estado = { origem: 10, destino: 5 };
+
+function transferir(valor) {
+  estado.origem = estado.origem - valor;
+  if (estado.destino + valor &gt; 8) {
+    throw new Error("limite do destino excedido");
+  }
+  estado.destino = estado.destino + valor;
+}
+
+let mensagem = "";
+try {
+  transferir(5);
+  mensagem = "transferência concluída";
+} catch (e) {
+  mensagem = "transferência falhou: " + e.message;
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;{mensagem}&lt;/p&gt;
+      &lt;p&gt;origem: {estado.origem}&lt;/p&gt;
+      &lt;p&gt;destino: {estado.destino}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;transferência falhou: limite do destino excedido&lt;/p&gt;&lt;p&gt;origem: 5&lt;/p&gt;&lt;p&gt;destino: 5&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const estado = { origem: 10, destino: 5 };
+
+function comTransacao(fn) {
+  const antes = { origem: estado.origem, destino: estado.destino };
+  try {
+    return fn();
+  } catch (e) {
+    estado.origem = antes.origem;
+    estado.destino = antes.destino;
+    throw e;
+  }
+}
+
+function transferir(valor) {
+  estado.origem = estado.origem - valor;
+  if (estado.destino + valor &gt; 8) {
+    throw new Error("limite do destino excedido");
+  }
+  estado.destino = estado.destino + valor;
+}
+
+let mensagem = "";
+try {
+  comTransacao(() =&gt; transferir(5));
+  mensagem = "transferência concluída";
+} catch (e) {
+  mensagem = "transferência falhou: " + e.message;
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;{mensagem}&lt;/p&gt;
+      &lt;p&gt;origem: {estado.origem}&lt;/p&gt;
+      &lt;p&gt;destino: {estado.destino}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Duas armadilhas para conhecer antes de precisar. A primeira é a transação longa: segurar a transação
+aberta enquanto o código faz uma chamada de rede prende bloqueios e trava outras pessoas. Abra, execute os
+comandos, confirme — nada de esperar API de terceiro no meio. A segunda é o nível de isolamento: o padrão do
+PostgreSQL (<em>read committed</em>) não impede que duas transações leiam o mesmo saldo e gravem em cima uma
+da outra. Para dinheiro, ou se usa um nível mais forte, ou se trava a linha com
+<code>select … for update</code>.</p>
+
+<h2>7. Réplicas e o atraso da leitura</h2>
+<p>Para aguentar muita leitura, é comum ter uma réplica: uma cópia do banco que só recebe leitura. O app
+escreve no principal e lê na réplica. Funciona bem — até o usuário salvar o perfil e a tela seguinte mostrar
+o dado antigo, porque a réplica ainda não recebeu a atualização. Esse atraso é real e costuma ser de
+milissegundos a alguns segundos.</p>
+<p>A regra que resolve a maior parte dos casos é <strong>ler do principal logo depois de escrever</strong>.
+Quem acabou de salvar precisa ver o que salvou; quem só está navegando pode ler da réplica. Na prática, isso
+vira uma decisão explícita no código: a consulta que alimenta a tela de confirmação usa a conexão de
+escrita; a listagem pública usa a de leitura.</p>
+<div class="cenario">
+<p class="cen-titulo">“Salvei e sumiu”</p>
+<p>O cliente mudou o endereço de entrega, clicou em salvar e voltou para o perfil: o endereço antigo
+apareceu. Ele salvou de novo, três vezes, e abriu um ticket. O dado estava gravado desde a primeira vez; a
+leitura é que vinha da réplica, atrasada. O conserto foi ler do principal na tela de confirmação e mostrar
+um aviso de “atualizado” quando a escrita termina.</p>
+</div>
+
+<h2>8. Migration em produção sem susto</h2>
+<p>Mudança de esquema em produção é cirurgia, não edição de arquivo. A regra é fazer em duas etapas, com o
+código antigo e o novo convivendo no meio do caminho. Exemplo: renomear a coluna <code>nome</code> para
+<code>nome_completo</code>. Primeiro, adicione a coluna nova e faça o app escrever nas duas. Depois de um
+deploy, copie os dados e passe a ler da nova. Só então remova a antiga, em outro deploy.</p>
+<pre class="term">$ npx prisma migrate deploy
+
+Prisma schema loaded from prisma/schema.prisma
+Datasource "db": PostgreSQL database "padaria", schema "public" at "localhost:5432"
+
+1 migration found in prisma/migrations
+
+Applying migration `20250310_add_nome_completo`
+The following migration(s) have been applied:
+
+migrations/
+  └─ 20250310_add_nome_completo/
+    └─ migration.sql
+
+All migrations have been successfully applied.
+</pre>
+<p>Três cuidados que evitam madrugada. Primeiro: migration que adiciona coluna deve permitir nulo ou ter
+valor padrão — coluna obrigatória sem padrão falha em tabela com dados. Segundo: criar índice em tabela
+grande trava escrita; use a opção de criação concorrente que o banco oferece. Terceiro: nada de apagar
+coluna no mesmo deploy que para de usá-la; dê tempo para o código antigo sair de todas as instâncias.</p>
+<div class="cenario">
+<p class="cen-titulo">A migration que travou a padaria por vinte minutos</p>
+<p>Um <code>ALTER TABLE</code> pediu bloqueio exclusivo na tabela de pedidos, que estava recebendo escrita
+do almoço. A fila de espera cresceu, as requisições expiraram e o site ficou fora. O conserto foi fazer a
+mudança em etapas e rodar em janela de pouco movimento. Banco não perdoa pressa: planeje como se fosse
+cirurgia, porque é.</p>
+</div>
+
+<h2>9. Backup, acesso e dados pessoais</h2>
+<p>Backup que nunca foi restaurado não é backup: é esperança. A rotina mínima é fazer a cópia, restaurar num
+banco de teste e conferir se os dados estão lá, com data e contagem. Sem esse ensaio, o dia do incidente
+vira o dia do aprendizado. Guarde também o que permite voltar a um ponto no tempo (o <em>point in
+time recovery</em>), porque a maioria dos acidentes não é “o disco morreu”, é “alguém apagou a linha
+errada”.</p>
+<p>Acesso segue o princípio do menor privilégio. O usuário do app precisa de <code>SELECT</code>,
+<code>INSERT</code>, <code>UPDATE</code> e <code>DELETE</code> nas tabelas que usa — e nada de
+<code>CREATE</code> ou <code>DROP</code>. Migration é feita por outro usuário, com outro segredo, em um
+passo separado. Ninguém do time entra no banco de produção com o usuário do app, e ninguém usa a senha de
+produção no notebook.</p>
+<p>Dado pessoal merece um parágrafo próprio. Se a tabela guarda e-mail, telefone ou endereço, ela entra no
+inventário de dados da empresa: quem acessa, por quê, por quanto tempo. Consulta de investigação deve ser
+feita com o mínimo de colunas, e o resultado não pode ser colado em ticket nem em conversa. A pergunta que
+resolve a dúvida é a mesma do log: se esse dado aparecesse numa captura de tela, quem se machucaria?</p>
+
+<h2>10. O plantão do banco</h2>
+<p>Quando a página fica lenta ou o app começa a dar erro de conexão, o banco é o primeiro suspeito — e o
+diagnóstico é sempre o mesmo roteiro. Veja quantas conexões estão abertas e quantas estão paradas; veja as
+consultas mais lentas; veja se há bloqueio esperando; veja se o disco está cheio. O PostgreSQL entrega tudo
+isso em tabelas de sistema, e as três mais úteis são <code>pg_stat_activity</code>,
+<code>pg_stat_statements</code> e <code>pg_locks</code>.</p>
+<pre class="term">$ psql "$DATABASE_URL" -c "select state, count(*) from pg_stat_activity group by state;"
+
+ state  | count 
+--------+-------
+ active |     2
+ idle   |    34
+(2 rows)
+</pre>
+<p>Trinta e quatro conexões ociosas e duas trabalhando: normal. O sinal de problema é conexão <em>idle in
+transaction</em> — ela abriu transação, fez uma consulta e ficou segurando bloqueio. É o sintoma clássico de
+código que esqueceu o <code>COMMIT</code> ou de transação em volta de chamada de rede. O conserto é no
+código, não no banco.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O sintoma</th><th>Causa provável</th><th>O que fazer</th></tr></thead>
+<tbody>
+<tr><td>“too many clients already”</td><td>cliente criado por requisição, ou pool grande demais</td><td>reutilizar o cliente e reduzir o pool</td></tr>
+<tr><td>página lenta que piora com mais itens</td><td>N+1: uma consulta por item</td><td>trazer a relação junto, numa consulta só</td></tr>
+<tr><td>uma consulta específica lenta</td><td>falta de índice, ou filtro que impede o uso</td><td>ler o <code>EXPLAIN</code> e criar o índice certo</td></tr>
+<tr><td>conexões <em>idle in transaction</em></td><td>transação aberta e esquecida</td><td>confirmar ou desfazer no fim do bloco</td></tr>
+<tr><td>leitura logo após salvar mostra dado antigo</td><td>atraso da réplica</td><td>ler do principal depois de escrever</td></tr>
+</tbody>
+</table>
+</div>
+<p>Por fim, uma disciplina que economiza muita dor: toda consulta que roda em produção precisa de um tempo
+limite. Sem limite, uma consulta travada segura conexão para sempre e derruba o pool inteiro. O driver do
+banco e o servidor têm esse ajuste; configure os dois, com valores diferentes para consulta de tela e para
+relatório.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a configuração do pool</p>
+<div class="ex-code">const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: <input data-answer="5" aria-label="limite do pool">,
+  idleTimeoutMillis: 30000
+});
+
+await client.query("<input data-answer="BEGIN" aria-label="comando de abertura">");
+await client.query("update contas set saldo = saldo - 5 where id = 1");
+await client.query("COMMIT");</div>
+<p class="ex-dica">Dica: o pool da padaria foi calculado em cinco conexões, para caber no limite do servidor
+com folga. E o comando que abre uma transação no PostgreSQL é <code>BEGIN</code>, em maiúsculas, como todo
+comando SQL do guia.</p>
+</div>
+
+<div class="mc" data-answer="1"><p class="mc-q">1. Por que criar o cliente do banco dentro da função que
+consulta é um problema?</p>
+<label><input type="radio" name="q1"> cada chamada abre uma conexão nova e estoura o limite do servidor</label>
+<label><input type="radio" name="q1"> o cliente fica mais lento para compilar o SQL</label>
+<label><input type="radio" name="q1"> o Next não permite importar banco em componente de servidor</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Uma página com 50 produtos faz 51 consultas ao banco.
+Como se chama o problema?</p>
+<label><input type="radio" name="q2"> deadlock</label>
+<label><input type="radio" name="q2"> replica lag</label>
+<label><input type="radio" name="q2"> N+1</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. A segunda etapa de uma operação falhou, mas a primeira já
+gravou. O que resolve?</p>
+<label><input type="radio" name="q3"> um índice composto nas duas tabelas</label>
+<label><input type="radio" name="q3"> envolver as etapas numa transação, com rollback no erro</label>
+<label><input type="radio" name="q3"> aumentar o tempo limite da consulta</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O banco de produção cobra latência, concorrência e cuidado. Conexão é recurso caro: crie o cliente uma
+vez, com pool pequeno, calculado a partir do limite do servidor dividido pelas instâncias — e, em ambiente
+serverless, use um pooler. Consulta dentro de laço é N+1: traga a relação junto e o contador cai de N+1 para
+1. Índice é atalho, não enfeite: leia o <code>EXPLAIN</code>, crie para as consultas que você faz e aceite
+que alguns filtros não ganham nada com índice. Operação que toca mais de uma linha vai em transação, curta,
+com rollback no erro. Depois de escrever, leia do principal; réplica é para leitura que tolera atraso.
+Migration se faz em etapas, com código antigo e novo convivendo, e backup só vale depois de restaurado. No
+plantão, olhe conexões, consultas lentas e bloqueios — e ponha tempo limite em toda consulta. Na próxima
+aula, o assunto é justamente levar essas mudanças de esquema de um ambiente para o outro sem perder dado.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

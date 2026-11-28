@@ -203,10 +203,10 @@ tela, o <code>route.js</code>, que é outra história.</p>
 template não tem o que envolver e o Next nem o considera para aquela rota. Uma pasta com template e sem
 página é uma pasta decorada e vazia.</p>
 
-<div class="trynext" data-goal="rota:/painel;;texto:Padaria da Ana">
-  <p class="try-task">Existe <code>app/painel/template.jsx</code>, mas a tabela de rotas não lista
-  <code>/painel</code>. Crie o <code>app/painel/page.jsx</code> com o painel do dia e rode de novo: a rota
-  precisa aparecer na tabela.</p>
+<div class="trynext" data-goal="rota:/painel;;texto:Abrir o painel">
+  <p class="try-task">A pasta do painel tem <code>template.jsx</code>, mas não tem página: o endereço
+  <code>/painel</code> não aparece na tabela de rotas. Crie o <code>app/painel/page.jsx</code> com o painel do
+  dia e ponha na página inicial um link com o texto “Abrir o painel”, apontando para <code>/painel</code>.</p>
 <pre class="jsx">// app/layout.jsx
 export default function RootLayout({ children }) {
   return (
@@ -253,7 +253,11 @@ export default function RootLayout({ children }) {
 
 // app/page.jsx
 export default function Home() {
-  return &lt;p&gt;Escolha uma seção no menu.&lt;/p&gt;;
+  return (
+    &lt;p&gt;
+      Escolha uma seção no menu. &lt;a href="/painel"&gt;Abrir o painel&lt;/a&gt;
+    &lt;/p&gt;
+  );
 }
 
 // app/painel/template.jsx
@@ -266,13 +270,6 @@ export default function Painel() {
   return &lt;h1&gt;Painel do dia&lt;/h1&gt;;
 }</pre>
 </div>
-
-<p>A tabela do painel inicial lista <code>/</code> e <code>/_not-found</code>, e nada mais. Depois da solução,
-aparece <code>/painel</code>. Nenhuma linha do template foi alterada — a rota nasceu do
-<code>page.jsx</code>, e o template, que já estava lá, passou a ter o que embrulhar.</p>
-<p>Esse é outro ponto que a tabela de rotas ensina: ela lista <code>page.jsx</code> e <code>route.js</code>,
-nunca <code>layout</code> ou <code>template</code>. Se você procura o seu template na tabela e não o encontra,
-está tudo certo — ele não é uma rota.</p>
 
 <h2>6. Onde o template entra na árvore</h2>
 <p>A ordem de montagem é de fora para dentro: o layout raiz embrulha o layout da pasta, que embrulha o
@@ -367,6 +364,14 @@ de dados sem transformar a página inteira em código de navegador.</p>
 <p>Por isso, antes de criar o arquivo, responda duas perguntas: o efeito precisa acontecer a cada navegação?
 O conteúdo pode ser remontado sem prejuízo? Duas respostas “sim” e o template é o lugar certo. Qualquer
 “não”, volte para o layout.</p>
+
+<p>Do lado oposto, há um uso que quase ninguém considera: medir o tempo entre a página nascer e a interação
+ficar disponível. Como o template monta a cada navegação, ele é o ponto natural para marcar o início de uma
+medição e comparar com o fim. Nada disso muda o HTML entregue — muda o que você consegue observar.</p>
+<p>E existe o caso em que o template atrapalha. Um leitor que preenche um formulário longo, abre o menu para
+conferir a lista de pães e volta não vai gostar de encontrar os campos vazios. Se a sua tela tem esse tipo de
+ida e volta, o embrulho tem que permanecer: layout, ou nenhum dos dois, com o estado guardado em outro lugar
+— num contexto, numa URL, num banco.</p>
 
 <h2>9. Os tropeços do template</h2>
 <p>Três sintomas, todos ligados à confusão com o layout.</p>

@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>generateStaticParams | Guia Next.js</title>
+<meta name="description" content="generateStaticParams no Next.js: entregar ao build a lista de valores de uma rota dinâmica, o formato do retorno, o nome das chaves, a versão assíncrona e o 404 do dynamicParams.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>generateStaticParams: <span class="hl">a lista do build</span></h1>
+<p class="intro">A Ana tem seis pães no cardápio e eles não mudam de um minuto para o outro. Mesmo assim, a
+ficha de cada pão só nasce quando alguém visita o endereço: o primeiro cliente espera a montagem, e isso
+incomoda. O Next tem uma função feita exatamente para esse caso — <code>generateStaticParams</code> — que
+entrega a lista de valores ao build e deixa as páginas prontas antes do primeiro visitante. Nesta aula a
+Ana aprende o formato do retorno, o nome das chaves, a versão assíncrona, a combinação de dois segmentos e
+o que fazer quando o valor pedido não está na lista.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que uma rota dinâmica pode ser pré-gerada no build, e quando isso vale a pena.</li>
+  <li>O formato exato que <code>generateStaticParams</code> precisa devolver.</li>
+  <li>Por que a chave de cada objeto é o nome da pasta, sem colchetes.</li>
+  <li>Como devolver a lista depois de esperar um banco ou um arquivo.</li>
+  <li>Como tratar dois segmentos dinâmicos, que exigem todas as combinações.</li>
+  <li>O que muda na tabela de rotas e como responder 404 para valores fora da lista.</li>
+</ul>
+</div>
+
+<h2>1. O problema: a ficha que nasce a cada visita</h2>
+<p>Toda rota com colchetes é, por padrão, dinâmica: o Next monta o HTML no momento do pedido, porque não
+faz ideia de quais valores existem. Isso é ótimo para o que muda toda hora — um pedido, um carrinho, uma
+mensagem — e desperdiça trabalho para o que é fixo. O cardápio da padaria é fixo: seis pães, os mesmos seis,
+o dia inteiro. Gerar a mesma ficha mil vezes por dia é como assar o mesmo pão a cada cliente que chega.</p>
+<p>O <code>generateStaticParams</code> é a resposta para esse desperdício. Você escreve uma função que
+devolve a lista de valores possíveis, e o Next usa essa lista no build para gerar um HTML por valor. A
+partir daí, visitar <code>/produtos/1</code> não monta nada: entrega um arquivo que já existia. A rota
+continua sendo dinâmica na forma — o endereço continua com colchetes na pasta — mas deixa de ser dinâmica na
+entrega.</p>
+<p>Há um limite claro: a função precisa saber a lista <em>antes</em> de qualquer visita. Se o conteúdo nasce
+do que o cliente digita, não há o que pré-gerar. Se o conteúdo é um catálogo que muda quando alguém publica,
+dá para pré-gerar tudo que existe hoje e deixar o resto para o pedido — e é justamente esse equilíbrio que
+as próximas seções ensinam.</p>
+
+<h2>2. A função que entrega a lista</h2>
+<p>São três peças: uma função exportada com o nome exato <code>generateStaticParams</code>, um retorno em
+formato de lista de objetos e a pasta dinâmica que vai consumir essa lista. O nome é reservado: escrever
+<code>generateStaticParameter</code> ou <code>getStaticParams</code> não dá erro nenhum — simplesmente não
+faz nada, e você perde meia hora procurando o motivo.</p>
+
+<dl class="anatomy">
+<dt>export function generateStaticParams()</dt>
+<dd>A função que o build chama. Precisa ser exportada com este nome, no arquivo da página da rota
+dinâmica.</dd>
+<dt>return [{ id: "1" }, { id: "2" }]</dt>
+<dd>Uma lista de objetos. Cada objeto é um endereço a gerar; a chave é o nome do segmento, o valor é o que
+aparece na URL.</dd>
+<dt>app/produtos/[id]/page.jsx</dt>
+<dd>O arquivo onde a função mora. A pasta <code>[id]</code> é quem define o nome da chave.</dd>
+<dt>params</dt>
+<dd>Continua chegando na página como promessa, e você continua lendo com <code>await</code>. Pré-gerar não
+muda a forma de ler.</dd>
+</dl>
+
+<p>Repare no que a função <em>não</em> faz: ela não devolve o conteúdo do pão, não devolve o preço, não
+devolve o HTML. Devolve apenas os valores que vão ocupar o buraco do endereço. O conteúdo continua sendo
+responsabilidade do componente, que roda igual — a diferença é que ele roda no build, em vez de rodar a
+cada visita.</p>
+
+<h2>3. O formato do retorno: lista de objetos, sempre</h2>
+<p>Quem vem de outras linguagens costuma escrever uma lista de textos — <code>["1", "2", "3"]</code> — e
+estranha o resultado: nada quebra, nada avisa, e as páginas simplesmente não são geradas. O motivo é que o
+Next espera objetos, porque uma rota pode ter mais de um segmento. Uma lista de textos não diz qual segmento
+cada valor preenche.</p>
+<p>Ao devolver objetos, cada chave vira um pedaço do endereço. Com uma chave, você gera
+<code>/produtos/1</code>. Com duas, gera <code>/loja/centro/2026-02-14</code>. O nome da chave é o mesmo que
+está entre colchetes na pasta, e é por isso que ele aparece duas vezes no código: uma na pasta, outra no
+objeto. Na caixa abaixo, a página chama a própria função só para você ver a lista — no build, quem chama é
+o Next, e a página nunca precisa fazer isso.</p>
+
+<div class="trynext" data-goal="texto:Páginas no build: 3" data-rota="/produtos/2">
+  <p class="try-task">A função devolve uma lista de textos e o build gera zero páginas. Devolva objetos com
+  a chave certa e faça a caixa escrever <code>Páginas no build: 3</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+export function generateStaticParams() {
+  return ["1", "2", "3"];
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const lista = generateStaticParams();
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Produto {id}&lt;/h1&gt;
+      &lt;p&gt;Páginas no build: {lista.filter((p) =&gt; p.id).length}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/2 ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Produto 2&lt;/h1&gt;&lt;p&gt;Páginas no build: 0&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+export function generateStaticParams() {
+  return [{ id: "1" }, { id: "2" }, { id: "3" }];
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const lista = generateStaticParams();
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Produto {id}&lt;/h1&gt;
+      &lt;p&gt;Páginas no build: {lista.filter((p) =&gt; p.id).length}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>O filtro <code>p.id</code> existe só para o experimento ficar visível: em lista de textos, nenhum item
+tem <code>id</code>, então a contagem dá zero. Em código de verdade você não precisa desse filtro — o build
+é que reclama, e a reclamação dele é discreta: as páginas aparecem como dinâmicas na tabela, sem erro
+vermelho.</p>
+
+<h2>4. A chave é o nome da pasta, sem colchetes</h2>
+<p>Se a pasta é <code>[slug]</code>, a chave é <code>slug</code>. Se a pasta é <code>[id]</code>, a chave é
+<code>id</code>. Colchetes na chave não funcionam: <code>{ "[slug]": "pao" }</code> não preenche nada, porque
+o nome do parâmetro nunca inclui os colchetes. Parece detalhe de digitação e é, na prática, o erro mais
+comum desta função — justamente porque não gera mensagem de erro.</p>
+<p>O jeito de não errar é ler a pasta em voz alta antes de escrever a função. “Pasta slug, chave slug. Pasta
+id, chave id.” Se a rota tem duas pastas dinâmicas, são duas chaves no mesmo objeto, com os dois nomes
+exatos. E quando a rota usa um grupo entre parênteses — <code>(loja)</code> — esse nome não entra: grupo não
+é endereço, logo não é chave.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pasta</th><th>Chave no objeto</th><th>Objeto</th><th>Endereço gerado</th></tr></thead>
+<tbody>
+<tr><td><code>app/produtos/[id]</code></td><td><code>id</code></td><td><code>{ id: "7" }</code></td><td><code>/produtos/7</code></td></tr>
+<tr><td><code>app/paes/[slug]</code></td><td><code>slug</code></td><td><code>{ slug: "baguete" }</code></td><td><code>/paes/baguete</code></td></tr>
+<tr><td><code>app/cardapio/[secao]/[item]</code></td><td><code>secao</code> e <code>item</code></td><td><code>{ secao: "paes", item: "frances" }</code></td><td><code>/cardapio/paes/frances</code></td></tr>
+<tr><td><code>app/(loja)/promo/[codigo]</code></td><td><code>codigo</code> (o grupo não conta)</td><td><code>{ codigo: "verao" }</code></td><td><code>/promo/verao</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="trynext" data-goal="texto:Gerados: pao-frances, pao-de-queijo" data-rota="/paes/pao-frances">
+  <p class="try-task">A pasta é <code>[slug]</code>, mas a função devolve <code>id</code>. Ajuste a chave e
+  faça a caixa listar <code>Gerados: pao-frances, pao-de-queijo</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/paes/[slug]/page.jsx
+export function generateStaticParams() {
+  return [{ id: "pao-frances" }, { id: "pao-de-queijo" }];
+}
+
+export default async function Pao({ params }) {
+  const { slug } = await params;
+  const lista = generateStaticParams();
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;{slug}&lt;/h1&gt;
+      &lt;p&gt;Gerados: {lista.map((p) =&gt; p.slug).join(", ")}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /paes/[slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /paes/pao-frances ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;pao-frances&lt;/h1&gt;&lt;p&gt;Gerados: , &lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/paes/[slug]/page.jsx
+export function generateStaticParams() {
+  return [{ slug: "pao-frances" }, { slug: "pao-de-queijo" }];
+}
+
+export default async function Pao({ params }) {
+  const { slug } = await params;
+  const lista = generateStaticParams();
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;{slug}&lt;/h1&gt;
+      &lt;p&gt;Gerados: {lista.map((p) =&gt; p.slug).join(", ")}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Uma consequência prática: o valor é sempre texto, como em <code>params</code>. Se o endereço é
+<code>/produtos/7</code>, o objeto é <code>{ id: "7" }</code>, com aspas. Nada de número solto — e a página
+continua convertendo com <code>Number</code> quando precisa calcular.</p>
+
+<h2>5. A função pode ser assíncrona</h2>
+<p>Na padaria de verdade, a lista de pães não está escrita no código: está num arquivo, num banco ou numa
+API. O <code>generateStaticParams</code> aceita ser <code>async</code> e esperar o que precisar antes de
+devolver a lista. É assim que você mantém uma fonte só de verdade — a mesma consulta que alimenta a lista
+alimenta o build.</p>
+<p>Isso acontece uma vez, durante o <code>npm run build</code>. O resultado é materializado em páginas
+prontas, então o custo da consulta é pago uma vez e não a cada visita. O preço aparece quando o dado muda:
+o HTML gerado não se atualiza sozinho. Rebuild, revalidação ou uma rota dinâmica de verdade são as saídas —
+cada uma com seu custo, e a escolha depende de quanto o catálogo muda.</p>
+
+<div class="trynext" data-goal="texto:Geradas: 2" data-rota="/paes/pao-de-queijo">
+  <p class="try-task">A função é síncrona e devolve lista vazia. Espere a consulta (a função
+  <code>lerDoBanco</code> já existe), monte a lista com a chave <code>slug</code> e faça a caixa escrever
+  <code>Geradas: 2</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/paes/[slug]/page.jsx
+async function lerDoBanco() {
+  return [{ id: "pao-frances" }, { id: "pao-de-queijo" }];
+}
+
+export function generateStaticParams() {
+  return [];
+}
+
+export default async function Pao({ params }) {
+  const { slug } = await params;
+  const lista = await generateStaticParams();
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Pão: {slug}&lt;/h1&gt;
+      &lt;p&gt;Geradas: {lista.length}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /paes/[slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /paes/pao-de-queijo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Pão: pao-de-queijo&lt;/h1&gt;&lt;p&gt;Geradas: 0&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/paes/[slug]/page.jsx
+async function lerDoBanco() {
+  return [{ id: "pao-frances" }, { id: "pao-de-queijo" }];
+}
+
+export async function generateStaticParams() {
+  const linhas = await lerDoBanco();
+  return linhas.map((linha) =&gt; ({ slug: linha.id }));
+}
+
+export default async function Pao({ params }) {
+  const { slug } = await params;
+  const lista = await generateStaticParams();
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Pão: {slug}&lt;/h1&gt;
+      &lt;p&gt;Geradas: {lista.length}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Duas coisas aconteceram aqui que valem revisão. A primeira: a função virou <code>async</code> e passou a
+esperar o banco. A segunda: o formato dos dados que vêm do banco quase nunca é o formato que o Next quer —
+a consulta devolve <code>id</code>, e o parâmetro se chama <code>slug</code>. O <code>map</code> é a
+tradução entre os dois mundos, e é ali que você decide qual coluna vira endereço. Deixar essa decisão
+explícita, num lugar só, evita o bug de gerar páginas com <code>undefined</code> na URL.</p>
+
+<h2>6. Dois segmentos dinâmicos: todas as combinações</h2>
+<p>Quando a rota tem dois buracos — <code>app/cardapio/[secao]/[item]/page.jsx</code> — a função precisa
+devolver <strong>os dois nomes em cada objeto</strong>. O Next não completa o que falta e não cruza listas
+por você. Se você devolver só <code>secao</code>, o build gera endereços com um pedaço e a página recebe o
+outro como <code>undefined</code>.</p>
+<p>A receita é gerar o produto cartesiano: para cada seção, todos os itens daquela seção. Um
+<code>flatMap</code> resolve em uma linha, e a ordem do resultado segue a ordem das listas — útil quando
+você confere o build de olho. A caixa abaixo mostra o erro e o conserto num cardápio com duas seções e dois
+itens por seção.</p>
+
+<div class="trynext" data-goal="texto:Páginas no build: 4" data-rota="/cardapio/paes/frances">
+  <p class="try-task">A função devolve só a seção, e o build gera duas páginas em vez de quatro. Cruze as
+  duas listas e faça a caixa escrever <code>Páginas no build: 4</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/[secao]/[item]/page.jsx
+const secoes = ["paes", "doces"];
+const itens = ["frances", "queijo"];
+
+export function generateStaticParams() {
+  return secoes.map((secao) =&gt; ({ secao }));
+}
+
+export default async function Item({ params }) {
+  const { secao, item } = await params;
+  const lista = generateStaticParams();
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;{secao} / {item}&lt;/h1&gt;
+      &lt;p&gt;Páginas no build: {lista.length}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /cardapio/[secao]/[item]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /cardapio/paes/frances ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;paes / frances&lt;/h1&gt;&lt;p&gt;Páginas no build: 2&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/[secao]/[item]/page.jsx
+const secoes = ["paes", "doces"];
+const itens = ["frances", "queijo"];
+
+export function generateStaticParams() {
+  return secoes.flatMap((secao) =&gt; itens.map((item) =&gt; ({ secao, item })));
+}
+
+export default async function Item({ params }) {
+  const { secao, item } = await params;
+  const lista = generateStaticParams();
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;{secao} / {item}&lt;/h1&gt;
+      &lt;p&gt;Páginas no build: {lista.length}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>flatMap</code> faz dois trabalhos de uma vez: transforma cada seção numa lista de itens e
+“achata” o resultado, tirando o nível extra de arrays. Se você usar <code>map</code> no lugar, recebe uma
+lista de listas e o Next não entende. Se preferir escrever à mão para entender, vale conferir no terminal
+que os pares saem como esperado:</p>
+
+<pre class="term">$ node -e "const secoes=['paes','doces'], itens=['frances','queijo'];
+  console.log(secoes.flatMap((s) =&gt; itens.map((i) =&gt; s + '/' + i)).join(' '))"
+paes/frances paes/queijo doces/frances doces/queijo
+</pre>
+
+<h2>7. O que muda no build e na tabela de rotas</h2>
+<p>Com a lista no lugar, o build passa a gerar um HTML por valor e a tabela muda de cara: em vez de um
+<code>ƒ</code> sozinho, aparece um <code>●</code> com os endereços gerados embaixo, em forma de árvore.
+Vale abrir essa tabela sempre que mexer em <code>generateStaticParams</code>, porque ela é o único lugar
+onde a diferença entre “pré-gerado” e “sob demanda” fica visível.</p>
+
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+
+ ✓ Compiled successfully in 2011ms
+ ✓ Generating static pages (7/7)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /paes
+├ ● /produtos/[id]
+│ ├ /produtos/1
+│ ├ /produtos/2
+│ └ /produtos/3
+└ ○ /cardapio
+
+○  (Static)  prerendered as static content
+●  (SSG)     prerendered as static HTML (uses generateStaticParams)
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+
+<p>O <code>7/7</code> no fim da compilação é a conta fechada: as páginas estáticas mais as três geradas
+pelo parâmetro. Se o número não bater com o que você espera, o problema está na lista — quase sempre um
+<code>filter</code> que descarta valores, um <code>undefined</code> no meio ou uma chave com nome diferente
+do da pasta. E note: a rota continua listada como <code>/produtos/[id]</code>, com colchetes. O que mudou
+foi a entrega, não o endereço.</p>
+
+<h2>8. O valor que não está na lista</h2>
+<p>Por padrão, a lista é um atalho, não uma cerca. Se alguém pedir <code>/produtos/99</code> e esse valor
+não estiver em <code>generateStaticParams</code>, o Next gera a página sob demanda, como faria sem a
+função. Isso é bom para catálogos que crescem e ruim quando o valor precisa existir. Para fechar a porta,
+existe uma configuração de rota chamada <code>dynamicParams</code>:</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Configuração</th><th>Valor fora da lista</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td>sem configuração</td><td>gerado sob demanda</td><td>catálogo que cresce depois do build</td></tr>
+<tr><td><code>export const dynamicParams = true</code></td><td>gerado sob demanda</td><td>o mesmo caso, escrito por extenso</td></tr>
+<tr><td><code>export const dynamicParams = false</code></td><td>404</td><td>lista fechada: só existe o que está nela</td></tr>
+<tr><td><code>generateStaticParams</code> devolvendo <code>[]</code></td><td>gerado sob demanda</td><td>nunca: a função não serve para nada</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>A configuração é uma constante exportada no mesmo arquivo, ao lado da função — não é uma prop, não é um
+argumento e não é uma segunda função. Com <code>false</code>, qualquer valor que não esteja na lista
+responde 404, e isso vale também para o primeiro dia depois de um deploy: uma página que existia antes e
+saiu da lista passa a não existir. É uma decisão de produto, não só de código.</p>
+
+<h2>9. Os tropeços de todo dia</h2>
+<p>Esta função tem um comportamento cruel: quando erra, geralmente não reclama. As páginas simplesmente não
+são geradas, ou são geradas com um buraco no endereço. Os três casos abaixo são os que mais aparecem.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A função está no arquivo errado</p>
+<p>Você escreveu <code>generateStaticParams</code> no <code>layout.jsx</code> da pasta, ou num
+<code>page.jsx</code> que não é o da rota dinâmica. O build ignora. A regra prática é: a função mora no
+mesmo arquivo <code>page.jsx</code> que recebe o <code>params</code> que ela alimenta. Se a dúvida bater,
+olhe a tabela do build: se a rota continuar com <code>ƒ</code>, a função não foi vista.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O retorno é uma lista de textos</p>
+<p><code>return ["pao", "cafe"]</code> não gera nada. O Next precisa de objetos para saber qual segmento cada
+valor preenche. O sintoma é a página continuar dinâmica e ninguém entender por quê, porque a função
+“devolve uma lista” — e devolve mesmo, só não no formato que o build lê.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A chave tem colchetes ou acento</p>
+<p><code>{ "[slug]": "pao" }</code> e <code>{ "slûg": "pao" }</code> falham do mesmo jeito: silêncio. O
+nome da chave tem de ser idêntico ao nome da pasta, sem colchetes, sem acento, respeitando maiúsculas e
+minúsculas. É o tipo de erro que uma revisão de duas linhas pega — leia a pasta, leia a chave.</p>
+</div>
+
+<p>Existe ainda um tropeço de expectativa: gerar no build não deixa a página “mais rápida para sempre”. Se
+o conteúdo muda a cada minuto, o HTML gerado fica velho, e o visitante vê o preço de ontem. Nesse caso, o
+caminho é revalidar — assunto de outra aula — ou voltar a ser dinâmico de propósito. Pré-gerar é uma
+ferramenta para o que é estável, não um selo de qualidade.</p>
+
+<h2>10. Quando vale a pena, quando não vale</h2>
+<p>Vale a pena quando a lista é conhecida e pequena ou média: seis pães, trinta produtos, duzentos posts de
+um blog. O build cresce proporcionalmente, e há um limite prático — milhares de páginas geradas deixam o
+build lento e o deploy pesado. Vale também quando você quer HTML estável para buscadores e para quem abre o
+site num celular ruim: o servidor entrega um arquivo, e não uma montagem.</p>
+<p>Não vale quando o valor nasce do visitante (um carrinho, um pedido recém-criado), quando a lista muda a
+cada minuto e não há revalidação, ou quando você não sabe enumerar os valores. Nesses casos, a rota
+dinâmica faz o trabalho certo, e a primeira visita mais lenta é o preço honesto de ter conteúdo sempre
+atualizado. A decisão é sobre a natureza do dado, não sobre gosto.</p>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.0s
+
+ GET /produtos/1 200 in 41ms
+ GET /produtos/2 200 in 12ms
+ GET /produtos/99 200 in 388ms
+</pre>
+
+<p>Repare nos tempos: os dois primeiros pedidos são rápidos e o terceiro é lento, porque não estava na
+lista e precisou ser montado na hora. Essa diferença no terminal é a mesma que o visitante sente no
+navegador. Se você vir <code>388ms</code> num endereço que deveria estar pré-gerado, a lista não o
+incluiu — e agora você já sabe onde procurar.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a função</p>
+<div class="ex-code">export <input data-answer="function"> generateStaticParams() {
+  return [{ <input data-answer="slug">: "pao-frances" }, { <input data-answer="slug">: "pao-de-queijo" }];
+}</div>
+<p class="ex-dica">Dica: a palavra que falta na primeira lacuna é a mesma que aparece nas funções
+exportadas por padrão; as outras duas são o nome da pasta dinâmica, sem colchetes.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. A pasta é <code>app/produtos/[id]</code>. Qual retorno faz
+o build gerar três páginas?</p>
+<label><input type="radio" name="q1"> <code>["1", "2", "3"]</code></label>
+<label><input type="radio" name="q1"> <code>[{ id: "1" }, { id: "2" }, { id: "3" }]</code></label>
+<label><input type="radio" name="q1"> <code>{ id: [1, 2, 3] }</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O build terminou e a rota continua com <code>ƒ</code> na
+tabela. O que provavelmente aconteceu?</p>
+<label><input type="radio" name="q2"> a função devolveu uma lista grande demais</label>
+<label><input type="radio" name="q2"> falta reiniciar o <code>next dev</code> depois do build</label>
+<label><input type="radio" name="q2"> a função não foi encontrada, ou devolveu formato errado</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Você quer que um valor fora da lista responda 404. O que
+escrever no arquivo?</p>
+<label><input type="radio" name="q3"> <code>export const dynamicParams = false;</code></label>
+<label><input type="radio" name="q3"> <code>export function dynamicParams() { return false; }</code></label>
+<label><input type="radio" name="q3"> nada: a lista já fecha a rota sozinha</label>
+</div>
+
+<h2>Resumo</h2>
+<p><code>generateStaticParams</code> entrega ao build a lista de valores que uma rota dinâmica deve
+pré-gerar. Ela mora no <code>page.jsx</code> da rota, é exportada com esse nome exato e devolve uma
+<strong>lista de objetos</strong>, em que cada chave é o nome da pasta sem colchetes. Pode ser
+<code>async</code> e esperar banco, arquivo ou API — o custo é pago uma vez, no build. Com dois segmentos
+dinâmicos, é preciso devolver os dois nomes em cada objeto, cruzando as listas. O resultado aparece na
+tabela como <code>●</code> com os endereços embaixo; valores fora da lista ainda são gerados sob demanda,
+a menos que você escreva <code>export const dynamicParams = false</code>. E <code>params</code> continua
+sendo uma promessa: pré-gerar muda a entrega, não a leitura. Na próxima aula a Ana aprende a capturar vários
+pedaços do endereço de uma vez, com o catch-all <code>[...slug]</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

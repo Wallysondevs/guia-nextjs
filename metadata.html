@@ -175,8 +175,9 @@ export async function generateMetadata({ params }) {
 }
 </pre>
 <p>Repare que a função aproveita para tratar o caso do pão que não existe. Um título “Pão não encontrado”
-com status 404 é melhor do que “Pão de queijo | Padaria da Ana” numa página vazia: o Google entende o que
-aconteceu, e o cliente que vê o link na lista não se sente enganado.</p>
+numa página que responde 404 — chamando <code>notFound()</code>, como a aula anterior mostrou — é melhor do
+que “Pão de queijo | Padaria da Ana” numa página vazia: o Google entende o que aconteceu, e o cliente que vê
+o link na lista não se sente enganado.</p>
 <p>Na caixa abaixo a rota é dinâmica e o título não é: todo pão aparece como “Produto”. A página também
 não usa o <code>id</code>, então mostra sempre o mesmo texto. A missão tem duas partes na mesma direção —
 esperar o <code>params</code> e usar o valor nos dois lugares.</p>
@@ -222,7 +223,7 @@ Route (app)
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de /produtos/[id] ──
+── HTML de /produtos/7 ──
 &lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Pão da vitrine&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
@@ -361,7 +362,8 @@ export const metadata = {
   title: {
     template: "%s | Padaria da Ana",
     default: "Padaria da Ana"
-  }
+  },
+  description: "Pães quentinhos todos os dias. Retire no balcão."
 };
 
 export default function RootLayout({ children }) {
@@ -369,15 +371,28 @@ export default function RootLayout({ children }) {
     &lt;html lang="pt-BR"&gt;
       &lt;body&gt;
         &lt;header&gt;Padaria do Zé&lt;/header&gt;
+        &lt;nav&gt;
+          &lt;a href="/"&gt;Vitrine&lt;/a&gt;
+          &lt;a href="/produtos"&gt;Pães&lt;/a&gt;
+          &lt;a href="/doces"&gt;Doces&lt;/a&gt;
+        &lt;/nav&gt;
         {children}
+        &lt;footer&gt;Rua do Trigo, 12 — aberto das 6h às 19h&lt;/footer&gt;
       &lt;/body&gt;
     &lt;/html&gt;
   );
 }
 
 // app/page.jsx
+const paes = ["Pão francês", "Pão de queijo", "Sonho de creme"];
+
 export default function Home() {
-  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;
+      &lt;ul&gt;{paes.map((p) =&gt; &lt;li key={p}&gt;{p}&lt;/li&gt;)}&lt;/ul&gt;
+    &lt;/section&gt;
+  );
 }</pre>
 <pre class="out">
 Route (app)
@@ -388,7 +403,7 @@ Route (app)
 ƒ  (Dynamic)  server-rendered on demand
 
 ── HTML de / ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria do Zé&lt;/header&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria do Zé&lt;/header&gt;&lt;nav&gt;&lt;a href="/"&gt;Vitrine&lt;/a&gt;&lt;a href="/produtos"&gt;Pães&lt;/a&gt;&lt;a href="/doces"&gt;Doces&lt;/a&gt;&lt;/nav&gt;&lt;section&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;li&gt;Sonho de creme&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;footer&gt;Rua do Trigo, 12 — aberto das 6h às 19h&lt;/footer&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 const SITE = "Padaria da Ana";
@@ -397,7 +412,8 @@ export const metadata = {
   title: {
     template: `%s | ${SITE}`,
     default: SITE
-  }
+  },
+  description: "Pães quentinhos todos os dias. Retire no balcão."
 };
 
 export default function RootLayout({ children }) {
@@ -405,15 +421,28 @@ export default function RootLayout({ children }) {
     &lt;html lang="pt-BR"&gt;
       &lt;body&gt;
         &lt;header&gt;{SITE}&lt;/header&gt;
+        &lt;nav&gt;
+          &lt;a href="/"&gt;Vitrine&lt;/a&gt;
+          &lt;a href="/produtos"&gt;Pães&lt;/a&gt;
+          &lt;a href="/doces"&gt;Doces&lt;/a&gt;
+        &lt;/nav&gt;
         {children}
+        &lt;footer&gt;Rua do Trigo, 12 — aberto das 6h às 19h&lt;/footer&gt;
       &lt;/body&gt;
     &lt;/html&gt;
   );
 }
 
 // app/page.jsx
+const paes = ["Pão francês", "Pão de queijo", "Sonho de creme"];
+
 export default function Home() {
-  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;
+      &lt;ul&gt;{paes.map((p) =&gt; &lt;li key={p}&gt;{p}&lt;/li&gt;)}&lt;/ul&gt;
+    &lt;/section&gt;
+  );
 }</pre>
 </div>
 

@@ -163,7 +163,15 @@ export default function Home() {
   return &lt;h1&gt;Padaria&lt;/h1&gt;;
 }</pre>
 <pre class="out">
-(saída)
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -239,7 +247,15 @@ export default async function Produto({ params }) {
   return &lt;h1&gt;Produto&lt;/h1&gt;;
 }</pre>
 <pre class="out">
-(saída)
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/7 ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Produto&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -290,7 +306,15 @@ export default function Home() {
   );
 }</pre>
 <pre class="out">
-(saída)
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /carrinho ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;a href="/carrinho"&gt;Ver carrinho&lt;/a&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {

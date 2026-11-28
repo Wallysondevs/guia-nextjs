@@ -99,13 +99,13 @@ nunca abrir o relatório, o pedaço nunca é baixado. É economia condicional, e
 <code>/cardapio</code>. Isso é divisão de código por rota, e ela acontece mesmo que você não faça nada.
 O trabalho do <code>dynamic</code> começa onde a rota não basta: dentro de uma mesma tela, entre a parte
 que todo mundo vê e a parte que quase ninguém usa.</p>
-<p>A caixa abaixo mostra o caso clássico da Ana: a home já tem o link para o cardápio, mas a página do
-cardápio não existe. Rode e veja a tabela de rotas: só aparece <code>/</code>. Depois crie o arquivo que
-falta, com o seu <code>export default</code>, e rode de novo.</p>
+<p>A caixa abaixo mostra o caso clássico da Ana: a home fala do cardápio, mas não existe nem o link nem
+a página. Rode e veja a tabela de rotas: só aparece <code>/</code>. Depois crie o arquivo que falta, com o
+seu <code>export default</code>, ponha o link na home e rode de novo.</p>
 
 <div class="trynext" data-goal="rota:/cardapio">
-  <p class="try-task">A home fala do cardápio, mas o endereço <code>/cardapio</code> não existe — quem
-  clica no link cai no 404. Crie <code>app/cardapio/page.jsx</code> e ponha o link na home: a rota tem de
+  <p class="try-task">A home fala do cardápio, mas o endereço <code>/cardapio</code> não existe: quem
+  digitar a URL cai no 404. Crie <code>app/cardapio/page.jsx</code> e ponha o link na home — a rota tem de
   aparecer na tabela.</p>
 <pre class="jsx">// app/layout.jsx
 export default function RootLayout({ children }) {

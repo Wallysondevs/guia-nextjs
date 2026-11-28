@@ -79,9 +79,9 @@ function paresDaPagina(nome) {
     }
     usados.add(out.ini);
     const caixa = caixaDe(caixas, ed);
-    const modo = (caixa && caixa.at["data-modo"]) || ed.at["data-modo"] || "manifesto";
-    if (modo !== "manifesto" && modo !== "terminal") problemas.push("data-modo=\"" + modo + "\" desconhecido (use manifesto ou terminal)");
-    pares.push({ editor: ed, out, modo, extras: { seed: (caixa && caixa.at["data-seed"]) || "loja" } });
+    const modo = (caixa && caixa.at["data-modo"]) || ed.at["data-modo"] || "jsx";
+    if (modo !== "jsx" && modo !== "manifesto" && modo !== "terminal") problemas.push("data-modo=\"" + modo + "\" desconhecido (use jsx)");
+    pares.push({ editor: ed, out, modo, extras: (caixa && caixa.at["data-rota"]) || ed.at["data-rota"] ? { rota: (caixa && caixa.at["data-rota"]) || ed.at["data-rota"] } : {} });
   });
 
   saidas.forEach((s) => {

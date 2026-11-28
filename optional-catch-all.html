@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catch-all opcional [[...slug]] | Guia Next.js</title>
+<meta name="description" content="O catch-all opcional [[...slug]] no Next.js: a rota que também aceita o endereço sem pedaços, o slug undefined na raiz, o irmão estático que vence e como validar a lista.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Catch-all opcional: <span class="hl">[[...slug]]</span></h1>
+<p class="intro">A Ana quer que <code>/catalogo</code> mostre o catálogo inteiro e que
+<code>/catalogo/paes/frances</code> mostre só uma parte dele — a mesma tela, alimentada pela mesma lista. Com
+o catch-all comum, o endereço sem pedaços dá 404: os três pontos capturam um ou mais, nunca zero. Para
+aceitar também o vazio existe a variante opcional, com dois pares de colchetes:
+<code>[[...slug]]</code>. Nesta aula a Ana aprende o que os colchetes a mais mudam, por que
+<code>params.slug</code> chega <code>undefined</code> no endereço curto, como escrever o padrão que cobre os
+dois casos e por que uma página estática vizinha continua ganhando.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que os dois pares de colchetes acrescentam em relação a <code>[...slug]</code>.</li>
+  <li>Por que <code>params.slug</code> vem <code>undefined</code> quando não há pedaços.</li>
+  <li>Como escrever uma página que serve tanto o catálogo inteiro quanto uma seção.</li>
+  <li>Por que uma rota estática vizinha continua ganhando do catch-all.</li>
+  <li>Os cuidados com a raiz do site e com a home disputando o mesmo endereço.</li>
+  <li>Como validar a lista e responder 404 para o que não existe.</li>
+</ul>
+</div>
+
+<h2>1. A rota que também aceita o vazio</h2>
+<p>Um catálogo tem dois estados naturais: a lista completa, em <code>/catalogo</code>, e o recorte por
+categoria, em <code>/catalogo/paes</code> ou <code>/catalogo/paes/frances</code>. A tentação é criar duas
+páginas — uma fixa e uma dinâmica — com o mesmo componente copiado. O catch-all opcional evita a cópia,
+porque uma única pasta responde pelos dois estados e entrega a diferença dentro de
+<code>params</code>.</p>
+<p>O truque está no nome: <code>[[...slug]]</code>, com dois colchetes de cada lado. A leitura é “zero ou
+mais pedaços”. Zero pedaços é o endereço sem nada depois do prefixo; um ou mais são os recortes. Para o
+Next, isso é uma rota só, e o parâmetro reflete o que veio. A página não precisa saber se o visitante chegou
+pelo link do menu ou por um endereço profundo — ela olha a lista e decide o que desenhar.</p>
+<p>Na prática, a rota opcional é o que faz o item “Catálogo” do menu funcionar sem criar uma segunda tela. O
+link do menu aponta para <code>/catalogo</code>, e cada etiqueta dentro da página aponta para
+<code>/catalogo/paes</code> — todos servidos pelo mesmo arquivo. Se você já viu um site em que a página de
+categoria e a de subcategoria parecem idênticas, é bem provável que ele tenha sido construído assim.</p>
+<p>Em troca, ela precisa de um plano para o caso em que a lista é vazia, porque esse caso agora é
+<em>normal</em> e não mais um erro. É a diferença entre uma porta que só abre com a chave certa e uma porta
+que abre também sem chave: o mesmo mecanismo, um estado novo para tratar.</p>
+
+<h2>2. Dois colchetes, dois caminhos</h2>
+<p>As peças são quase as mesmas do catch-all comum. O que muda é o valor de <code>params.slug</code> quando
+não há pedaços e a responsabilidade de tratar esse valor. Vale decorar esta tabela mental, porque ela
+aparece em toda revisão de código com rota opcional.</p>
+
+<dl class="anatomy">
+<dt>app/catalogo/[[...slug]]/</dt>
+<dd>A pasta do catch-all opcional. Dois colchetes de cada lado, três pontos dentro. Responde por
+<code>/catalogo</code>, <code>/catalogo/paes</code> e <code>/catalogo/paes/frances</code>.</dd>
+<dt>params.slug</dt>
+<dd><strong>Array</strong> nos endereços com pedaços — <code>["paes", "frances"]</code> — e
+<strong><code>undefined</code></strong> no endereço curto. Não é lista vazia: é ausência de valor.</dd>
+<dt>slug || []</dt>
+<dd>A rede de segurança que transforma os dois casos em um só. Depois dela, você sempre tem lista e o
+resto do componente fica simples.</dd>
+<dt>slug?.length</dt>
+<dd>Leitura segura quando você só quer saber se há pedaços. O ponto de interrogação evita o erro de ler
+propriedade de <code>undefined</code>.</dd>
+</dl>
+
+<p>Há um segundo lugar onde a diferença aparece: no link. Se você monta a etiqueta da seção com
+<code>slug.join("/")</code> sem normalizar, o endereço da vitrine vira <code>/catalogo/undefined</code> — e
+o visitante cai numa página que não existe. Normalizar na entrada protege também quem constrói os links,
+não só quem desenha a tela.</p>
+<p>Essa distinção entre “lista vazia” e “ausente” é sutil e importante. Se o valor fosse
+<code>[]</code>, o código <code>slug.length</code> funcionaria sempre. Como é <code>undefined</code>,
+qualquer acesso direto a <code>.length</code> estoura. Por isso o primeiro passo do componente é
+normalizar: transformar <code>undefined</code> em <code>[]</code> uma vez, na entrada, e nunca mais pensar
+nisso.</p>
+
+<h2>3. O que muda na tabela de rotas</h2>
+<p>No build, a rota opcional aparece com os dois colchetes no nome. É a única diferença visível entre as
+duas variantes quando você olha a tabela — e é justamente por isso que a tabela serve como conferência
+rápida: se ela mostra <code>/catalogo/[...slug]</code>, o endereço <code>/catalogo</code> não é atendido por
+essa rota; se mostra <code>/catalogo/[[...slug]]</code>, é atendido.</p>
+<p>A caixa abaixo parte do catch-all comum. A página funciona no recorte, mas o endereço curto não existe.
+Seu trabalho é renomear a pasta — mexer só na linha do caminho, no topo do bloco — e ver a mesma página
+passar a responder pelos dois estados.</p>
+
+<div class="trynext" data-goal="rota:/catalogo/[[...slug]];;texto:Vitrine da padaria" data-rota="/">
+  <p class="try-task">O endereço curto <code>/catalogo</code> ainda não está atendido. Renomeie a pasta para
+  a variante opcional e confira na tabela que a rota passa a ser <code>/catalogo/[[...slug]]</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Vitrine da padaria&lt;/h1&gt;;
+}
+
+// app/catalogo/[...slug]/page.jsx
+export default async function Secao({ params }) {
+  const { slug } = await params;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Seção: {slug.join(" / ")}&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /catalogo/[...slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Vitrine da padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Vitrine da padaria&lt;/h1&gt;;
+}
+
+// app/catalogo/[[...slug]]/page.jsx
+export default async function Secao({ params }) {
+  const { slug } = await params;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Seção: {slug.join(" / ")}&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare que o código da página não mudou: só o caminho da pasta. A renomeação é a mudança inteira, e é por
+isso que vale entender o que ela significa antes de sair renomeando pastas por aí. O catch-all opcional é
+uma decisão sobre <em>quais endereços existem</em>, não sobre o conteúdo deles.</p>
+
+<h2>4. Quando não há pedaços, <code>slug</code> vem <code>undefined</code></h2>
+<p>No endereço curto, o parâmetro não tem valor, e o Next entrega <code>undefined</code>. A página que
+chama <code>slug.join(" / ")</code> sem cuidado estoura na hora — e, como o erro acontece durante a
+renderização no servidor, o visitante vê a tela de erro em vez do catálogo. É o tropeço número um desta
+rota, e ele acontece justamente no endereço mais visitado.</p>
+<p>O conserto é a normalização na primeira linha: <code>const partes = slug || [];</code>. A partir daí
+<code>partes.length</code> é seguro e o JSX pode decidir entre o catálogo inteiro e o recorte. A caixa
+abaixo mostra a página que só sabe desenhar recorte; ela precisa aprender a desenhar a vitrine quando a
+lista está vazia.</p>
+
+<div class="trynext" data-goal="texto:Vitrine da padaria" data-rota="/">
+  <p class="try-task">Sem pedaços, a página mostra “Seção: ” e nada mais. Trate o caso vazio e faça a caixa
+  escrever <code>Vitrine da padaria</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/[[...slug]]/page.jsx
+export default async function Tudo({ params }) {
+  const { slug } = await params;
+  const partes = slug || [];
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Seção: {partes.join(" / ")}&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ƒ /[[...slug]]
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Seção: &lt;/h1&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/[[...slug]]/page.jsx
+export default async function Tudo({ params }) {
+  const { slug } = await params;
+  const partes = slug || [];
+  if (!partes.length) {
+    return (
+      &lt;main&gt;
+        &lt;h1&gt;Vitrine da padaria&lt;/h1&gt;
+        &lt;p&gt;Todos os produtos, sem filtro.&lt;/p&gt;
+      &lt;/main&gt;
+    );
+  }
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Seção: {partes.join(" / ")}&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>if</code> com retorno antecipado é o jeito mais legível de dividir os dois estados: primeiro o
+caso especial, curto e no topo; depois o caso normal, que segue até o fim. O contrário — um único JSX com
+vários <code>?</code> encadeados — funciona, mas fica difícil de ler quando a página cresce. Em código de
+produção, vale separar dois componentes com nomes claros, <code>Vitrine</code> e
+<code>Recorte</code>, e deixar a página apenas escolhendo qual renderizar.</p>
+
+<h2>5. O irmão estático continua ganhando</h2>
+<p>Como o catch-all opcional aceita qualquer caminho, é razoável imaginar que ele engole tudo. Não é assim:
+a prioridade continua valendo, e uma rota estática no mesmo território vence. Isso permite ter
+<code>/loja/promo</code> escrita à mão, com layout de campanha e preço fixo, e deixar o catch-all com o
+resto do catálogo — sem um único <code>if</code> para excluir a promoção.</p>
+<p>Na caixa abaixo, a página da promoção não existe e o catch-all responde no lugar dela, mostrando o
+catálogo genérico. Crie a página estática com o texto da promoção e veja que ela passa a responder
+primeiro. Este é o teste que prova, na prática, a regra de prioridade.</p>
+
+<div class="trynext" data-goal="texto:Promoção do dia: pão a R$ 5" data-rota="/loja/promo">
+  <p class="try-task">O endereço da promoção está caindo no catch-all. Crie a página estática
+  <code>app/loja/promo/page.jsx</code> com o texto <code>Promoção do dia: pão a R$ 5</code> e rode de
+  novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/loja/[[...slug]]/page.jsx
+export default async function Loja({ params }) {
+  const { slug } = await params;
+  const partes = slug || [];
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Todos os produtos&lt;/h1&gt;
+      &lt;p&gt;{partes.length} filtro(s).&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /loja/[[...slug]]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /loja/promo ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Todos os produtos&lt;/h1&gt;&lt;p&gt;0 filtro(s).&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/loja/promo/page.jsx
+export default function Promo() {
+  return &lt;h1&gt;Promoção do dia: pão a R$ 5&lt;/h1&gt;;
+}
+
+// app/loja/[[...slug]]/page.jsx
+export default async function Loja({ params }) {
+  const { slug } = await params;
+  const partes = slug || [];
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Todos os produtos&lt;/h1&gt;
+      &lt;p&gt;{partes.length} filtro(s).&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Duas páginas convivendo, uma estática e uma opcional, sem conflito. A regra é a mesma que você viu no
+catch-all comum: quanto mais específica a rota, mais cedo ela é escolhida. O catch-all é a rede que pega o
+que sobra — e “o que sobra” é uma decisão do seu mapa de endereços, não do Next.</p>
+
+<h2>6. <code>[...slug]</code> ou <code>[[...slug]]</code>: como escolher</h2>
+<p>A pergunta certa não é “qual é mais moderna”, e sim “o endereço do prefixo, sem nada depois, deve existir
+nesta rota?”. Se a resposta é sim — catálogo, loja, blog com página inicial de seção —, use a variante
+opcional. Se é não — uma ficha que só existe com identificador —, use o catch-all comum, que já devolve 404
+no endereço curto de graça.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pasta</th><th><code>/loja</code></th><th><code>/loja/paes</code></th><th><code>params.slug</code></th></tr></thead>
+<tbody>
+<tr><td><code>[secao]</code></td><td>não casa</td><td>casa</td><td><code>{ secao: "paes" }</code></td></tr>
+<tr><td><code>[...slug]</code></td><td>não casa</td><td>casa</td><td><code>["paes"]</code></td></tr>
+<tr><td><code>[[...slug]]</code></td><td>casa</td><td>casa</td><td><code>undefined</code> ou <code>["paes"]</code></td></tr>
+<tr><td><code>page.jsx</code> na pasta <code>loja</code></td><td>casa</td><td>casa só com outra rota</td><td>não tem parâmetro</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Se a rota também usa <code>generateStaticParams</code>, cada item devolve a lista completa de pedaços —
+<code>{ slug: ["paes", "frances"] }</code> — do mesmo jeito que no catch-all comum. O endereço do prefixo,
+que não tem pedaço nenhum, é o caso especial dessa combinação: vale abrir a tabela do build e conferir se
+ele saiu como <code>●</code> (pré-gerado) ou como <code>ƒ</code> (montado no pedido). Quando a lista de
+valores não inclui o caso vazio, o endereço curto continua funcionando, só que sob demanda.</p>
+<p>A última linha lembra que existe uma terceira via: <code>app/loja/page.jsx</code> para o endereço curto e
+<code>app/loja/[...slug]/page.jsx</code> para os recortes. Duas páginas, cada uma com seu papel, e nenhuma
+precisa de <code>undefined</code>. É mais arquivo e menos código condicional — uma troca que muita equipe
+prefere, porque cada tela fica com uma responsabilidade só.</p>
+
+<h2>7. A raiz do site e o conflito com a home</h2>
+<p>Quando o catch-all opcional fica na raiz — <code>app/[[...slug]]</code> —, ele passa a responder por
+todos os endereços, incluindo <code>/</code>. E aí aparece um conflito conceitual: quem desenha a página
+inicial, a home escrita à mão ou o catch-all? Ter as duas coisas é pedir para o leitor ver a tela errada em
+algum momento.</p>
+<p>A regra prática é ter uma dona para cada endereço. Se você quer uma home própria, deixe
+<code>app/page.jsx</code> com ela e use o catch-all <em>com prefixo</em> para o resto. Se você quer que o
+catch-all desenhe tudo, então não crie <code>app/page.jsx</code> e assuma que o endereço curto é o caso
+vazio da sua lista — o que só faz sentido quando a lista é a página inicial do produto, como num catálogo
+que começa na vitrine.</p>
+<p>Em projetos grandes, o catch-all na raiz costuma virar um “pega-tudo” de SEO: qualquer link errado,
+qualquer robô inventando caminho, cai na sua página, e ela responde 200 em vez de 404. O buscador aprende
+que o site tem infinitas páginas iguais. O conserto é validar dentro da página e chamar
+<code>notFound()</code> quando a lista não corresponde a nada — ou, melhor ainda, usar prefixo e evitar o
+problema.</p>
+
+<h2>8. Validando a lista antes de desenhar</h2>
+<p>Com o opcional, a página recebe três estados diferentes: nada, um pedaço, vários pedaços. Cada um pede
+uma decisão. O código abaixo mostra a diferença entre a versão que confia no endereço e a que confere antes
+de renderizar — a segunda responde 404 para o que não existe, em vez de montar uma tela vazia com ar de
+sucesso.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Situação</th><th>Código ingênuo</th><th>O que acontece</th><th>Versão segura</th></tr></thead>
+<tbody>
+<tr><td>sem pedaços</td><td><code>slug.join(" / ")</code></td><td>erro: <code>undefined</code> não tem <code>join</code></td><td><code>(slug || []).join(" / ")</code></td></tr>
+<tr><td>um pedaço</td><td><code>slug[1]</code></td><td><code>undefined</code> na tela</td><td><code>const [secao, item] = slug || []</code></td></tr>
+<tr><td>pedaço inventado</td><td>renderiza assim mesmo</td><td>página vazia com status 200</td><td>conferir na lista e chamar <code>notFound()</code></td></tr>
+<tr><td>três pedaços</td><td>renderiza assim mesmo</td><td>trilha longa, sem conteúdo</td><td><code>if (partes.length &gt; 2) notFound()</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Com a lista já validada, dá para montar a trilha de navegação — o caminho “Catálogo › Paes › Frances”
+que aparece no topo das páginas de loja. Cada item da trilha é um link para o prefixo acumulado:
+<code>/catalogo</code>, depois <code>/catalogo/paes</code>, depois <code>/catalogo/paes/frances</code>. Como
+o catch-all opcional responde por todos esses endereços, a trilha inteira funciona sem nenhuma rota extra,
+e o último item fica como texto, porque clicar nele não levaria a lugar nenhum.</p>
+<p>O <code>notFound()</code> do Next interrompe a renderização e mostra a página 404 — é a única forma de
+dizer “este endereço não existe” sem mentir para o buscador. Ele não aceita <code>try/catch</code> em volta:
+a função interrompe por exceção interna, e capturar o erro quebra o mecanismo. Chame e deixe seguir.</p>
+
+<h2>9. Os tropeços de todo dia</h2>
+<p>Os três casos abaixo aparecem em quase toda primeira implementação de rota opcional. Todos têm a mesma
+cara: a tela abre, o conteúdo é o errado.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A página só pensou no caso com pedaços</p>
+<p><code>slug.join</code> direto no JSX funciona em <code>/catalogo/paes</code> e estoura em
+<code>/catalogo</code>, porque ali <code>slug</code> é <code>undefined</code>. Como o endereço curto é o
+mais visitado, o erro aparece no primeiro teste. Normalize na entrada —
+<code>const partes = slug || [];</code> — e o resto da página fica seguro.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O opcional foi usado sem querer</p>
+<p>Você queria uma ficha que só existe com identificador e escreveu <code>[[...slug]]</code>. Agora o
+endereço sem nada também responde, e a página precisa inventar um conteúdo para ele — ou mostrar casca
+vazia. Se o endereço curto não faz sentido no seu produto, use <code>[...slug]</code> e ganhe o 404 de
+brinde.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O catch-all opcional brigou com a home</p>
+<p>Existe <code>app/page.jsx</code> e também <code>app/[[...slug]]/page.jsx</code>. Os dois querem o
+endereço <code>/</code>, e o resultado depende de prioridade e de ordem — ou seja, de sorte. Escolha uma
+dona: ou a home é estática e o catch-all ganha prefixo, ou o catch-all desenha tudo e não existe
+<code>app/page.jsx</code>.</p>
+</div>
+
+<h2>10. A receita do catálogo que aceita tudo</h2>
+<p>Junte as peças e você tem um padrão que serve para catálogo, documentação, blog e loja: uma pasta com
+prefixo fixo, o catch-all opcional dentro, normalização na primeira linha, divisão explícita entre vitrine e
+recorte, validação antes de consultar dados e <code>notFound()</code> quando o caminho não corresponde a
+nada. É pouca coisa, e ela cobre anos de manutenção.</p>
+<p>Vale conferir o resultado no terminal, porque o desenho das pastas é o contrato do site. O
+<code>tree</code> mostra o catch-all na ponta e a página estática da promoção convivendo com ele; o build
+mostra as duas rotas na tabela, uma com <code>○</code> e a outra com <code>ƒ</code>.</p>
+
+<pre class="term">$ tree app
+
+app
+├── layout.jsx
+├── page.jsx
+└── loja
+    ├── promo
+    │   └── page.jsx
+    └── [[...slug]]
+        └── page.jsx
+</pre>
+
+<pre class="term">$ npm run build
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /loja/promo
+├ ƒ /loja/[[...slug]]
+└ ○ /paes
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+
+<p>No servidor de desenvolvimento, os três endereços aparecem no log com o mesmo componente respondendo
+pelo primeiro e pelo segundo. O terceiro é rápido porque é estático — e essa diferença de tempo, que parece
+detalhe, é o que o visitante sente ao clicar.</p>
+
+<pre class="term">$ npm run dev
+
+ ✓ Ready in 1.1s
+
+ GET /loja 200 in 64ms
+ GET /loja/paes 200 in 58ms
+ GET /loja/promo 200 in 9ms
+</pre>
+
+<p>Antes de fechar, vale testar os três estados de uma vez. Abra o endereço curto e confira que a vitrine
+aparece; abra um recorte de um pedaço e confira a seção; abra um recorte de dois pedaços e confira a
+subseção. Depois invente um pedaço que não existe e veja o 404. Quatro testes manuais, dois minutos, e a
+rota opcional está coberta — o tipo de conferência que evita o bug descoberto pelo cliente.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o tratamento do vazio</p>
+<div class="ex-code">export default async function Tudo({ params }) {
+  const { slug } = await params;
+  const partes = slug <input data-answer="||"> [];
+  if (!partes.<input data-answer="length">) {
+    return &lt;h1&gt;Vitrine da padaria&lt;/h1&gt;;
+  }
+  return &lt;h1&gt;Seção: {partes.join(" / ")}&lt;/h1&gt;;
+}</div>
+<p class="ex-dica">Dica: a primeira lacuna é o operador que escolhe o lado direito quando o valor é
+<code>undefined</code>; a segunda é a propriedade que diz se a lista tem itens.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Com a pasta <code>app/catalogo/[[...slug]]</code>, o que
+vale <code>params.slug</code> em <code>/catalogo</code>?</p>
+<label><input type="radio" name="q1"> a lista vazia <code>[]</code></label>
+<label><input type="radio" name="q1"> o texto <code>""</code></label>
+<label><input type="radio" name="q1"> <code>undefined</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. Você quer que <code>/loja</code> dê 404, e só aceita
+endereços com pelo menos um pedaço. Qual pasta usar?</p>
+<label><input type="radio" name="q2"> <code>app/loja/[...slug]</code></label>
+<label><input type="radio" name="q2"> <code>app/loja/[[...slug]]</code></label>
+<label><input type="radio" name="q2"> <code>app/loja/[slug]</code>, com o catch-all desligado</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Existe <code>app/loja/[[...slug]]</code> e você cria
+<code>app/loja/promo/page.jsx</code>. O que abre em <code>/loja/promo</code>?</p>
+<label><input type="radio" name="q3"> o catch-all, porque ele aceita tudo</label>
+<label><input type="radio" name="q3"> a página estática, por ser mais específica</label>
+<label><input type="radio" name="q3"> um erro de duas rotas para o mesmo endereço</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O catch-all opcional é a pasta com dois pares de colchetes: <code>[[...slug]]</code>. Ele responde tanto
+pelo endereço do prefixo, sem pedaços, quanto pelos recortes mais profundos. Nesse endereço curto,
+<code>params.slug</code> chega <code>undefined</code> — não <code>[]</code> —, então a primeira linha do
+componente normaliza com <code>slug || []</code> e o resto do código trabalha com lista. A rota estática
+vizinha continua ganhando por prioridade, o que permite uma página de campanha dentro do território do
+catch-all. Na raiz do site, cuidado: o opcional disputa <code>/</code> com a home, e o resultado depende de
+prioridade; escolha uma dona para cada endereço. E valide a lista antes de desenhar, chamando
+<code>notFound()</code> para o caminho que não existe. Na próxima aula a Ana sai das rotas que competem e
+entra nas que somam: as rotas paralelas, que desenham dois pedaços de tela ao mesmo tempo.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

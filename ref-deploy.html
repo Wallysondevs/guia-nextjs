@@ -243,18 +243,20 @@ pasta <code>.next</code> e repita o <code>build</code> — cache antigo é a seg
 
 <h2>7. O embrulho que aparece em todas as páginas</h2>
 <p>Há um tipo de problema que só aparece depois do deploy, e ele nasce de uma escolha de arquitetura: o que
-está no <code>layout.jsx</code> aparece em todas as páginas, o que está no <code>page.jsx</code> aparece só
-naquela. No modo de desenvolvimento, a Ana só abria a página inicial e via tudo certo. No ar, o cliente
-entrou em <code>/produtos</code> e o cabeçalho com o nome e a versão do site tinha desaparecido.</p>
-<p>A caixa abaixo reproduz exatamente esse caso. O <code>&lt;header&gt;</code> está dentro do
-<code>app/page.jsx</code>, então ele existe só na raiz. Abra <code>/produtos</code>, veja a diferença e
-mova o cabeçalho para o layout. Esse é o tipo de conserto que o build repete em todas as rotas — e é
-justamente o que separa um site com cara de site de um punhado de páginas soltas.</p>
+está no <code>layout.jsx</code> aparece em todas as páginas abaixo dele, e o que está no
+<code>page.jsx</code> aparece só naquela. No modo de desenvolvimento, a Ana só abria a página de produtos e
+via o cabeçalho com o nome e a versão do site. No ar, o cliente entrou pela raiz e a versão não estava lá —
+porque o cabeçalho tinha sido escrito em <code>app/produtos/layout.jsx</code>, o layout daquela pasta.</p>
+<p>A caixa abaixo reproduz exatamente esse caso. O <code>&lt;header&gt;</code> está no layout de
+<code>/produtos</code>, então só aquela rota tem a versão no ar; a raiz, que é a porta de entrada, aparece
+sem ela. Suba o cabeçalho para o <code>app/layout.jsx</code> e veja a versão aparecer em volta da página.
+Esse é o tipo de conserto que o build repete em todas as rotas — e é justamente o que separa um site com
+cara de site de um punhado de páginas soltas.</p>
 
-<div class="trynext" data-goal="texto:Padaria da Ana — v1.0" data-rota="/produtos">
-<p class="try-task">A versão no ar aparece só na página inicial. Abra <code>/produtos</code> e o cabeçalho
-sumiu. Tire o <code>&lt;header&gt;</code> do <code>page.jsx</code> e coloque no <code>layout.jsx</code>,
-para o build repetir o nome da padaria em todas as páginas.</p>
+<div class="trynext" data-goal="texto:Padaria da Ana — v1.0">
+<p class="try-task">A versão no ar só aparece em <code>/produtos</code>: o <code>&lt;header&gt;</code> está no
+layout daquela pasta. Abra a raiz e ele não está lá. Suba o cabeçalho para o <code>app/layout.jsx</code> e
+rode de novo, para o build repetir o nome da padaria em todas as páginas.</p>
 <pre class="jsx">// app/layout.jsx
 export default function RootLayout({ children }) {
   return (
@@ -268,10 +270,15 @@ export default function RootLayout({ children }) {
 
 // app/page.jsx
 export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/layout.jsx
+export default function ProdutosLayout({ children }) {
   return (
     &lt;&gt;
       &lt;header&gt;Padaria da Ana — v1.0&lt;/header&gt;
-      &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;
+      {children}
     &lt;/&gt;
   );
 }
@@ -290,7 +297,7 @@ Route (app)
 ƒ  (Dynamic)  server-rendered on demand
 
 ── HTML de / ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana — v1.0&lt;/header&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -343,32 +350,20 @@ export default function RootLayout({ children }) {
   );
 }
 
-// app/page.jsx
-export default function Home() {
-  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
-}
-
-// app/produtos/page.jsx
-export default function Produtos() {
-  return &lt;h1&gt;Pão francês, R$ 14,00 o quilo&lt;/h1&gt;;
-}
-
 // app/status/page.jsx
 export default function Status() {
   return &lt;p&gt;em manutenção&lt;/p&gt;;
 }</pre>
 <pre class="out">
 Route (app)
-┌ ○ /
-├ ○ /_not-found
-├ ○ /produtos
+┌ ○ /_not-found
 └ ○ /status
 
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de / ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+── HTML de /status ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;em manutenção&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -379,16 +374,6 @@ export default function RootLayout({ children }) {
       &lt;/body&gt;
     &lt;/html&gt;
   );
-}
-
-// app/page.jsx
-export default function Home() {
-  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
-}
-
-// app/produtos/page.jsx
-export default function Produtos() {
-  return &lt;h1&gt;Pão francês, R$ 14,00 o quilo&lt;/h1&gt;;
 }
 
 // app/status/page.jsx
@@ -408,8 +393,9 @@ o Next precisa de um componente padrão para montar a rota, e o <code>build</cod
 <code>&lt;body&gt;</code>, e a importação de um pacote que você instalou localmente mas esqueceu de colocar
 no <code>package.json</code>. Todos passam pelo seu terminal e param no servidor, porque o servidor só tem
 o que está escrito nas dependências.</p>
-<p>A caixa abaixo reproduz o primeiro caso. Rode e leia a mensagem do motor: é a mesma que o Next real
-devolve no deploy. Depois acrescente o <code>default</code> e rode de novo.</p>
+<p>A caixa abaixo reproduz o primeiro caso. Rode e leia a mensagem do motor: ela começa com a frase que o
+Next real devolve e termina apontando o arquivo que ficou sem o <code>default</code>. Depois conserte e
+rode de novo.</p>
 
 <div class="trynext" data-goal="texto:no ar" data-rota="/status">
 <p class="try-task">O deploy para com a mensagem de que o arquivo da página não exporta um componente
@@ -423,11 +409,6 @@ export default function RootLayout({ children }) {
       &lt;/body&gt;
     &lt;/html&gt;
   );
-}
-
-// app/page.jsx
-export default function Home() {
-  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
 }
 
 // app/status/page.jsx
@@ -446,11 +427,6 @@ export default function RootLayout({ children }) {
       &lt;/body&gt;
     &lt;/html&gt;
   );
-}
-
-// app/page.jsx
-export default function Home() {
-  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
 }
 
 // app/status/page.jsx

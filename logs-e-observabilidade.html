@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logs e observabilidade | Guia Next.js</title>
+<meta name="description" content="Logs e observabilidade no Next.js: log estruturado, níveis, id de correlação, mascaramento de dados sensíveis e a diferença entre log, métrica e trace.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Logs e <span class="hl">observabilidade</span></h1>
+<p class="intro">Numa terça-feira, o cliente da Ana disse que o pedido sumiu. Ela abriu o site, tentou de
+novo, funcionou — e ficou sem saber o que responder. O problema não era o código: era a falta de registro.
+Quando o app roda no servidor de outra pessoa, ninguém vê a tela nem o console do navegador; o que sobra é
+o que você escreveu no log. Nesta aula a Ana transforma o <code>console.log</code> solto do projeto da
+padaria num registro que dá para ler, filtrar e ligar ao pedido que o cliente reclama.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o log do servidor é diferente do log do navegador.</li>
+  <li>O que é log estruturado e por que <code>[object Object]</code> é um beco sem saída.</li>
+  <li>Os quatro níveis e quando usar cada um.</li>
+  <li>Como ligar um pedido, uma requisição e um erro pelo mesmo identificador.</li>
+  <li>O que nunca pode entrar no log e como mascarar o resto.</li>
+  <li>A diferença entre log, métrica e trace — e onde cada um vive.</li>
+</ul>
+</div>
+
+<h2>1. No servidor, ninguém vê o seu console</h2>
+<p>Quando você roda <code>npm run dev</code> na sua máquina, o <code>console.log</code> de um componente de
+servidor aparece no terminal. Parece que o log é seu, ali, à mão. Em produção é outra história: o app roda
+num container, num servidor que você não vê, e o terminal é uma caixa que ninguém abre. O que o processo
+escreve na saída padrão vai para um arquivo ou para um coletor, e é só por esse caminho que o passado do
+app continua existindo.</p>
+<p>Esse é o ponto central da aula: <strong>log é o único registro de um evento que já passou</strong>. Se o
+pedido 42 falhou às 14h07, não há como voltar ao navegador do cliente e perguntar o que aconteceu. Ou você
+escreveu, ou perdeu. E escrever não é “encher o código de mensagem”: é registrar o fato certo, com os campos
+certos, no nível certo, para que alguém às três da manhã consiga responder “o que aconteceu com o pedido
+42?” sem abrir o código.</p>
+<p>Há duas confusões comuns para desfazer. A primeira: log não é debug de desenvolvimento. <code>console.log
+("entrei aqui")</code> serve enquanto você escreve e deve sair antes do commit — o ESLint reclama dele por
+isso. A segunda: o log do componente de cliente fica no navegador do cliente, onde você não tem acesso; se a
+informação importa para o servidor, ela precisa ser registrada no servidor.</p>
+
+<h2>2. Para onde o log vai</h2>
+<p>Na máquina da Ana, o <code>npm run dev</code> imprime no terminal. No servidor, o processo escreve na
+saída padrão, e quem coleta é o Docker (ou o serviço de deploy). Ver as últimas linhas é uma das operações
+mais frequentes do plantão:</p>
+<pre class="term">$ docker logs padaria --tail 6
+
+nivel=info rota=/ pedido=0 msg="home servida"
+nivel=info rota=/produtos/7 pedido=0 msg="produto lido"
+nivel=warn rota=/carrinho pedido=0 msg="estoque baixo" item=pao-frances
+nivel=error rota=/pedido pedido=42 msg="pagamento recusado" motivo=limite
+nivel=info rota=/pedido pedido=42 msg="pedido confirmado"
+nivel=info rota=/ pedido=0 msg="home servida"
+</pre>
+<p>Repare no formato: cada linha é um conjunto de pares <code>chave=valor</code>. Não é enfeite. Um
+agregador de logs consegue transformar isso em colunas, filtrar por <code>pedido=42</code> e contar quantas
+linhas têm <code>nivel=error</code> na última hora. Uma frase em português como “o pedido do cliente deu
+erro no pagamento” é legível, mas não é consultável — e num incidente você precisa consultar.</p>
+<p>Em produção, o destino costuma ser um coletor (Loki, CloudWatch, Datadog, Elastic), que recebe as linhas
+e guarda por alguns dias. O container é efêmero: se ele for recriado e o log não tiver saído para fora, o
+registro morre com ele. Por isso a configuração do driver de log importa tanto quanto o código.</p>
+
+<h2>3. Log é evento, não frase</h2>
+<p>Um log útil responde a três perguntas sem abrir o código: quando, o que aconteceu, e com quem. O
+“quando” o coletor acrescenta; o “o que” é a mensagem; o “com quem” são os campos. Escrever isso como texto
+livre joga fora a terceira parte. Escrever como objeto e concatenar direto na string produz o pior dos
+mundos, como mostra a caixa abaixo.</p>
+
+<div class="trynext" data-goal="texto:pedido=42 itens=3 total=7.5">
+  <p class="try-task">O painel mostra a linha que o servidor gravaria. Hoje ela sai como
+  <code>[object Object]</code>, porque o objeto foi convertido para texto. Monte a linha no formato
+  <code>chave=valor</code>: <code>pedido=42 itens=3 total=7.5</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const pedido = { id: 42, itens: 3, total: 7.5 };
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;linha gravada no log:&lt;/p&gt;
+      &lt;pre&gt;{String(pedido)}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;linha gravada no log:&lt;/p&gt;&lt;pre&gt;[object Object]&lt;/pre&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const pedido = { id: 42, itens: 3, total: 7.5 };
+
+export default function Home() {
+  const linha = "pedido=" + pedido.id + " itens=" + pedido.itens + " total=" + pedido.total;
+  return (
+    &lt;div&gt;
+      &lt;p&gt;linha gravada no log:&lt;/p&gt;
+      &lt;pre&gt;{linha}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Há dois formatos que o mercado usa para isso. O <strong>logfmt</strong>, que você acabou de escrever,
+com pares <code>chave=valor</code> separados por espaço — curto e legível no terminal. E o
+<strong>JSON</strong>, com um objeto por linha, que aceita aninhamento e não precisa de convenção para
+valores com espaço. Os dois funcionam; o importante é escolher um e manter. Um projeto em que metade das
+linhas é JSON e a outra metade é frase com emoji não tem observabilidade, tem arquivo de texto.</p>
+<p>Independentemente do formato, alguns campos valem sempre. São poucos, e é essa economia que faz o
+log funcionar no meio do incidente:</p>
+
+<dl class="anatomy">
+<dt>nivel</dt>
+<dd>A severidade da linha: <code>debug</code>, <code>info</code>, <code>warn</code> ou
+<code>error</code>. É por ela que o plantão filtra primeiro.</dd>
+<dt>msg</dt>
+<dd>Uma frase curta sobre o fato, sempre no mesmo tempo verbal: “pedido confirmado”, “produto lido”. Sem
+emoji, sem ponto de exclamação, sem dado pessoal.</dd>
+<dt>rota</dt>
+<dd>O caminho que estava sendo servido, como <code>/pedidos/42</code>. Sem isso, você sabe que algo falhou
+mas não onde.</dd>
+<dt>pedido</dt>
+<dd>O identificador do recurso daquela linha. Pode ser <code>pedido</code>, <code>produto</code>,
+<code>cliente</code> — o nome do que a linha conta.</dd>
+<dt>duracao_ms</dt>
+<dd>Quanto tempo a operação levou, em milissegundos inteiros. É o campo que transforma log em medida de
+latência.</dd>
+<dt>request</dt>
+<dd>O id de correlação da requisição, repetido em cada linha daquele caminho. É o fio que liga o erro ao
+pedido do cliente.</dd>
+</dl>
+
+<p>Nomeie em minúsculas e sem espaço, como colunas de banco: <code>duracao_ms</code>, não
+<code>Duração (ms)</code>. Um campo com acento e parêntese quebra a consulta de quem está com pressa às
+três da manhã.</p>
+
+<h2>4. Os quatro níveis</h2>
+<p>Nível não é decoração: é o filtro que separa o que interessa do que afoga. Com os níveis certos, o
+plantão consegue ligar “só erros” numa janela e voltar ao normal depois. Com os níveis errados, tudo vira
+<code>info</code> e a busca não ajuda.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Nível</th><th>Use quando</th><th>Exemplo na padaria</th></tr></thead>
+<tbody>
+<tr><td><code>debug</code></td><td>detalhe de desenvolvimento, desligado em produção</td><td>o corpo do formulário que chegou</td></tr>
+<tr><td><code>info</code></td><td>fato normal que vale reconstruir depois</td><td>“pedido confirmado”, “produto lido”</td></tr>
+<tr><td><code>warn</code></td><td>anomalia que não quebrou nada, mas merece olhar</td><td>“estoque baixo”, pagamento recusado pelo banco</td></tr>
+<tr><td><code>error</code></td><td>a operação falhou e alguém precisa agir</td><td>“banco fora do ar”, “e-mail não enviado”</td></tr>
+</tbody>
+</table>
+</div>
+<p>A tentação é chamar tudo de <code>error</code>, para “não perder nada”. O efeito é o contrário: se toda
+noite o log tem duzentos erros de cartão recusado, ninguém olha os dois erros de verdade no meio. Erro é
+para o que exige ação. Recusa de cartão é <code>warn</code>: é esperado, é do negócio, não é bug. Banco
+fora do ar é <code>error</code>: alguém precisa levantar.</p>
+<p>O nível também é uma chave de economia. Em produção, <code>debug</code> fica desligado; em
+desenvolvimento, ligado. Uma variável de ambiente resolve, e o código pergunta a ela em vez de ter
+<code>if (process.env.NODE_ENV === "production")</code> espalhado em vinte arquivos.</p>
+
+<h2>5. O fio que liga tudo: o id de correlação</h2>
+<p>Imagine três clientes comprando ao mesmo tempo. Sem identificador, as linhas dos três se misturam e o
+log vira um quebra-cabeça. A solução é dar a cada requisição um identificador e repeti-lo em toda linha
+daquele caminho. O nome mais comum é <strong>request id</strong>; na padaria, o id do pedido serve muito
+bem.</p>
+<p>Na caixa abaixo, a rota do pedido está fixa em <code>/pedidos</code> e o número é zero. O resultado é um
+log que não aponta para nada: o plantão recebe a reclamação do pedido 42 e não encontra uma linha sequer.
+Leia o parâmetro da rota e use o mesmo valor no campo e no caminho.</p>
+
+<div class="trynext" data-goal="rota:/pedidos/[id];;texto:rota=/pedidos/42;;texto:pedido=42" data-rota="/pedidos/42">
+  <p class="try-task">A caixa abre em <code>/pedidos/42</code>. A linha de log precisa sair com o id de
+  verdade: <code>rota=/pedidos/42</code> e <code>pedido=42</code>. Desembrulhe o <code>params</code> com
+  <code>await</code> e monte a linha a partir dele.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/pedidos/[id]/page.jsx
+export default async function Pedido({ params }) {
+  const linha = "nivel=info rota=/pedidos pedido=0";
+  return &lt;pre&gt;{linha}&lt;/pre&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /pedidos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedidos/42 ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;pre&gt;nivel=info rota=/pedidos pedido=0&lt;/pre&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/pedidos/[id]/page.jsx
+export default async function Pedido({ params }) {
+  const { id } = await params;
+  const linha = "nivel=info rota=/pedidos/" + id + " pedido=" + id;
+  return &lt;pre&gt;{linha}&lt;/pre&gt;;
+}</pre>
+</div>
+
+<p>Em produção, o id costuma nascer antes da página: um <code>middleware.js</code> lê o cabeçalho
+<code>x-request-id</code> (ou cria um), guarda numa variável da requisição e devolve o mesmo valor na
+resposta. Assim, quando o cliente manda uma captura de tela, o número que aparece nela é o mesmo que você
+cola na busca do log. Sem esse fio, cada linha é uma ilha.</p>
+<div class="cenario">
+<p class="cen-titulo">As linhas de dois clientes no mesmo minuto</p>
+<p>Sem identificador, a Ana viu quatro linhas de “pagamento recusado” e concluiu que o banco estava fora.
+Eram dois clientes diferentes e um deles tentou três vezes. O conserto não foi investigar melhor: foi
+acrescentar <code>pedido=</code> e <code>request=</code> em toda linha, para separar histórias que o texto
+achatava.</p>
+</div>
+
+<h2>6. O que nunca entra no log</h2>
+<p>Log é cópia do que passou pelo sistema, guardada por dias, lida por gente que talvez não devesse ver
+aquele dado. Tudo o que você registra vira risco: vaza no print de tela, no ticket, no backup e no acesso do
+coletor. A regra é simples e sem exceção: <strong>senha, token, chave, cartão e documento não vão para o
+log</strong>. Nem inteiros, nem “só os quatro últimos” quando o campo é livre — no caso do cartão, os
+quatro últimos são aceitáveis por convenção do mercado, porque não permitem cobrar ninguém.</p>
+<p>Dado pessoal pede critério: e-mail e telefone completos ajudam a identificar o cliente e ao mesmo tempo
+são dados protegidos. O caminho do meio é mascarar (<code>ana@…</code>, <code>****-1234</code>) e registrar
+o id interno, que resolve o atendimento sem expor o dado.</p>
+
+<div class="trynext" data-goal="texto:cartao=****4444">
+  <p class="try-task">O log da cobrança está imprimindo o número do cartão de teste inteiro. Mascare os
+  dígitos: o campo tem de sair como <code>cartao=****4444</code>, mantendo só os quatro últimos.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const cobranca = { pedido: 42, cartao: "5555555555554444", valor: 7.5 };
+
+export default function Home() {
+  const linha = "nivel=info pedido=" + cobranca.pedido +
+    " cartao=" + cobranca.cartao + " valor=" + cobranca.valor;
+  return &lt;pre&gt;{linha}&lt;/pre&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;pre&gt;nivel=info pedido=42 cartao=5555555555554444 valor=7.5&lt;/pre&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const cobranca = { pedido: 42, cartao: "5555555555554444", valor: 7.5 };
+
+export default function Home() {
+  const mascarado = "****" + cobranca.cartao.slice(-4);
+  const linha = "nivel=info pedido=" + cobranca.pedido +
+    " cartao=" + mascarado + " valor=" + cobranca.valor;
+  return &lt;pre&gt;{linha}&lt;/pre&gt;;
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O token que vazou pelo log</p>
+<p>Um <code>console.log(req)</code> esquecido gravou o cabeçalho de autorização em texto puro por trinta
+dias. Ninguém explorou, mas o incidente foi tratado como vazamento: token trocado, log apagado, processo
+revisado. A lição que ficou foi maior que a regra: não logue o objeto inteiro, logue os campos que você
+escolheu.</p>
+</div>
+
+<h2>7. Log, métrica e trace: três perguntas</h2>
+<p>Observabilidade é um guarda-chuva com três ferramentas, e elas não respondem à mesma pergunta. Confundir
+as três leva a procurar resposta no lugar errado — e a gastar dinheiro guardando o que ninguém consulta.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sinal</th><th>Pergunta que responde</th><th>Onde costuma viver</th></tr></thead>
+<tbody>
+<tr><td>Log</td><td>o que aconteceu com este pedido, nesta hora?</td><td>arquivo ou coletor, com retenção de dias</td></tr>
+<tr><td>Métrica</td><td>quantos? quão rápido? piorou em relação a ontem?</td><td>série temporal, com agregação e alerta</td></tr>
+<tr><td>Trace</td><td>por onde o pedido passou e onde demorou?</td><td>ferramenta de tracing, com spans por serviço</td></tr>
+</tbody>
+</table>
+</div>
+<p>Um exemplo prático. O alerta dispara: “erros 500 acima de 1% nos últimos cinco minutos”. Isso é
+métrica. Você abre o log daquele período e filtra <code>nivel=error</code>: descobre que os erros vêm da
+rota <code>/pedido</code>. Isso é log. Aí abre o trace de uma requisição lenta e vê que a chamada ao banco
+levou 4 segundos — isso é trace. Cada ferramenta responde uma pergunta diferente, e a investigação anda
+nessa ordem.</p>
+<p>Não é preciso começar com as três. A ordem de retorno sobre esforço é: log estruturado com id de
+correlação (resolve a maioria dos incidentes), depois métrica de erro e latência (avisa antes do cliente),
+depois trace (quando há muitos serviços). Muita equipe pequena vive bem com os dois primeiros.</p>
+
+<h2>8. Medir o que dói</h2>
+<p>Registrar tudo é fácil; registrar o que importa é o trabalho. Para a padaria, quatro números contam a
+história: quantas requisições, quantas falharam, quanto tempo levaram e quantas ficaram na fila. Os três
+primeiros saem de log ou de métrica; o quarto só aparece quando você mede.</p>
+<p>Latência merece um cuidado especial: média engana. Uma média de 200 ms pode esconder metade dos pedidos
+em 100 ms e 1% em 8 segundos — e é esse 1% que reclama. Por isso o mercado olha <strong>p95</strong> e
+<strong>p99</strong>: o tempo abaixo do qual estão 95% e 99% das requisições. Se o p95 da home é 1,2 s no
+4G, a Ana sabe onde investir antes de o cliente reclamar.</p>
+<pre class="term">$ curl -s -o /dev/null -w "%{time_total}\n" http://127.0.0.1:3000/
+
+0.043
+0.051
+0.048
+</pre>
+<p>Esse comando mede uma requisição. Para acompanhar de verdade, o registro precisa sair do próprio app:
+início e fim da renderização, com <code>duracao_ms</code> na linha. Uma sugestão que evita armadilha:
+registre a duração em milissegundos inteiros, não em segundos com quatro casas. Ninguém investiga incidente
+com número que precisa de calculadora.</p>
+
+<h2>9. Retenção, custo e privacidade</h2>
+<p>Log ocupa disco e custa dinheiro. Guardar tudo para sempre é uma decisão que ninguém tomou, mas que
+acontece por omissão. O padrão razoável: <code>debug</code> desligado em produção, <code>info</code> por
+sete a trinta dias, <code>error</code> por mais tempo, e os detalhes de auditoria num armazenamento separado,
+com acesso controlado.</p>
+<p>O próprio Docker precisa de limite. Sem configuração, o arquivo de log cresce até encher o disco — e aí
+o site cai por falta de espaço, não por bug. No serviço do container, configure rotação: tamanho máximo por
+arquivo e número de arquivos. Um incidente de disco cheio é sempre lembrado por quem passou por ele.</p>
+<p>Privacidade não é só não vazar token. Se o log guarda dado pessoal, ele entra no inventário de dados da
+empresa: quem acessa, por quanto tempo, com que finalidade. A pergunta que resolve a dúvida na hora de
+escrever a linha é: “se este log fosse publicado num ticket de suporte, eu ficaria tranquila?”. Se a
+resposta for não, masque ou não registre.</p>
+<div class="cenario">
+<p class="cen-titulo">O disco cheio às três da manhã</p>
+<p>O container da padaria rodou nove meses sem rotação de log. Numa madrugada, o disco encheu e o processo
+morreu. O plantão reiniciou, o site voltou, e o mesmo aconteceu três dias depois. A correção foi uma linha
+de configuração de driver de log — mas o susto veio de uma decisão que ninguém tinha tomado.</p>
+</div>
+
+<h2>10. A rotina do plantão</h2>
+<p>Com log estruturado e id de correlação, investigar vira um roteiro. Primeiro, pegue o identificador com
+o cliente (número do pedido, horário aproximado, print da tela). Segundo, filtre o log por esse id e pela
+janela de tempo. Terceiro, leia a linha de erro e as duas anteriores: o contexto quase sempre está ali.
+Quarto, reproduza com o mesmo dado num ambiente de teste. Quinto, só então mexa no código — e escreva o
+teste que falharia antes do conserto.</p>
+<p>Duas disciplinas tornam esse roteiro possível. A primeira é registrar o suficiente para reconstruir: sem
+<code>rota</code>, sem <code>pedido</code> e sem <code>duracao_ms</code>, a linha não ajuda. A segunda é
+alertar por sintoma, não por linha de log: alerte quando a taxa de erro sobe ou quando o p95 passa do
+combinado, nunca a cada <code>error</code> isolado. Alerta que dispara demais é alerta que ninguém lê.</p>
+<p>E vale registrar também o que deu certo. A linha “pedido confirmado” parece ruído até o dia em que é ela
+que prova que o pedido existiu, o pagamento passou e o problema foi no e-mail de confirmação. Log não é
+lista de erros: é a história do que o sistema fez.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a linha de log</p>
+<div class="ex-code">const linha = "nivel=warn pedido=" + pedido.id +
+  " cartao=****" + cartao.<input data-answer="slice" aria-label="método">(-4);
+
+console.<input data-answer="error" aria-label="nível">("pagamento recusado: " + linha);</div>
+<p class="ex-dica">Dica: o método de string que pega os últimos caracteres é <code>slice</code>, com índice
+negativo. E a recusa de pagamento que impede a compra é registrada no nível <code>error</code> — é o que
+exige ação de alguém.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que caracteriza um log estruturado?</p>
+<label><input type="radio" name="q1"> uma frase em português, bem escrita e completa</label>
+<label><input type="radio" name="q1"> campos em <code>chave=valor</code>, que dá para filtrar e contar</label>
+<label><input type="radio" name="q1"> um arquivo por dia, sem campos fixos</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. Onde aparece o <code>console.log</code> de um componente
+de servidor em produção?</p>
+<label><input type="radio" name="q2"> na saída padrão do processo, que o coletor recolhe</label>
+<label><input type="radio" name="q2"> no console do navegador do cliente</label>
+<label><input type="radio" name="q2"> numa janela do VS Code, se estiver aberto</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">3. O alerta diz “taxa de erro acima de 1%”. Qual sinal
+respondeu a essa pergunta?</p>
+<label><input type="radio" name="q3"> o trace da requisição mais lenta</label>
+<label><input type="radio" name="q3"> o log de um pedido específico</label>
+<label><input type="radio" name="q3"> a métrica agregada por período</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Em produção, o único registro do que aconteceu é o log — e o log do servidor sai na saída padrão do
+processo, não no console de quem usa o site. Log útil é evento estruturado, com pares <code>chave=valor</code>
+(logfmt ou JSON), e não frase solta: <code>String(objeto)</code> vira <code>[object Object]</code> e não
+serve para nada. Use os quatro níveis com honestidade — <code>debug</code> desligado em produção,
+<code>info</code> para o caminho normal, <code>warn</code> para anomalia esperada, <code>error</code> para o
+que exige ação — e ligue tudo por um id de correlação, repetido em cada linha daquele pedido. Nunca
+registre senha, token, chave ou cartão inteiro; mascare o dado pessoal e prefira o id interno. Lembre que
+log, métrica e trace respondem perguntas diferentes: o que aconteceu, quantos e quão rápido, por onde
+passou. Configure retenção e rotação antes de o disco encher, e investigue sempre pelo id, da reclamação do
+cliente até o teste que reproduz o caso.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

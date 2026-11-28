@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Erros em produção | Guia Next.js</title>
+<meta name="description" content="Erros em produção no Next.js: error.jsx, global-error, o digest que liga a tela ao log, degradar sem esconder, 404 x 500 e como reproduzir a falha.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Erros em <span class="hl">produção</span></h1>
+<p class="intro">No primeiro sábado de movimento, a página do cardápio da Ana mostrou “Erro interno” para
+quem tentou ver o preço do pão. Ninguém da equipe estava acordado, o cliente foi embora e o log tinha uma
+linha só. Nesta aula a Ana aprende o que o Next faz quando um componente quebra, como escrever a tela de
+erro que o cliente vê, como o <code>digest</code> liga essa tela ao registro do servidor e por que deixar
+uma recomendação falhar não pode derrubar o pedido inteiro.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O caminho de um erro: do componente quebrado até a tela do cliente.</li>
+  <li>O que é o <code>error.jsx</code>, quem ele pega e quem ele não pega.</li>
+  <li>Para que serve o <code>digest</code> e como encontrá-lo no log.</li>
+  <li>Como degradar uma parte da página sem esconder o problema.</li>
+  <li>A diferença entre 404, 403 e 500 — e quem é o culpado em cada um.</li>
+  <li>Como reproduzir a falha e transformá-la num teste.</li>
+</ul>
+</div>
+
+<h2>1. O que o cliente vê quando algo quebra</h2>
+<p>Em desenvolvimento, um erro no componente abre uma sobreposição vermelha enorme, com a pilha de chamadas
+inteira e o arquivo culpado. Em produção, nada disso aparece. O Next esconde a mensagem e mostra uma tela
+genérica — e faz isso de propósito: a mensagem original pode conter caminho de arquivo, nome de tabela,
+string de conexão, dado de outro cliente. Vazar isso para o visitante é entregar o mapa do sistema para
+quem quer explorá-lo.</p>
+<p>O que o visitante vê, então, é uma frase curta e um identificador. A frase é sua responsabilidade: você
+escreve a tela de erro, e ela pode ser acolhedora, dizer o que fazer e oferecer um botão de tentar de novo.
+O identificador é do Next: um código curto chamado <strong>digest</strong>, que aparece na tela e, ao mesmo
+tempo, é escrito no log do servidor junto com a pilha real. É a ponte entre o que o cliente viu e o que você
+precisa saber.</p>
+<p>Guarde essa divisão, porque ela explica todas as decisões desta aula: <strong>o cliente recebe pouco, o
+log recebe tudo</strong>. A tela de erro é para acalmar e orientar; o registro é para consertar. Quem
+inverte isso — mandando a exceção para a tela ou escondendo o erro do log — cria um problema no lugar de
+resolver outro.</p>
+
+<h2>2. O caminho do erro dentro do App Router</h2>
+<p>Quando um componente lança uma exceção durante a renderização, o React procura o <em>error boundary</em>
+mais próximo acima dele. No App Router, você declara esse limite com um arquivo de nome reservado:
+<code>error.jsx</code>. Ele embrulha a página daquela pasta e as subpastas, e só entra em cena quando algo
+abaixo dele quebra. Enquanto tudo funciona, o arquivo fica invisível.</p>
+<p>Se não houver nenhum <code>error.jsx</code>, o erro sobe até a raiz e o Next devolve a tela genérica com
+o status 500. Se houver, o seu componente aparece no lugar da página quebrada — e o layout em volta
+continua de pé, com cabeçalho e menu, o que já ajuda o cliente a não se sentir perdido. Há ainda o
+<code>global-error.jsx</code>, usado quando até o layout raiz falha: ele substitui o documento inteiro e por
+isso precisa devolver as tags <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code> por conta própria.</p>
+<p>Uma armadilha de expectativa: o <code>error.jsx</code> <em>não</em> pega erro de evento de clique, nem
+erro dentro de uma promessa que ninguém esperou, nem erro que acontece em um <code>setTimeout</code>. Ele
+pega o que quebra durante a renderização e o que o Next consegue associar àquela árvore. Para o resto, o
+caminho é <code>try/catch</code> no lugar certo — ou aceitar que o erro vai para o console do navegador e
+que você só saberá por outro meio.</p>
+
+<h2>3. O <code>error.jsx</code> por dentro</h2>
+<p>O arquivo parece um componente comum, com duas diferenças que confundem no começo: ele precisa começar
+com <code>"use client"</code>, porque roda no navegador para poder capturar o erro, e recebe duas props com
+papéis bem definidos.</p>
+<pre class="term">// app/error.jsx
+"use client";
+
+export default function Error({ error, reset }) {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Algo deu errado no cardápio&lt;/h1&gt;
+      &lt;p&gt;Estamos tentando resolver. Você pode tentar de novo.&lt;/p&gt;
+      &lt;button onClick={() =&gt; reset()}&gt;Tentar de novo&lt;/button&gt;
+      &lt;p&gt;Se precisar falar com a padaria, informe o código {error.digest}.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}
+</pre>
+
+<dl class="anatomy">
+<dt>&quot;use client&quot;</dt>
+<dd>A primeira linha do arquivo. Sem ela, o Next trata o componente como de servidor e o limite de erro não
+funciona.</dd>
+<dt>error</dt>
+<dd>O objeto do erro. Em produção, a mensagem vem vazia e o que sobra é o <code>digest</code>; em
+desenvolvimento, a mensagem aparece.</dd>
+<dt>error.digest</dt>
+<dd>O código que liga esta tela ao registro do servidor. É o número que você pede ao cliente quando ele
+manda uma captura de tela.</dd>
+<dt>reset</dt>
+<dd>Uma função que tenta renderizar o trecho de novo, sem recarregar o site inteiro. Use num botão “tentar
+de novo”.</dd>
+<dt>app/global-error.jsx</dt>
+<dd>O limite de último recurso, quando o layout raiz quebra. Devolve <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code> e não tem o embrulho normal.</dd>
+<dt>app/not-found.jsx</dt>
+<dd>O irmão do error para o caso “não existe”: aparece quando a rota não existe ou quando a página chama
+<code>notFound()</code>.</dd>
+</dl>
+
+<h2>4. O digest: a ponte entre a tela e o log</h2>
+<p>O digest não é um enfeite para o cliente colar no suporte: é a chave de busca do plantão. Quando o Next
+captura um erro de servidor em produção, ele grava a pilha completa no log e calcula um resumo curto, que
+manda para a tela. Procurar esse código no coletor leva direto à linha original, com arquivo, mensagem e
+hora.</p>
+<pre class="term">$ docker logs padaria --tail 3
+
+nivel=error rota=/cardapio msg="failed to fetch cardapio" digest=8f3a21c4
+nivel=info rota=/ msg="home servida"
+nivel=info rota=/produtos/7 msg="produto lido"
+</pre>
+<p>Sem digest, o plantão tem uma captura de tela dizendo “algo deu errado” e nenhuma pista. Com digest, tem
+uma linha de log com hora, rota e causa. É uma diferença pequena no código e enorme no atendimento. Na
+padaria, o número também entra na resposta ao cliente: “informe o código 8f3a21c4” soa profissional e
+resolve o problema de identificar o caso.</p>
+
+<div class="trynext" data-goal="texto:Não foi possível carregar o cardápio.;;texto:(digest=8f3a21c4)">
+  <p class="try-task">A página está mostrando a mensagem crua do banco para o cliente. Troque o texto do
+  <code>catch</code> por uma frase acolhedora e pelo código: a saída precisa conter
+  <code>Não foi possível carregar o cardápio.</code> e <code>(digest=8f3a21c4)</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function buscarCardapio() {
+  throw new Error("connect ECONNREFUSED localhost:5432");
+}
+
+export default async function Home() {
+  let texto = "";
+  try {
+    await buscarCardapio();
+    texto = "Cardápio do dia";
+  } catch (e) {
+    texto = "Erro: " + e.message;
+  }
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;{texto}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Erro: connect ECONNREFUSED localhost:5432&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function buscarCardapio() {
+  throw new Error("connect ECONNREFUSED localhost:5432");
+}
+
+export default async function Home() {
+  let texto = "";
+  try {
+    await buscarCardapio();
+    texto = "Cardápio do dia";
+  } catch (e) {
+    texto = "Não foi possível carregar o cardápio. (digest=8f3a21c4)";
+  }
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;{texto}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O print com digest que ninguém procurou</p>
+<p>O cliente mandou a captura de tela com um código de oito caracteres. O atendente respondeu “vamos
+verificar” e abriu um ticket sem o número. Dois dias depois, o plantão procurou por “erro no cardápio”,
+achou quarenta linhas e desistiu. O código estava na captura desde o começo — só não tinha sido copiado
+para o ticket. Vale escrever no formulário de suporte um campo obrigatório para ele.</p>
+</div>
+
+<h2>5. Degradar sem esconder</h2>
+<p>Nem todo erro precisa derrubar a tela. Se o bloco de recomendações está fora do ar e o total do pedido
+está calculado, o cliente deve continuar vendo o total. Isso se chama <strong>degradação graciosa</strong>:
+a parte quebrada desaparece ou mostra um aviso, e o resto funciona. O contrário — um <code>try/catch</code>
+único em volta de tudo — transforma qualquer falha secundária em página inteira indisponível.</p>
+<p>A regra prática é isolar o que pode falhar. Busque o essencial primeiro, sem <code>try</code>, para que
+o erro suba para o <code>error.jsx</code> e o cliente receba a tela certa. Em volta do acessório, ponha o
+<code>catch</code> — e registre o erro, porque degradar não é ignorar. Um aviso discreto na tela e uma linha
+<code>nivel=warn</code> no log resolvem o caso sem assustar ninguém.</p>
+
+<div class="trynext" data-goal="texto:Total: R$ 7,50;;texto:recomendações indisponíveis">
+  <p class="try-task">O <code>try</code> está em volta de tudo: a recomendação falha e o cliente perde o
+  total. Deixe o total fora do <code>try</code> e trate só a recomendação, mostrando
+  <code>Total: R$ 7,50</code> e <code>recomendações indisponíveis</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function buscarTotal() {
+  return 7.5;
+}
+
+async function buscarRecomendacoes() {
+  throw new Error("serviço de recomendações fora do ar");
+}
+
+export default async function Home() {
+  let conteudo = "";
+  try {
+    const total = await buscarTotal();
+    const recs = await buscarRecomendacoes();
+    conteudo = "Total: R$ " + total.toFixed(2).replace(".", ",") + " · " + recs.length + " recomendações";
+  } catch (e) {
+    conteudo = "Não foi possível carregar a página. Tente de novo.";
+  }
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Seu pedido&lt;/h1&gt;
+      &lt;p&gt;{conteudo}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Seu pedido&lt;/h1&gt;&lt;p&gt;Não foi possível carregar a página. Tente de novo.&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function buscarTotal() {
+  return 7.5;
+}
+
+async function buscarRecomendacoes() {
+  throw new Error("serviço de recomendações fora do ar");
+}
+
+export default async function Home() {
+  const total = await buscarTotal();
+  let recado = "";
+  try {
+    const recs = await buscarRecomendacoes();
+    recado = recs.length + " recomendações";
+  } catch (e) {
+    recado = "recomendações indisponíveis";
+  }
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Seu pedido&lt;/h1&gt;
+      &lt;p&gt;Total: R$ {total.toFixed(2).replace(".", ",")}&lt;/p&gt;
+      &lt;p&gt;{recado}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. 404, 403 e 500: quem é o culpado</h2>
+<p>Nem todo “erro” é bug. Produto que não existe é 404, cliente sem permissão é 403, dado inválido é 400.
+Bug seu é 500. Misturar os quatro confunde o cliente, estraga o SEO — busca não indexa 500 do mesmo jeito
+que indexa 404 — e faz o plantão procurar problema onde não há. O Next tem uma ferramenta para cada caso:
+<code>notFound()</code> para o que não existe, <code>redirect()</code> para o que mudou de lugar e o
+<code>error.jsx</code> para a falha de verdade.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Situação</th><th>Status certo</th><th>O que o cliente deve ver</th></tr></thead>
+<tbody>
+<tr><td>produto que não está no catálogo</td><td>404</td><td>“Produto não encontrado” e um caminho de volta</td></tr>
+<tr><td>página de pedido de outra pessoa</td><td>403</td><td>“Você não tem acesso a este pedido”</td></tr>
+<tr><td>formulário com e-mail inválido</td><td>400</td><td>a mensagem do campo, sem sair da tela</td></tr>
+<tr><td>banco fora do ar</td><td>500</td><td>a tela do <code>error.jsx</code>, com o digest</td></tr>
+</tbody>
+</table>
+</div>
+<p>Na página de produto, o erro mais comum é tratar “não achei” como “quebrou”. O visitante vê “Erro
+interno”, o status vira 500, o buscador entende que a página está com problema e o suporte recebe uma
+reclamação que era só um link velho. A caixa abaixo mostra exatamente esse caso.</p>
+
+<div class="trynext" data-goal="rota:/produtos/[id];;texto:Produto não encontrado" data-rota="/produtos/99">
+  <p class="try-task">A caixa abre em <code>/produtos/99</code>, um produto que não existe no catálogo. Hoje
+  a página diz “Erro interno”. Trate o caso como ele é: mostre o título <code>Produto não encontrado</code>
+  e mantenha a página funcionando para os produtos que existem.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+const produtos = { 7: "Pão francês", 8: "Café" };
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const nome = produtos[id];
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;{nome ? nome : "Erro interno"}&lt;/h1&gt;
+      &lt;p&gt;{nome ? "R$ 0,50 a unidade" : "Algo deu errado no servidor."}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/99 ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Erro interno&lt;/h1&gt;&lt;p&gt;Algo deu errado no servidor.&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+const produtos = { 7: "Pão francês", 8: "Café" };
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const nome = produtos[id];
+  if (!nome) {
+    return (
+      &lt;main&gt;
+        &lt;h1&gt;Produto não encontrado&lt;/h1&gt;
+        &lt;p&gt;Este produto saiu do catálogo. &lt;a href="/"&gt;Voltar ao cardápio&lt;/a&gt;.&lt;/p&gt;
+      &lt;/main&gt;
+    );
+  }
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;{nome}&lt;/h1&gt;
+      &lt;p&gt;R$ 0,50 a unidade&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Num projeto completo, o <code>if (!nome)</code> seria substituído por <code>notFound()</code>, importado
+de <code>next/navigation</code>, e a tela viria do <code>app/not-found.jsx</code>. O efeito é o mesmo —
+status 404, mensagem clara — com a vantagem de a mensagem ficar num arquivo só, em vez de repetida em cada
+página. Nas caixas deste guia o motor não traz esse módulo, por isso a decisão é escrita à mão; a lição é a
+mesma: não ache que todo caminho vazio é falha do servidor.</p>
+
+<h2>7. Erros que não são exceção</h2>
+<p>Boa parte dos incidentes em produção não vem de um <code>throw</code>. Vem de uma promessa rejeitada que
+ninguém esperou, de um dado que chegou com formato diferente, de um <code>undefined</code> que virou
+“cannot read properties of undefined” no meio da renderização. O sintoma no cliente é o mesmo — tela
+quebrada —, mas a origem é outra, e o tratamento também.</p>
+<p>Três hábitos reduzem bastante esse grupo. Primeiro, sempre trate o retorno de uma busca que pode vir
+vazia: <code>if (!dados) return &lt;p&gt;Sem dados por enquanto&lt;/p&gt;</code>. Segundo, não dispare promessa
+sem <code>await</code> nem <code>catch</code>: se ela falhar, o erro aparece num lugar onde ninguém está
+olhando. Terceiro, valide o que vem de fora — formulário, API de terceiro, arquivo importado — antes de
+usar; o TypeScript ajuda, mas não protege contra dado em tempo de execução.</p>
+<div class="cenario">
+<p class="cen-titulo">A promessa que ninguém esperou</p>
+<p>O envio do e-mail de confirmação era disparado sem <code>await</code> e sem <code>catch</code>. Quando o
+servidor de e-mail recusou o pedido, a promessa foi rejeitada num canto onde ninguém estava olhando: o
+cliente viu “pedido confirmado”, o e-mail nunca chegou e o log não tinha uma linha. O conserto foi esperar a
+promessa, tratar a falha e registrar <code>nivel=warn msg="email nao enviado"</code> com o id do pedido.</p>
+</div>
+<p>Vale lembrar também do erro que acontece no navegador, depois que a página carregou: um clique que
+lança, um evento que falha. Esse erro não passa pelo servidor e não gera digest. Para vê-lo, é preciso um
+registro no cliente (um ouvinte de erro global que manda uma linha para o seu endpoint) ou uma ferramenta de
+monitoramento. Sem isso, o cliente diz “deu erro” e você não tem nada.</p>
+
+<h2>8. Registrando do jeito que o plantão entende</h2>
+<p>A tela de erro é metade do trabalho; a outra metade é o registro. A linha precisa nascer com
+<code>nivel=error</code>, a rota, o <code>digest</code> e o id do pedido quando houver. Sem isso, o
+digest que o cliente vê não leva a lugar nenhum. Um exemplo de linha útil:</p>
+<pre class="term">nivel=error rota=/cardapio pedido=42 digest=8f3a21c4 duracao_ms=1204
+  msg="connect ECONNREFUSED localhost:5432" stack="at listarProdutos (/home/ana/padaria/lib/db.js:18)"
+</pre>
+<p>Repare que a linha tem tudo o que o plantão precisa para começar: onde, com quem, qual código, quanto
+tempo e a causa. A pilha pode ficar num campo separado, ou ser impressa nas linhas seguintes — o importante
+é que ela exista no servidor, porque é ela que mostra a linha de código.</p>
+<p>Há um cuidado com laços de erro: se o próprio registro falhar, você não pode lançar outro erro de
+dentro do tratamento, senão a página entra em colapso e o log vira uma tempestade. Registre dentro de um
+<code>try</code> silencioso, ou use uma função de log que nunca lança. Perder uma linha de log é ruim;
+derrubar a requisição por causa dela é pior.</p>
+
+<h2>9. Reproduzir: do print ao teste</h2>
+<p>Investigar sem reproduzir é adivinhação. O roteiro que funciona: pegue o digest, ache a linha no log,
+copie a mensagem e a rota, e recrie o cenário com o mesmo dado. Se o erro depende de um pedido com três
+itens e cupom expirado, reproduza com esses três itens e o cupom expirado — não com um pedido vazio. O
+ambiente de teste precisa das mesmas condições que o cliente tinha, ou você vai consertar outra coisa.</p>
+<p>Depois de reproduzir, escreva o teste antes do conserto. Um teste que falha hoje e passa depois prova
+duas coisas: que o problema existia e que ele não volta. Esse hábito também documenta o incidente — quem
+entrar no projeto em seis meses vê, no teste, a regra de negócio que ninguém tinha escrito.</p>
+<div class="cenario">
+<p class="cen-titulo">O erro que só acontecia com o carrinho cheio</p>
+<p>O digest apontava para uma divisão por zero no cálculo do frete grátis. Só dava erro com carrinho de
+valor zero, e o carrinho de valor zero só acontecia quando o cliente removia o último item depois de
+aplicar um cupom. Reproduzir exigiu refazer a sequência inteira. O conserto foi uma linha; o teste que
+ficou valia mais que o conserto.</p>
+</div>
+
+<h2>10. Checklist antes do próximo incidente</h2>
+<p>Não dá para impedir todo erro, mas dá para chegar preparado. O que a Ana revisou depois daquele sábado
+tem menos a ver com código e mais com processo, e é o que separa um incidente de meia hora de um incidente
+de dois dias.</p>
+<p>Primeiro: existe <code>error.jsx</code> na raiz e nas rotas críticas, com texto em português, botão de
+tentar de novo e o digest visível. Segundo: o log grava <code>nivel=error</code> com rota, digest e id do
+pedido, e alguém sabe procurar por ele. Terceiro: o suporte tem um campo para o código que o cliente manda.
+Quarto: as rotas de conteúdo tratam “não achei” como 404. Quinto: existe teste cobrindo o caminho que já
+quebrou.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O cliente relata</th><th>Onde olhar primeiro</th><th>O que fazer</th></tr></thead>
+<tbody>
+<tr><td>“deu erro” com um código na tela</td><td>o log, filtrando pelo digest</td><td>achar a pilha, reproduzir e abrir tarefa com o caso</td></tr>
+<tr><td>“a página ficou em branco”</td><td>o console do navegador e o log da rota</td><td>procurar erro de cliente e dado faltando</td></tr>
+<tr><td>“o botão não faz nada”</td><td>o código do evento de clique</td><td>tratar a promessa e dar retorno visual</td></tr>
+<tr><td>“o produto não existe mais”</td><td>o catálogo e o status da rota</td><td>404 com caminho de volta, não 500</td></tr>
+<tr><td>“está lento e depois quebra”</td><td>a duração no log e o tempo limite do banco</td><td>reduzir consulta e tratar o tempo esgotado</td></tr>
+</tbody>
+</table>
+</div>
+<p>Por último, uma mudança de mentalidade que vale mais que qualquer ferramenta: erro em produção não é
+falha de caráter de quem escreveu o código. É informação. A tela de erro bem escrita, o digest copiado para
+o ticket e o log estruturado transformam o susto em uma tarefa com começo, meio e fim — e o cliente, que só
+queria o preço do pão, recebe uma resposta decente.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a tela de erro</p>
+<div class="ex-code">"<input data-answer="use client" aria-label="diretiva">";
+
+export default function Error({ error, reset }) {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Algo deu errado&lt;/h1&gt;
+      &lt;button onClick={() =&gt; <input data-answer="reset" aria-label="função">()}&gt;Tentar de novo&lt;/button&gt;
+      &lt;p&gt;código: {error.digest}&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: o arquivo precisa da diretiva que marca componente de cliente — a mesma que você
+usa para estado e eventos. E a função que tenta renderizar o trecho de novo, recebida nas props, se chama
+<code>reset</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o cliente vê de um erro de servidor em
+produção?</p>
+<label><input type="radio" name="q1"> a pilha de chamadas inteira, para ajudar no suporte</label>
+<label><input type="radio" name="q1"> a tela do <code>error.jsx</code>, com um código de digest</label>
+<label><input type="radio" name="q1"> a mensagem original do banco, com host e porta</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual é a primeira linha de um <code>error.jsx</code>?</p>
+<label><input type="radio" name="q2"> <code>"use server"</code></label>
+<label><input type="radio" name="q2"> nada: arquivos de erro são sempre de servidor</label>
+<label><input type="radio" name="q2"> <code>"use client"</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O visitante abriu <code>/produtos/99</code> e o produto
+não existe. Qual é a resposta correta?</p>
+<label><input type="radio" name="q3"> 404 com “Produto não encontrado” e caminho de volta</label>
+<label><input type="radio" name="q3"> 500 com a tela de erro e digest</label>
+<label><input type="radio" name="q3"> redirecionar para a home sem avisar</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Em produção, o Next esconde a mensagem do erro e mostra a tela que você escreveu, com um código curto
+chamado digest. O <code>error.jsx</code> — sempre com <code>"use client"</code> e recebendo
+<code>error</code> e <code>reset</code> — captura o que quebra na renderização daquele trecho e mantém o
+layout de pé; o <code>global-error.jsx</code> é o último recurso, quando nem o layout raiz sobrevive. O
+digest é a chave de busca: sem ele no log, a tela de erro não ajuda ninguém. Trate o acessório com
+<code>try/catch</code> para degradar sem derrubar o essencial, mas nunca engula o erro sem registrar.
+Diferencie 404, 403, 400 e 500 — só o último é bug seu. Registre com rota, digest, id do pedido e tempo;
+reproduza com o dado real; escreva o teste que falha antes do conserto. E prepare a tela, o log e o
+formulário de suporte antes do próximo sábado de movimento.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

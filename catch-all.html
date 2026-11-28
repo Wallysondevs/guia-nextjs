@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catch-all [...slug] | Guia Next.js</title>
+<meta name="description" content="O catch-all [...slug] no Next.js: capturar vários pedaços do endereço, ler params.slug como lista, comparar com a rota de um parâmetro, a prioridade das rotas e os erros comuns.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Catch-all: <span class="hl">[...slug]</span></h1>
+<p class="intro">O cardápio da padaria da Ana tem seções e subseções: <code>/cardapio/paes/frances</code>,
+<code>/cardapio/doces/bolo-de-fuba</code>, e a lista cresce toda semana. Criar uma pasta para cada nível é
+impossível, e uma pasta com um buraco só resolve metade do problema: <code>[item]</code> pega um pedaço e
+ignora o resto. A resposta do Next é o catch-all — a pasta <code>[...slug]</code>, com três pontos dentro
+dos colchetes — que captura <em>todos</em> os pedaços restantes e entrega uma lista. Nesta aula a Ana
+aprende a ler essa lista, a escolher entre as duas formas de rota dinâmica e a evitar o catch-all que engole
+o site inteiro.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que os três pontos dentro dos colchetes mudam em relação a <code>[slug]</code>.</li>
+  <li>Por que <code>params.slug</code> vira uma lista e como juntar os pedaços na tela.</li>
+  <li>Como decidir entre um parâmetro só e um catch-all.</li>
+  <li>O risco de colocar o catch-all na raiz do site.</li>
+  <li>A regra do último segmento e a ordem de prioridade entre as rotas.</li>
+  <li>Como validar a quantidade de pedaços antes de desenhar a página.</li>
+</ul>
+</div>
+
+<h2>1. Quando um buraco só não basta</h2>
+<p>Na aula de <code>params</code>, a Ana aprendeu que <code>app/paes/[slug]/page.jsx</code> responde a
+<code>/paes/baguete</code> — um buraco, um valor. O cardápio é mais fundo: seções, subseções e, às vezes,
+um terceiro nível com o tipo de preparo. Uma pasta <code>[secao]/[item]</code> resolve dois níveis e trava
+no terceiro. Duas pastas dinâmicas aninhadas funcionam até o limite que você escreveu, e não um nível além.</p>
+<p>O catch-all resolve o problema de forma diferente: em vez de um buraco por nível, um buraco que vale por
+todos os níveis restantes. Você escreve a pasta <code>[...slug]</code> — colchetes com três pontos na frente
+do nome — e ela passa a responder por <code>/cardapio/paes</code>, por
+<code>/cardapio/paes/frances</code> e por <code>/cardapio/paes/frances/integral</code>. Quantos pedaços
+vierem, todos entram numa lista; a página decide o que fazer com eles.</p>
+<p>Vale reparar no que acontece com a leitura: na rota de um parâmetro, <code>params.slug</code> é um texto e
+você usa direto. No catch-all, o mesmo nome carrega uma lista, e cada posição corresponde a um nível do
+endereço. O primeiro item é o pedaço logo depois do prefixo fixo, o segundo é o seguinte, e assim por
+diante. Se a página quer mostrar “paes › frances”, ela está montando uma trilha a partir dessa lista — e
+trilha é exatamente o tipo de coisa que se escreve com <code>join</code>.</p>
+<p>É a diferença entre uma caixa de correio com um escaninho e uma sacola: o escaninho aceita uma carta, a
+sacola aceita quantas você colocar dentro. O preço da flexibilidade é que a página passa a receber tamanhos
+arbitrários — inclusive tamanhos que não fazem sentido — e precisa validar o que recebeu.</p>
+
+<h2>2. A pasta com reticências</h2>
+<p>São quatro peças, e a segunda é a que muda tudo: o nome com três pontos, o parâmetro que vira lista, o
+método para juntar os pedaços e a posição da pasta dentro do endereço. Repare que o nome do parâmetro
+continua sendo o que você escreveu — <code>slug</code> —, sem os pontos e sem os colchetes.</p>
+
+<dl class="anatomy">
+<dt>app/cardapio/[...slug]/</dt>
+<dd>A pasta do catch-all. Os três pontos dizem “capture um ou mais pedaços daqui para frente”. O
+<code>cardapio</code> na frente é fixo e continua sendo parte do endereço.</dd>
+<dt>params.slug</dt>
+<dd>Chega como <strong>lista de textos</strong>: <code>["paes", "frances"]</code>. Nunca como texto
+único, mesmo quando só um pedaço foi capturado.</dd>
+<dt>slug.join(" / ")</dt>
+<dd>O jeito de transformar a lista numa frase legível. Sem isso, o JSX desenha os itens colados, sem
+separador.</dd>
+<dt>page.jsx</dt>
+<dd>O arquivo da tela. O componente recebe <code>params</code> como promessa, igual a qualquer rota
+dinâmica, e lê com <code>await</code>.</dd>
+</dl>
+
+<p>O prefixo fixo merece atenção porque é ele que separa uma decisão boa de um acidente. Em
+<code>app/cardapio/[...slug]</code>, o endereço só é capturado quando começa com <code>/cardapio/</code>. O
+resto do site continua com as suas rotas normais: a home, a página de contato, a lista de pães. Já em
+<code>app/[...slug]</code>, a captura vale para qualquer endereço do site, e a única coisa que impede um
+desastre é a prioridade das rotas — assunto da seção 8. Sempre que você criar um catch-all, pergunte em voz
+alta qual é o prefixo fixo dele. Se a resposta for “nenhum”, pense duas vezes.</p>
+<p>Um detalhe de nomenclatura que confunde no começo: <code>slug</code> é só um nome. Você poderia chamar a
+pasta de <code>[...caminho]</code>, <code>[...partes]</code> ou <code>[...resto]</code>, e a chave do objeto
+acompanharia. O guia usa <code>slug</code> porque é o nome tradicional, herdado dos blogs, onde o endereço
+de um post é o seu “slug”. Não há nada de especial na palavra.</p>
+
+<h2>3. <code>params.slug</code> é uma lista</h2>
+<p>Este é o erro que trava muita gente: a página tenta usar <code>slug</code> como texto e recebe algo que
+se desenha de forma estranha. Em JSX, uma lista de textos é renderizada item por item, colada, sem
+separador. O resultado para <code>["paes", "frances"]</code> é <code>paesfrances</code> — uma palavra
+inexistente, sem erro no console e sem pista nenhuma.</p>
+<p>Há um atalho útil quando a profundidade é conhecida: desestruturar a lista.
+<code>const [secao, item] = slug;</code> coloca o primeiro pedaço em <code>secao</code> e o segundo em
+<code>item</code>, e deixa os demais de fora. Funciona bem quando a rota aceita no máximo dois níveis e
+você quer nomear as partes. Só cuidado para não usar esse atalho sem validar: numa lista de um item,
+<code>item</code> fica <code>undefined</code> — e o JSX mostra um buraco.</p>
+<p>O conserto é escolher como apresentar: <code>join(" / ")</code> para uma trilha,
+<code>join(" › ")</code> para um caminho, <code>map</code> para uma lista de etiquetas, ou
+<code>slug[slug.length - 1]</code> quando você só quer o último pedaço. Todas as operações de array valem,
+porque é um array de verdade: <code>length</code>, <code>filter</code>, <code>slice</code>,
+<code>includes</code>. Vale conferir o tipo com <code>Array.isArray(slug)</code> quando a dúvida bater.</p>
+
+<div class="trynext" data-goal="texto:Seção: paes / frances" data-rota="/cardapio/paes/frances">
+  <p class="try-task">A página desenha os pedaços colados — <code>paesfrances</code>. Junte o array com
+  separador e faça a caixa escrever <code>Seção: paes / frances</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/[...slug]/page.jsx
+export default async function Secao({ params }) {
+  const { slug } = await params;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Seção: {slug}&lt;/h1&gt;
+      &lt;p&gt;{slug.length} pedaço(s) no endereço.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /cardapio/[...slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /cardapio/paes/frances ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Seção: paesfrances&lt;/h1&gt;&lt;p&gt;2 pedaço(s) no endereço.&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/[...slug]/page.jsx
+export default async function Secao({ params }) {
+  const { slug } = await params;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Seção: {slug.join(" / ")}&lt;/h1&gt;
+      &lt;p&gt;{slug.length} pedaço(s) no endereço.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>slug.length</code> continua funcionando nas duas versões, porque array tem comprimento nas duas.
+Já <code>slug.toUpperCase()</code> funcionaria só em texto: numa lista, o método não existe e a página
+estoura com “slug.toUpperCase is not a function”. Quando esse erro aparecer, você já sabe o diagnóstico:
+alguma coisa ali é array onde o código esperava texto.</p>
+
+<h2>4. A mesma rota com um parâmetro só</h2>
+<p>Antes de adotar o catch-all, vale comparar com a rota de um parâmetro. As duas capturam endereços, e a
+diferença não é de estilo: é de contrato. <code>[item]</code> promete exatamente um pedaço; se vierem dois,
+o endereço não casa com essa rota. <code>[...slug]</code> promete um ou mais, e aceita qualquer
+profundidade.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pasta</th><th>Casa com</th><th>Não casa com</th><th>Valor em <code>params</code></th></tr></thead>
+<tbody>
+<tr><td><code>[item]</code></td><td><code>/cardapio/paes</code></td><td><code>/cardapio/paes/frances</code></td><td><code>{ item: "paes" }</code></td></tr>
+<tr><td><code>[...slug]</code></td><td><code>/cardapio/paes</code> e <code>/cardapio/paes/frances</code></td><td><code>/cardapio</code></td><td><code>{ slug: ["paes", "frances"] }</code></td></tr>
+<tr><td><code>[[...slug]]</code></td><td>os dois acima e também <code>/cardapio</code></td><td>nada, dentro do prefixo</td><td><code>{ slug: [...] }</code> ou <code>undefined</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Na caixa abaixo, a pasta é <code>[item]</code> e o endereço tem dois pedaços. O Next não encontra rota
+para o caminho completo: a página que abre é a de um pedaço só, e o segundo valor desaparece sem aviso. É o
+sintoma clássico de quem escolheu a rota errada — a tela abre, o conteúdo está incompleto.</p>
+
+<div class="trynext" data-goal="rota:/cardapio/[...slug];;texto:Seção: paes / frances" data-rota="/cardapio/paes/frances">
+  <p class="try-task">A pasta é <code>[item]</code> e só pega o primeiro pedaço. Transforme a rota em
+  catch-all e faça a página mostrar <code>Seção: paes / frances</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/[item]/page.jsx
+export default async function Secao({ params }) {
+  const { item } = await params;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Item: {item}&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /cardapio/[item]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /cardapio/paes/frances ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Item: paes&lt;/h1&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/[...slug]/page.jsx
+export default async function Secao({ params }) {
+  const { slug } = await params;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Seção: {slug.join(" / ")}&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare que a mudança é de <em>endereço</em>, não de conteúdo: o arquivo mudou de pasta e de nome de
+parâmetro, e a página passou a trabalhar com lista. Na tabela de rotas do build, a diferença é visível:
+<code>/cardapio/[item]</code> vira <code>/cardapio/[...slug]</code>. Quando a rota errada está no ar, o
+sintoma é sempre o mesmo — um endereço profundo cai na página rasa e mostra só o primeiro pedaço.</p>
+
+<h2>5. O que o catch-all captura, na prática</h2>
+<p>Vale ter clareza sobre os limites. O catch-all da pasta <code>cardapio</code> responde a tudo que começa
+com <code>/cardapio/</code> e tem pelo menos um pedaço depois. O endereço <code>/cardapio</code> sozinho
+<em>não</em> casa: os três pontos capturam <strong>um ou mais</strong> pedaços, nunca zero. Para aceitar
+também o endereço sem nada, existe o catch-all opcional, com dois pares de colchetes
+(<code>[[...slug]]</code>), que é assunto da próxima aula.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Endereço</th><th>Resultado com <code>app/cardapio/[...slug]</code></th><th>Valor de <code>params.slug</code></th></tr></thead>
+<tbody>
+<tr><td><code>/cardapio</code></td><td>404 (ou a página de <code>app/cardapio/page.jsx</code>, se existir)</td><td>não chega</td></tr>
+<tr><td><code>/cardapio/paes</code></td><td>a página do catch-all</td><td><code>["paes"]</code></td></tr>
+<tr><td><code>/cardapio/paes/frances</code></td><td>a página do catch-all</td><td><code>["paes", "frances"]</code></td></tr>
+<tr><td><code>/cardapio/paes/frances/integral</code></td><td>a página do catch-all</td><td><code>["paes", "frances", "integral"]</code></td></tr>
+<tr><td><code>/cardapio/paes?ordem=preco</code></td><td>a página do catch-all, com consulta</td><td><code>["paes"]</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>A última linha lembra que caminho e consulta convivem: o catch-all cuida dos pedaços do caminho, e o
+<code>searchParams</code> cuida do que vem depois da interrogação. Nada de um vaza para o outro.</p>
+
+<h2>6. Quantos pedaços vieram? Valide antes de desenhar</h2>
+<p>Como o catch-all aceita qualquer profundidade, a página recebe coisas que talvez não existam no seu
+cardápio. <code>/cardapio/paes/frances/extra/inventado</code> é um endereço tecnicamente válido, e o Next vai
+chamar o seu componente com uma lista de quatro itens. Cabe a você decidir o que fazer: mostrar tudo,
+ignorar o excesso ou responder 404.</p>
+<p>A validação é simples e deve vir antes de qualquer consulta de dados: confira o tamanho, confira se os
+valores pertencem às listas conhecidas, e só então renderize. No projeto de verdade, o caminho errado
+termina em <code>notFound()</code>, que mostra a página 404 do Next. Aqui na caixa, o mesmo teste termina
+numa frase — a lógica é idêntica, muda só a forma de avisar.</p>
+
+<div class="trynext" data-goal="texto:Endereço não encontrado" data-rota="/cardapio/paes/frances/extra">
+  <p class="try-task">O endereço tem três pedaços, mas o cardápio só admite dois. Recuse o caminho longo e
+  faça a caixa escrever <code>Endereço não encontrado</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/[...slug]/page.jsx
+export default async function Secao({ params }) {
+  const { slug } = await params;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Seção: {slug.join(" / ")}&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /cardapio/[...slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /cardapio/paes/frances/extra ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Seção: paes / frances / extra&lt;/h1&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/[...slug]/page.jsx
+export default async function Secao({ params }) {
+  const { slug } = await params;
+  const partes = slug.filter(Boolean);
+  if (partes.length &gt; 2) {
+    return &lt;h1&gt;Endereço não encontrado&lt;/h1&gt;;
+  }
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Seção: {partes.join(" / ")}&lt;/h1&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>filter(Boolean)</code> tira pedaços vazios, que aparecem quando alguém escreve uma barra dupla no
+endereço. É um detalhe pequeno que evita um <code>join</code> com buraco no meio. Depois da validação, o
+resto da página pode confiar no formato — e essa confiança é o que deixa o código legível.</p>
+
+<h2>7. O catch-all precisa ser o último segmento</h2>
+<p>Uma regra que não tem exceção: a pasta com três pontos fica na ponta do endereço. Ela captura “tudo
+daqui para frente”, então não existe “para frente” se houver uma pasta comum depois dela — os três pontos
+já consumiram o resto do caminho, e nada sobra para a pasta fixa descrever. Na prática, essa combinação não
+entrega o endereço que você imaginou.</p>
+<p>Se você precisa de um catch-all no meio, o que quer de verdade é outra coisa: uma pasta dinâmica comum
+para o trecho do meio, ou uma reorganização do endereço. Vale desenhar o mapa de endereços no papel antes de
+criar pastas — cinco minutos de desenho economizam uma tarde de erro de configuração.</p>
+<p>Grupos de rota, aquelas pastas entre parênteses como <code>(loja)</code>, não contam como segmento de
+endereço e por isso podem envolver um catch-all sem quebrar a regra. O que não pode é uma pasta comum
+depois dos três pontos. Quando a intenção é “tudo dentro de <code>/cardapio</code>”, o prefixo fica antes:
+<code>app/cardapio/[...slug]</code>. Quando a intenção é “tudo do site”, o catch-all fica na raiz — e aí
+volta o risco de engolir o site inteiro, que você vê na seção 9.</p>
+<p>Outro tropeço de posicionamento: dois catch-all no mesmo nível. Não dá para ter
+<code>app/[...slug]/page.jsx</code> e <code>app/[...outro]/page.jsx</code>: os dois casariam com o mesmo
+endereço, e o Next precisa de uma regra só. Se a intenção é separar por prefixo, use prefixos fixos —
+<code>app/blog/[...slug]</code> e <code>app/cardapio/[...slug]</code> — e a ambiguidade desaparece.</p>
+
+<h2>8. A prioridade entre as rotas</h2>
+<p>Quando duas rotas casam com o mesmo endereço, o Next escolhe pela especificidade: rota estática ganha de
+rota dinâmica, que ganha de catch-all. Isso permite ter uma página especial dentro do território do
+catch-all sem escrever um único <code>if</code>. <code>app/cardapio/promo/page.jsx</code> responde a
+<code>/cardapio/promo</code> mesmo que exista <code>app/cardapio/[...slug]</code> — e o catch-all continua
+atendendo todo o resto.</p>
+<p>Na padaria, é assim que a Ana faz a página da promoção do dia: um arquivo estático, escrito à mão, no
+meio de um cardápio gerado por catch-all. Ela não precisa lembrar de excluir “promo” da lista; a prioridade
+resolve. O que ela <em>precisa</em> lembrar é de não criar duas rotas com a mesma especificidade — aí o
+resultado deixa de ser previsível e o build reclama.</p>
+
+<p>Existe ainda a página 404 do Next, que aparece quando nenhuma rota casa. Ela é o destino natural de um
+endereço inventado e pode ser personalizada com um arquivo <code>not-found.jsx</code> na pasta do
+catch-all. Com isso, o visitante que chega num endereço profundo e inexistente vê a sua mensagem — “esse
+prato saiu do cardápio” — em vez do 404 genérico, e continua com o menu da padaria por perto.</p>
+
+<h2>9. Os tropeços de todo dia</h2>
+<p>Três erros respondem pela maioria dos problemas com catch-all. Dois são de posicionamento e um é de
+leitura; todos aparecem como “a página abre, mas o conteúdo está errado”.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O catch-all na raiz engole o site</p>
+<p>Você criou <code>app/[...slug]/page.jsx</code> para resolver o cardápio e, sem perceber, deu a essa pasta
+o direito de responder por <em>qualquer</em> endereço de um pedaço ou mais: <code>/sobre</code>,
+<code>/contato</code>, <code>/qualquer-coisa</code>. As páginas reais continuam ganhando pela prioridade,
+mas tudo que não existe passa a abrir a página do catch-all em vez de dar 404. O conserto é sempre o mesmo:
+prefixar a pasta com o endereço que ela deve atender.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Catch-all com uma pasta depois dele</p>
+<p><code>app/cardapio/[...slug]/promo/page.jsx</code> não descreve o endereço que parece descrever: os três
+pontos capturam tudo e não sobra nada para <code>promo</code>. O build não entrega essa rota como você
+espera. Se a intenção era ter uma promoção dentro do cardápio, o caminho é o inverso —
+<code>app/cardapio/promo/page.jsx</code> — e a prioridade faz o resto.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A página tratou a lista como texto</p>
+<p><code>slug.toUpperCase()</code>, <code>slug.startsWith("pa")</code> e
+<code>slug === "paes/frances"</code> falham, porque <code>slug</code> é array. O erro aparece como
+“is not a function” ou como comparação que nunca é verdadeira. Use os métodos de array —
+<code>join</code>, <code>includes</code>, <code>length</code> — e converta com
+<code>slug.join("/")</code> quando precisar de texto.</p>
+</div>
+
+<h2>10. Quando o catch-all é a escolha certa</h2>
+<p>O catch-all brilha quando a profundidade é decidida pelo conteúdo: um blog com categorias e posts, uma
+documentação com seções e páginas, um catálogo com árvore de categorias. Nesses casos, criar pastas por
+nível seria adivinhar o futuro. Ele também é útil como “rede de segurança” dentro de um prefixo conhecido,
+para que endereços antigos não virem 404 seco.</p>
+<p>Ele é má escolha quando a profundidade é fixa e conhecida — aí a rota de um parâmetro é mais honesta e
+mais fácil de validar — e quando você não quer responder por endereços arbitrários. Nesse segundo caso, o
+catch-all vira uma porta aberta: qualquer visitante, qualquer robô, inventa caminhos e sua página tenta
+responder a todos.</p>
+
+<p>Uma consequência prática para os links: quando o endereço vem da lista, junte com barra antes de pôr no
+<code>href</code>. O prefixo <code>/cardapio/</code> mais <code>slug.join("/")</code> produz
+<code>/cardapio/paes/frances</code>, que é o mesmo caminho que o catch-all captura de volta. Escrever a
+lista direto no link gera <code>/cardapio/paes,frances</code> e um 404 na certa — outro lugar onde a lista
+precisa virar texto.</p>
+
+<pre class="term">$ tree app
+
+app
+├── layout.jsx
+├── page.jsx
+└── cardapio
+    ├── promo
+    │   └── page.jsx
+    └── [...slug]
+        └── page.jsx
+</pre>
+
+<p>O <code>tree</code> é o mapa do site em forma de desenho, e vale rodá-lo sempre que criar uma pasta com
+colchetes: é o jeito mais rápido de ver se o catch-all ficou na ponta e se não há dois disputando o mesmo
+território. No exemplo acima, <code>promo</code> é estático e ganha do catch-all; o resto do cardápio vem da
+pasta com três pontos.</p>
+
+<pre class="term">$ npm run build
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /cardapio/promo
+├ ƒ /cardapio/[...slug]
+└ ƒ /paes/[slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+
+<p>A tabela mostra as duas rotas dinâmicas convivendo: <code>/paes/[slug]</code>, de um parâmetro, e
+<code>/cardapio/[...slug]</code>, de profundidade livre. Cada uma responde no seu território, e o símbolo
+<code>ƒ</code> aparece nas duas porque as duas dependem do endereço para montar o HTML.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Leia a lista do catch-all</p>
+<div class="ex-code">export default async function Secao({ params }) {
+  const { <input data-answer="slug"> } = await params;
+  return &lt;h1&gt;{<input data-answer="slug">.join(" / ")}&lt;/h1&gt;;
+}</div>
+<p class="ex-dica">Dica: é o nome que está entre colchetes na pasta, sem os três pontos. Nas duas lacunas vai
+o mesmo nome — a segunda mostra o método que transforma a lista numa trilha legível.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual é o valor de <code>params.slug</code> em
+<code>/cardapio/paes/frances</code> com a pasta <code>[...slug]</code>?</p>
+<label><input type="radio" name="q1"> o texto <code>"paes/frances"</code></label>
+<label><input type="radio" name="q1"> a lista <code>["paes", "frances"]</code></label>
+<label><input type="radio" name="q1"> o objeto <code>{ paes: "frances" }</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. A pasta é <code>app/cardapio/[...slug]</code>. Qual
+endereço <strong>não</strong> é atendido por ela?</p>
+<label><input type="radio" name="q2"> <code>/cardapio/paes</code></label>
+<label><input type="radio" name="q2"> <code>/cardapio/paes/frances/integral</code></label>
+<label><input type="radio" name="q2"> <code>/cardapio</code>, sem nada depois</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Existe <code>app/cardapio/[...slug]</code> e você cria
+<code>app/cardapio/promo/page.jsx</code>. O que abre em <code>/cardapio/promo</code>?</p>
+<label><input type="radio" name="q3"> a página estática da promo, que tem prioridade</label>
+<label><input type="radio" name="q3"> o catch-all, porque ele veio primeiro</label>
+<label><input type="radio" name="q3"> um erro de rotas ambíguas no build</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O catch-all é a pasta com três pontos dentro dos colchetes: <code>[...slug]</code> captura um ou mais
+pedaços do endereço e entrega <code>params.slug</code> como <strong>lista</strong> — nunca como texto. Para
+mostrar, junte com <code>join</code> ou percorra com <code>map</code>; para validar, confira
+<code>length</code> e os valores antes de desenhar. Ele precisa ser o último segmento do caminho e não
+aceita o endereço sem nenhum pedaço depois do prefixo. Na disputa por um endereço, rota estática vence
+dinâmica, que vence catch-all, o que permite uma página especial dentro do território capturado. E o risco mora no
+posicionamento: na raiz, <code>app/[...slug]</code> responde por tudo — prefixe sempre com o endereço que a pasta deve
+atender. Na próxima aula a Ana conhece a variante que aceita também o endereço vazio:
+<code>[[...slug]]</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

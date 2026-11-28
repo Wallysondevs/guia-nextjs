@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotas paralelas | Guia Next.js</title>
+<meta name="description" content="Rotas paralelas no Next.js: pastas com arroba viram slots recebidos pelo layout, children é só um deles, default.jsx cobre o vazio e a URL não muda. Exemplos na padaria.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Rotas <span class="hl">paralelas</span></h1>
+<p class="intro">A Ana quer que a ficha do pão apareça por cima da lista, sem que a lista desapareça — duas
+telas ao mesmo tempo, no mesmo endereço. Em vez de encher a página de condicionais, o App Router permite
+dividir a tela em <strong>slots</strong>: pastas com arroba no nome (<code>@modal</code>,
+<code>@carrinho</code>) que o layout recebe como props e desenha onde quiser. Nesta aula a Ana aprende a
+criar slots, a entender que <code>children</code> é só o primeiro deles, a decidir onde cada um aparece e a
+cobrir o caso em que o slot não tem nada para mostrar.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um slot, a pasta com arroba e por que ele não muda a URL.</li>
+  <li>Como o layout recebe <code>children</code> e os slots na mesma chamada.</li>
+  <li>Que a posição do slot no layout é a posição do conteúdo na tela.</li>
+  <li>Para que serve o <code>default.jsx</code> dentro de um slot.</li>
+  <li>Como cada slot tem seu próprio <code>loading.jsx</code> e <code>error.jsx</code>.</li>
+  <li>Quando vale usar rotas paralelas e quando elas só complicam.</li>
+</ul>
+</div>
+
+<h2>1. Duas telas ao mesmo tempo</h2>
+<p>Até aqui, cada endereço produzia uma tela que cabia dentro de uma moldura. A lista de pães em
+<code>/paes</code> e a ficha em <code>/paes/baguete</code> são páginas inteiras: uma substitui a outra. Mas
+existe um padrão de interface que não cabe nessa regra — a lista continua visível e a ficha aparece por
+cima, como uma janela. O usuário vê as duas coisas ao mesmo tempo, e ao fechar a janela volta para a lista
+sem recarregar.</p>
+<p>Um jeito de fazer isso é encher a página de condicionais: “se houver um pão selecionado, mostre a ficha;
+senão, não mostre”. Funciona, e é o que muita gente faz. O problema aparece quando a tela tem dois ou três
+desses pedaços independentes — a ficha, o carrinho, as notificações — e cada um precisa do seu estado, do
+seu carregamento e do seu erro. O arquivo vira uma árvore de <code>if</code> e o resto do time evita
+mexer.</p>
+<p>Rotas paralelas resolvem o mesmo problema pela estrutura de pastas. Você divide a tela em
+<em>regiões nomeadas</em>, cada uma com a sua própria pasta, e o layout monta o arranjo. Cada região carrega
+no seu ritmo, tem o seu <code>loading</code> e o seu tratamento de erro, e nenhuma delas precisa saber das
+outras. É a diferença entre um cômodo único com biombos e uma casa com paredes: cada parte é independente e
+o desenho geral está no projeto.</p>
+
+<h2>2. O slot com arroba</h2>
+<p>Um slot é uma pasta cujo nome começa com <code>@</code>. O nome depois da arroba é o nome da prop que o
+layout vai receber. Em <code>app/@modal</code>, o layout daquele nível recebe a prop
+<code>modal</code>; em <code>app/@carrinho</code>, recebe <code>carrinho</code>. O conteúdo do slot é
+escrito em arquivos normais — <code>page.jsx</code>, <code>layout.jsx</code>, <code>default.jsx</code> —,
+como se fosse uma pasta comum.</p>
+
+<dl class="anatomy">
+<dt>app/@modal/</dt>
+<dd>A pasta do slot. A arroba marca o nome como slot; <code>modal</code> é o nome da prop que o layout
+recebe. Não vira endereço.</dd>
+<dt>app/@modal/page.jsx</dt>
+<dd>A tela daquele slot. É renderizada quando o layout recebe o slot, não quando alguém visita
+<code>/@modal</code>.</dd>
+<dt>app/@modal/default.jsx</dt>
+<dd>O que o slot mostra quando não há página correspondente no pedido. Sem esse arquivo, um recarregamento
+pode mostrar um buraco.</dd>
+<dt>app/layout.jsx</dt>
+<dd>Quem recebe tudo: <code>{children}</code> mais uma prop por slot. O layout decide a ordem e o
+posicionamento.</dd>
+</dl>
+
+<p>Uma observação sobre as caixas desta aula: o motor que roda os exemplos lê os arquivos pelo caminho e não
+aceita <code>@</code> no nome. Por isso, nos exemplos, o slot aparece como um componente definido no próprio
+arquivo — o mesmo componente que, no projeto de verdade, moraria em <code>app/@modal/page.jsx</code>. A
+ideia a observar é sempre a mesma: um espaço reservado que chega ao layout e é desenhado por ele.</p>
+
+<h2>3. O layout recebe cada slot como prop</h2>
+<p>Quem monta a tela é o <code>layout.jsx</code> do mesmo nível. Ele recebe uma prop por slot, além de
+<code>children</code>, e o valor de cada prop é JSX pronto — a página daquele slot já renderizada. O layout
+não precisa importar nada nem buscar dados: só escolhe onde encaixar cada pedaço.</p>
+<p>O erro mais comum é esquecer de encaixar. A pasta existe, a página do slot está escrita, o build passa, e
+nada aparece na tela. Motivo: o layout recebeu a prop e não a usou. É um erro silencioso, do mesmo tipo que
+já apareceu nas aulas anteriores — a informação chegou, mas ninguém a desenhou.</p>
+
+<div class="trynext" data-goal="texto:Ficha do pão francês" data-rota="/painel">
+  <p class="try-task">O layout recebe o slot <code>modal</code> e não o desenha. Encaixe
+  <code>{modal}</code> depois do conteúdo e faça a caixa mostrar <code>Ficha do pão francês</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/painel/layout.jsx
+function Ficha() {
+  return &lt;aside role="dialog"&gt;Ficha do pão francês&lt;/aside&gt;;
+}
+
+export default function LayoutPainel({ children }) {
+  const modal = &lt;Ficha /&gt;;
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Painel da padaria&lt;/h1&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/painel/page.jsx
+export default function Painel() {
+  return &lt;p&gt;12 pães vendidos hoje.&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /painel
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /painel ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Painel da padaria&lt;/h1&gt;&lt;p&gt;12 pães vendidos hoje.&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/painel/layout.jsx
+function Ficha() {
+  return &lt;aside role="dialog"&gt;Ficha do pão francês&lt;/aside&gt;;
+}
+
+export default function LayoutPainel({ children }) {
+  const modal = &lt;Ficha /&gt;;
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Painel da padaria&lt;/h1&gt;
+      {children}
+      {modal}
+    &lt;/div&gt;
+  );
+}
+
+// app/painel/page.jsx
+export default function Painel() {
+  return &lt;p&gt;12 pães vendidos hoje.&lt;/p&gt;;
+}</pre>
+</div>
+
+<p>Repare que o slot ficou <em>depois</em> do <code>{children}</code>. Essa escolha não é estética: é a
+posição da ficha na tela. Se o slot vier antes, a ficha aparece acima do conteúdo; se vier depois, abaixo.
+Quem decide é o layout, e é por isso que a ordem das props no JSX é uma decisão de design.</p>
+
+<h2>4. <code>children</code> também é um slot</h2>
+<p>Existe uma simetria que ajuda a entender tudo: <code>children</code> é um slot como qualquer outro. A
+diferença é que ele não precisa de arroba, porque é o slot padrão. Quando o Next renderiza
+<code>/painel</code>, ele coloca a página em <code>children</code> e o conteúdo de cada pasta
+<code>@nome</code> na prop <code>nome</code>. O layout recebe o conjunto e monta.</p>
+<p>Entender isso resolve a dúvida “onde eu escrevo o quê”. Conteúdo que muda com o endereço e é o assunto
+principal da tela: <code>page.jsx</code>. Conteúdo que acompanha a tela em qualquer endereço daquele nível:
+slot. E moldura que envolve os dois: o layout, que é o único lugar onde a combinação acontece.</p>
+<p>Na caixa abaixo, a ficha foi colocada dentro do <code>&lt;main&gt;</code>. Ela aparece, mas no lugar
+errado: uma janela dentro do conteúdo se comporta como texto, rola junto com a página e fica presa ao fluxo.
+O trabalho é tirá-la de dentro do conteúdo — mover a linha para depois do fechamento do
+<code>&lt;main&gt;</code>.</p>
+
+<div class="trynext" data-goal="texto:&lt;/main&gt;&lt;aside role=&quot;dialog&quot;&gt;" data-rota="/">
+  <p class="try-task">A ficha está dentro do <code>&lt;main&gt;</code> e deveria vir depois dele, como
+  elemento da página. Mova o slot para fora do conteúdo e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function Lista() {
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;Pão francês&lt;/li&gt;
+      &lt;li&gt;Pão de queijo&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}
+
+function Ficha() {
+  return &lt;aside role="dialog"&gt;Ficha do pão&lt;/aside&gt;;
+}
+
+export default function Page() {
+  const modal = &lt;Ficha /&gt;;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;Lista /&gt;
+      {modal}
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;/ul&gt;&lt;aside role="dialog"&gt;Ficha do pão&lt;/aside&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function Lista() {
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;Pão francês&lt;/li&gt;
+      &lt;li&gt;Pão de queijo&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}
+
+function Ficha() {
+  return &lt;aside role="dialog"&gt;Ficha do pão&lt;/aside&gt;;
+}
+
+export default function Page() {
+  const modal = &lt;Ficha /&gt;;
+  return (
+    &lt;&gt;
+      &lt;main&gt;
+        &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+        &lt;Lista /&gt;
+      &lt;/main&gt;
+      {modal}
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>&lt;&gt;…&lt;/&gt;</code> é um fragmento: um embrulho que não vira tag no HTML e serve para
+devolver duas coisas lado a lado. Sem ele, o JSX não aceita dois elementos como retorno de uma função. Com
+ele, <code>&lt;main&gt;</code> e <code>aside</code> ficam irmãos — e é essa relação que o CSS precisa para
+posicionar a janela sobre a página.</p>
+
+<h2>5. Onde você escreve é onde aparece</h2>
+<p>Vale repetir porque é a lição central: a posição do slot no layout é a posição do conteúdo na tela. Um
+slot escrito no topo aparece no topo; escrito dentro da barra lateral, aparece na barra lateral; escrito
+depois do conteúdo, aparece depois. Não existe mágica de posicionamento do Next — existe JSX e CSS, como em
+qualquer componente.</p>
+<p>Isso dá uma liberdade grande e cobra uma decisão clara. Antes de criar um slot, responda: onde ele vive?
+No caso da padaria, a ficha é uma janela sobre a lista, então vive fora do <code>&lt;main&gt;</code>, como
+último elemento do corpo. O carrinho lateral vive num <code>&lt;aside&gt;</code> ao lado do conteúdo. As
+notificações vivem num canto fixo. Três slots, três posições, todas escritas no layout.</p>
+<p>Há uma armadilha de acessibilidade embutida aqui: uma janela que aparece no DOM precisa se anunciar como
+tal. Use <code>role="dialog"</code>, um título dentro dela e, se for modal de verdade, <code>aria-modal</code>.
+O slot resolve o encaixe; a semântica continua sendo sua responsabilidade.</p>
+
+<h2>6. <code>default.jsx</code>: o que mostrar quando o slot está vazio</h2>
+<p>Um slot nem sempre tem conteúdo. Se a URL atual não corresponde a nenhuma página dentro daquela pasta, o
+Next não tem o que desenhar — e aí entra o <code>default.jsx</code>, o arquivo que responde “nada aberto
+ainda”. Ele é o equivalente do <code>page.jsx</code> para o caso vazio, e serve também para recarregamentos
+diretos, quando o navegador pede a URL sem passar pela navegação que abriu a janela.</p>
+<p>Sem <code>default.jsx</code>, o comportamento em navegação suave pode parecer funcionar e, no
+recarregamento, o slot simplesmente desaparece do layout — ou a página dá 404, dependendo do caso. É o tipo
+de bug que ninguém vê em desenvolvimento e aparece no primeiro dia de produção.</p>
+
+<div class="trynext" data-goal="texto:Nenhuma ficha aberta" data-rota="/">
+  <p class="try-task">Nenhuma ficha está selecionada, então o slot vale <code>null</code> e não desenha
+  nada. Trate o vazio com uma mensagem e faça a caixa escrever <code>Nenhuma ficha aberta</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function Ficha() {
+  return &lt;aside role="dialog"&gt;Ficha do pão&lt;/aside&gt;;
+}
+
+export default function Page() {
+  const aberto = false;
+  const modal = aberto ? &lt;Ficha /&gt; : null;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      {modal}
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function Ficha() {
+  return &lt;aside role="dialog"&gt;Ficha do pão&lt;/aside&gt;;
+}
+
+export default function Page() {
+  const aberto = false;
+  const modal = aberto ? &lt;Ficha /&gt; : &lt;p&gt;Nenhuma ficha aberta&lt;/p&gt;;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      {modal}
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>No projeto real, essa mensagem mora no <code>default.jsx</code> do slot, e não num <code>if</code> da
+página. A diferença é de responsabilidade: o slot é quem sabe que pode estar vazio, então é ele que
+apresenta o vazio. Quando o conteúdo chega, o Next troca o <code>default</code> pela página do slot e o
+layout não precisa saber de nada.</p>
+
+<h2>7. Rotas paralelas não mudam a URL</h2>
+<p>Este é o ponto que mais confunde quem vem de outras arquiteturas: um slot <em>não é</em> um endereço. Não
+existe <code>/@modal</code> no site, e a tabela de rotas do build não lista <code>@modal</code> como página.
+O slot é uma região da tela que aparece junto com o endereço que já existe.</p>
+<p>Consequência prática: você não pode mandar para alguém o link “só da janela”. O que se compartilha é o
+endereço da página, e a janela aparece em cima dela quando a navegação acontece por dentro do site. Se a
+pessoa abrir o mesmo endereço direto no navegador, ela vê a página inteira — e é aí que o
+<code>default.jsx</code> (ou uma rota que mostre a ficha em tela cheia) entra em cena.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Você visitou</th><th>O que o layout recebe</th><th>Endereço na barra</th></tr></thead>
+<tbody>
+<tr><td><code>/painel</code></td><td><code>children</code> com a página, <code>modal</code> com o default</td><td><code>/painel</code></td></tr>
+<tr><td><code>/painel</code> com a janela aberta</td><td><code>children</code> com a página, <code>modal</code> com a ficha</td><td>continua <code>/painel</code></td></tr>
+<tr><td><code>/painel/vendas</code></td><td><code>children</code> com a subpágina, <code>modal</code> com o default</td><td><code>/painel/vendas</code></td></tr>
+<tr><td><code>/@modal</code></td><td>nada: não é um endereço</td><td>404</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Quando você quiser que um endereço abra a janela <em>e</em> que alguém possa compartilhá-lo, o recurso
+seguinte é a rota interceptada — a pasta com parênteses e pontos, como <code>(.)produto/[id]</code> —, que
+mostra a ficha dentro do slot mas mantém o endereço da ficha na barra. Esse é o assunto da próxima aula; a
+base é esta: slot é região, não endereço.</p>
+
+<h2>8. Cada slot tem o seu próprio ciclo</h2>
+<p>Uma das vantagens menos comentadas das rotas paralelas aparece quando as coisas ficam lentas. Cada slot é
+uma árvore independente: pode ter o seu <code>loading.jsx</code>, para mostrar esqueleto enquanto os dados
+não chegam, e o seu <code>error.jsx</code>, para tratar a falha sem derrubar o resto da tela. Se o serviço
+da ficha cair, a lista continua de pé.</p>
+<p>Em rotas comuns, um erro na página leva o bloco inteiro para a tela de erro. Com slots, o
+<code>error.jsx</code> do slot toma conta só daquela região. Para uma padaria que vende o dia inteiro, isso
+é a diferença entre “o site caiu” e “a ficha não carregou agora, tente de novo”.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo dentro do slot</th><th>Quando aparece</th><th>Observação</th></tr></thead>
+<tbody>
+<tr><td><code>page.jsx</code></td><td>quando a URL corresponde àquele slot</td><td>é o conteúdo normal</td></tr>
+<tr><td><code>default.jsx</code></td><td>quando nenhuma página do slot corresponde</td><td>evita buraco no recarregamento</td></tr>
+<tr><td><code>loading.jsx</code></td><td>enquanto o slot carrega</td><td>esqueleto só daquela região</td></tr>
+<tr><td><code>error.jsx</code></td><td>quando o slot falha</td><td>precisa ser Client Component</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Esses arquivos convivem: um slot pode ter os quatro, e cada um cuida do seu momento. O layout, no meio,
+não sabe de nada disso — ele só recebe o slot já resolvido, com esqueleto, conteúdo ou fallback. É a mesma
+divisão de trabalho que você viu em <code>loading.jsx</code> e <code>error.jsx</code> nas aulas do nível 1,
+agora aplicada a uma região em vez de a uma página.</p>
+
+<h2>9. Os tropeços de todo dia</h2>
+<p>Rotas paralelas falham de três jeitos previsíveis. Nenhum deles dá erro vermelho, e todos têm o mesmo
+sintoma: a região simplesmente não aparece.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O layout não usa a prop</p>
+<p>A pasta <code>@modal</code> existe, a página do slot está escrita, e a tela continua igual. Você esqueceu
+<code>{modal}</code> no layout — ou escreveu <code>{modal()}</code>, chamando o valor como função. Slot é
+JSX, não é callback: desenha-se com chaves, dentro do retorno.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Falta o <code>default.jsx</code></p>
+<p>Tudo funciona enquanto o usuário navega pelo site; ao recarregar o endereço, o slot desaparece ou a página
+dá 404. O recarregamento pede a URL direto ao servidor, e ali não há “janela aberta” — precisa existir um
+conteúdo padrão. Crie <code>app/@modal/default.jsx</code> devolvendo <code>null</code> ou uma mensagem.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Dois slots com o mesmo nome</p>
+<p>Você criou <code>app/@modal</code> e, sem ver, também <code>app/painel/@modal</code>. Cada nível tem os
+seus slots, e os nomes só precisam ser únicos dentro do mesmo layout. Se dois slots do mesmo nível usarem o
+mesmo nome, o layout recebe uma prop só e metade do conteúdo se perde — vale rodar <code>tree app</code>
+para enxergar a duplicata.</p>
+</div>
+
+<h2>10. Quando usar e como conferir</h2>
+<p>Use rotas paralelas quando a tela tem regiões <em>independentes</em> que carregam juntas: painel com
+gráficos separados, página com janela por cima, layout com carrinho lateral e conteúdo principal. Use também
+quando cada região precisa do seu próprio carregamento e do seu próprio erro. Não use quando a tela é uma
+coisa só: um slot para conteúdo que sempre aparece junto é apenas uma pasta a mais para explicar.</p>
+<p>A conferência é sempre a mesma: olhar a árvore de pastas para ver os slots, olhar o layout para ver se
+todas as props são desenhadas e, por fim, olhar a tabela do build para confirmar que os slots não viraram
+endereços. Três olhares, nenhuma surpresa.</p>
+
+<pre class="term">$ tree app
+
+app
+├── layout.jsx
+├── page.jsx
+├── @modal
+│   ├── default.jsx
+│   └── page.jsx
+└── painel
+    ├── layout.jsx
+    ├── page.jsx
+    └── @carrinho
+        ├── default.jsx
+        └── page.jsx
+</pre>
+
+<p>Repare no desenho: as pastas com arroba aparecem como irmãs das páginas, no mesmo nível do layout que as
+recebe. O <code>@modal</code> está ao lado do <code>layout.jsx</code> da raiz — logo, é o layout raiz que
+recebe a prop <code>modal</code>. Já o <code>@carrinho</code> está dentro de <code>painel</code>, ao lado do
+<code>layout.jsx</code> do painel: é esse layout que recebe <code>carrinho</code>. Slot sempre pertence ao
+layout do seu nível, e essa é a única regra de lugar que existe.</p>
+
+<pre class="term">$ npm run build
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /painel
+└ ○ /paes
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+
+<p>A tabela não mostra <code>@modal</code> nem <code>@carrinho</code>, e isso é a prova de que slot não é
+endereço. Se você vir uma rota com arroba listada ali, alguma coisa está errada: provavelmente a pasta foi
+criada no lugar errado, ou o arquivo dentro dela não é um dos nomes reservados.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o layout com os slots</p>
+<div class="ex-code">export default function Layout({ <input data-answer="children">, <input data-answer="modal"> }) {
+  return (
+    &lt;div&gt;
+      {<input data-answer="children">}
+      {<input data-answer="modal">}
+    &lt;/div&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: a primeira lacuna é o slot padrão, que vem sempre; a segunda é o nome do slot
+<code>@modal</code>, sem a arroba.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual é o endereço da página que mora em
+<code>app/@modal/page.jsx</code>?</p>
+<label><input type="radio" name="q1"> <code>/@modal</code></label>
+<label><input type="radio" name="q1"> nenhum: o slot não cria endereço</label>
+<label><input type="radio" name="q1"> <code>/modal</code>, sem a arroba</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. A janela aparece quando se navega pelo site, mas some no
+recarregamento. O que falta?</p>
+<label><input type="radio" name="q2"> declarar o slot no <code>next.config.js</code></label>
+<label><input type="radio" name="q2"> usar <code>children</code> no lugar da prop do slot</label>
+<label><input type="radio" name="q2"> um <code>default.jsx</code> dentro da pasta do slot</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. A pasta é <code>app/@carrinho</code>, irmã do
+<code>app/layout.jsx</code> raiz. Quem recebe e desenha esse slot?</p>
+<label><input type="radio" name="q3"> o <code>layout.jsx</code> raiz, via prop <code>carrinho</code></label>
+<label><input type="radio" name="q3"> a <code>page.jsx</code> raiz, via prop <code>carrinho</code></label>
+<label><input type="radio" name="q3"> ninguém: slots são desenhados automaticamente</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Rotas paralelas dividem a tela em regiões nomeadas. A pasta com arroba — <code>@modal</code>,
+<code>@carrinho</code> — cria um slot que o layout do mesmo nível recebe como prop, ao lado de
+<code>children</code>, que é o slot padrão. O slot não cria endereço: não aparece na URL nem na tabela do
+build. Onde você escreve a prop no layout é onde o conteúdo aparece, e um fragmento
+<code>&lt;&gt;…&lt;/&gt;</code> permite devolver conteúdo e slot como irmãos. Cada slot tem o seu
+<code>page.jsx</code>, o seu <code>default.jsx</code> para o caso vazio, e pode ter
+<code>loading.jsx</code> e <code>error.jsx</code> próprios, o que isola falhas e carregamentos por região.
+Os três tropeços clássicos são o layout que esquece a prop, a falta de <code>default.jsx</code> e nomes de
+slot duplicados no mesmo nível. Na próxima aula a Ana junta isso com as rotas interceptadas e faz a janela
+abrir com endereço próprio — o último degrau deste grupo de rotas dinâmicas.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

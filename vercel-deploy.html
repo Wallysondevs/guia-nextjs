@@ -127,6 +127,70 @@ Vercel CLI 48.2.1
 endereço é o seu ambiente de produção de mentira: serve para provar que tudo funciona antes de apontar o
 domínio de verdade.</p>
 
+<div class="trynext" data-goal="texto:src=&quot;/logo.png&quot;">
+  <p class="try-task">A logo da padaria aparece na home e some nas páginas internas: o caminho está relativo
+  (<code>./logo.png</code>). Arquivo de <code>public</code> se referencia a partir da raiz. Corrija o
+  <code>src</code> para <code>/logo.png</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;&lt;img src="./logo.png" alt="Padaria da Ana" /&gt;&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Nossos pães&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;link rel="preload" as="image" href="./logo.png"/&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;&lt;img src="./logo.png" alt="Padaria da Ana"/&gt;&lt;/header&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;&lt;img src="/logo.png" alt="Padaria da Ana" /&gt;&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Nossos pães&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>O motivo é a URL da página: em <code>/produtos</code>, um caminho relativo vira
+<code>/produtos/logo.png</code> e o arquivo não existe. Começando com barra, o caminho é sempre a partir da
+raiz do site — é assim que a pasta <code>public</code> é publicada, tanto no seu notebook quanto na Vercel.</p>
+
 <h2>5. Domínio próprio e HTTPS</h2>
 <p>O endereço <code>*.vercel.app</code> funciona, mas não é o que o cliente digita. Na padaria, o domínio é
 <code>loja.test</code> — e o caminho é: adicionar o domínio no projeto, criar os registros de DNS que a
@@ -140,67 +204,23 @@ redirecione o outro com status 301.</p>
 nada, não mexa no projeto: só espere e confira com <code>dig loja.test</code> ou com um serviço de consulta
 de DNS.</p>
 
-<div class="trynext" data-goal="texto:&lt;title&gt;Padaria da Ana — pão quentinho todo dia&lt;/title&gt;;;texto:canonical;;texto:https://loja.test/produtos/7" data-rota="/produtos/7">
-  <p class="try-task">A página de produto está no ar, mas o título da aba é o genérico do Next e não há
-  endereço canônico — o buscador não sabe qual URL é a oficial. Coloque o título no layout e o
-  <code>canonical</code> com o endereço absoluto do produto 7.</p>
-<pre class="jsx">// app/layout.jsx
-export default function RootLayout({ children }) {
-  return (
-    &lt;html lang="pt-BR"&gt;
-      &lt;body&gt;{children}&lt;/body&gt;
-    &lt;/html&gt;
-  );
-}
-
-// app/produtos/[id]/page.jsx
-export default async function Produto({ params }) {
-  const { id } = await params;
-  return (
-    &lt;main&gt;
-      &lt;h1&gt;Produto {id}&lt;/h1&gt;
-    &lt;/main&gt;
-  );
-}</pre>
-<pre class="out">
-Route (app)
-┌ ○ /_not-found
-└ ƒ /produtos/[id]
-
-○  (Static)  prerendered as static content
-ƒ  (Dynamic)  server-rendered on demand
-
-── HTML de /produtos/[id] ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Produto [id]&lt;/h1&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+<p>Um detalhe que aparece no primeiro dia no ar: endereço inexistente precisa responder “não
+encontrado”, e não a home. A rota de captura <code>app/[...naoAchado]/page.jsx</code>, o arquivo
+<code>not-found.jsx</code> e o status 404 resolvem isso. Entregar a home em qualquer URL confunde o cliente e
+ensina o buscador a indexar endereço que não existe.</p>
+<p>E, já que o assunto é buscador, o cabeçalho do documento também é assunto de deploy. Título, descrição e
+endereço canônico moram no <code>&lt;head&gt;</code> e é o que aparece no resultado da busca:</p>
+<pre class="term">// app/layout.jsx (trecho)
+export const metadata = {
+  metadataBase: new URL("https://loja.test"),
+  title: "Padaria da Ana — pão quentinho todo dia",
+  description: "Pães e cafés fresquinhos todo dia, no centro.",
+  alternates: { canonical: "/" },
+};
 </pre>
-<pre class="solucao">// app/layout.jsx
-export default function RootLayout({ children }) {
-  return (
-    &lt;html lang="pt-BR"&gt;
-      &lt;head&gt;
-        &lt;title&gt;Padaria da Ana — pão quentinho todo dia&lt;/title&gt;
-      &lt;/head&gt;
-      &lt;body&gt;{children}&lt;/body&gt;
-    &lt;/html&gt;
-  );
-}
-
-// app/produtos/[id]/page.jsx
-export default async function Produto({ params }) {
-  const { id } = await params;
-  return (
-    &lt;main&gt;
-      &lt;link rel="canonical" href={"https://loja.test/produtos/" + id} /&gt;
-      &lt;h1&gt;Produto {id}&lt;/h1&gt;
-    &lt;/main&gt;
-  );
-}</pre>
-</div>
-
-<p>Repare que o <code>canonical</code> usa endereço absoluto, com <code>https://</code> e domínio. Em
-produção, caminho relativo não serve para isso nem para as imagens de compartilhamento: quem lê é o robô do
-buscador ou o aplicativo de mensagem, não o seu navegador. É por isso que projetos sérios definem uma
-constante de endereço base logo no começo.</p>
+<p>Repare no <code>metadataBase</code>: em produção, caminho relativo não serve nem para o canônico nem para a
+imagem de compartilhamento, porque quem lê é o robô do buscador ou o aplicativo de mensagem. Uma constante de
+endereço base logo no começo do projeto evita um mês de links errados.</p>
 
 <h2>6. Previews: o deploy que ninguém vê</h2>
 <p>Todo envio que não é para a branch principal gera um <em>preview</em>: uma URL própria, um ambiente
@@ -212,28 +232,22 @@ assim?”. Se ele aprovar, você junta na principal e o deploy de produção aco
 é público por padrão: quem tiver o link entra. Se o preview tiver dado de cliente, proteja com a
 autenticação de preview da plataforma, ou trabalhe com dados falsos.</p>
 <p>Uma boa prática que a Ana adotou: nenhum preview deve ser indexado por buscador. Isso se resolve com uma
-meta <code>robots</code> de <code>noindex</code> que só aparece nos previews. É o que a caixa abaixo
-exercita.</p>
+meta <code>robots</code> de <code>noindex</code> que só aparece quando o ambiente é de preview. A caixa
+abaixo exercita a parte visível dessa ideia — marcar o ambiente na própria tela, para ninguém confundir a
+versão de teste com a loja.</p>
 
-<div class="trynext" data-goal="texto:&lt;meta name=&quot;robots&quot; content=&quot;noindex&quot;/&gt;">
-  <p class="try-task">Esta é a versão de preview da padaria, e ela precisa ficar fora do Google. Faça o
-  layout emitir <code>&lt;meta name="robots" content="noindex"&gt;</code> quando
-  <code>ehPreview</code> for verdadeiro.</p>
+<div class="trynext" data-goal="texto:&lt;p&gt;Ambiente: preview — não indexar&lt;/p&gt;">
+  <p class="try-task">Esta é a versão de preview da padaria e ela não pode ser confundida com a loja de
+  verdade. Faça a home mostrar o aviso <code>Ambiente: preview — não indexar</code> quando
+  <code>ehPreview</code> for verdadeiro, sem aparecer em produção.</p>
 <pre class="jsx">// app/layout.jsx
-const ehPreview = true;
-
 export default function RootLayout({ children }) {
-  return (
-    &lt;html lang="pt-BR"&gt;
-      &lt;head&gt;
-        &lt;title&gt;Padaria da Ana&lt;/title&gt;
-      &lt;/head&gt;
-      &lt;body&gt;{children}&lt;/body&gt;
-    &lt;/html&gt;
-  );
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
 }
 
 // app/page.jsx
+const ehPreview = true;
+
 export default function Home() {
   return &lt;h1&gt;Preview da padaria&lt;/h1&gt;;
 }</pre>
@@ -246,33 +260,31 @@ Route (app)
 ƒ  (Dynamic)  server-rendered on demand
 
 ── HTML de / ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;title&gt;Padaria da Ana&lt;/title&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Preview da padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Preview da padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
-const ehPreview = true;
-
 export default function RootLayout({ children }) {
-  return (
-    &lt;html lang="pt-BR"&gt;
-      &lt;head&gt;
-        &lt;title&gt;Padaria da Ana&lt;/title&gt;
-        {ehPreview ? &lt;meta name="robots" content="noindex" /&gt; : null}
-      &lt;/head&gt;
-      &lt;body&gt;{children}&lt;/body&gt;
-    &lt;/html&gt;
-  );
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
 }
 
 // app/page.jsx
+const ehPreview = true;
+
 export default function Home() {
-  return &lt;h1&gt;Preview da padaria&lt;/h1&gt;;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Preview da padaria&lt;/h1&gt;
+      {ehPreview ? &lt;p&gt;Ambiente: preview — não indexar&lt;/p&gt; : null}
+    &lt;/main&gt;
+  );
 }</pre>
 </div>
 
 <p>No projeto de verdade, <code>ehPreview</code> não é uma constante escrita à mão: ela vem do ambiente
-(<code>process.env.VERCEL_ENV</code> é <code>preview</code> nas branches, <code>production</code> na
-principal). A forma é a mesma; muda a origem do valor. E, se esse <code>noindex</code> vazar para produção,
-o site sai do Google — é o cenário da seção 9.</p>
+(<code>process.env.VERCEL_ENV</code> é <code>preview</code> nas branches e <code>production</code> na
+principal). A forma é a mesma; muda a origem do valor. O aviso na tela é para o padeiro e para você; para o
+buscador, o complemento é uma meta <code>robots</code> de <code>noindex</code> que só existe no preview. Se
+essa marcação vazar para produção, o site sai do Google — é o cenário da seção 9.</p>
 
 <h2>7. O que muda no cache e no banco em produção</h2>
 <p>No notebook, o app é um processo só, com memória que dura o dia inteiro. Na Vercel, cada pedido pode cair

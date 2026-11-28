@@ -330,7 +330,7 @@ consulta: <code>/api/produtos?categoria=paes</code>. No handler, você lê com
 <code>/api/produtos?categoria=paes</code> é a lista de pães. Criar uma pasta para cada filtro seria criar uma
 rota para cada combinação — e elas são infinitas.</p>
 
-<div class="trynext" data-goal="texto:2 produtos">
+<div class="trynext" data-goal="texto:2 produtos" data-rota="/produtos">
   <p class="try-task">O handler recebe <code>?categoria=paes</code> e devolve a lista inteira. Use o
   <code>searchParams</code> para filtrar e a página deve contar dois produtos.</p>
 <pre class="jsx">// app/layout.jsx

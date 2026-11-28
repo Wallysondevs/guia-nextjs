@@ -318,10 +318,14 @@
       return { ok: false, motivo: e.message, saida: "⨯ " + e.message, falhou: true };
     }
 
-    var url = extras.rota || "/";
-    var alvo = casarRota(rotas, url) || rotas.filter(function (r) { return r.tipo === "page"; })[0];
+    var pedida = extras.rota || null;
+    var primeira = function () {
+      var p = rotas.filter(function (r) { return r.tipo === "page" || r.tipo === "route"; });
+      return p.filter(function (r) { return r.url === "/"; })[0] || p[0];
+    };
+    var alvo = pedida ? (casarRota(rotas, pedida) || primeira()) : primeira();
     if (!alvo) return { ok: false, motivo: "nenhuma página para renderizar", saida: "⨯ nenhuma página (falta app/page.jsx)", falhou: true };
-    if (!extras.rota) url = alvo.url;
+    var url = pedida || alvo.url;
 
     var escopo = { react: React, __extras: { headers: extras.headers || {}, cookie: extras.cookie || "" } };
     var modulos = {};
@@ -466,6 +470,9 @@
     if (painel && painel.parentNode) painel.parentNode.insertBefore(previa, painel.nextSibling);
 
     var ultimoHtml = "";
+    /* cada ação recebe um número; só a mais recente pode escrever no painel (evita corrida
+       entre Solução, Rodar e Verificar quando o aluno clica rápido) */
+    var seq = 0;
 
     function pintarPrevia(html) {
       ultimoHtml = html || "";
@@ -475,33 +482,40 @@
     }
 
     async function rodarAgora() {
+      var meu = ++seq;
       bar.classList.add("rodando");
       status.textContent = "rodando…";
       status.className = "try-status";
       try {
         var r = await rodar(lerEditor(), { rota: cx.getAttribute("data-rota") || "/" });
+        if (meu !== seq) return;
         if (painel) painel.textContent = "\n" + (r.saida || "") + "\n";
         pintarPrevia(r.html || "");
         status.textContent = r.ok ? "rodou" : "erro";
-        status.className = "try-status " + (r.ok ? "ok" : "falha");
+        status.className = "try-status " + (r.ok ? "ok" : "falhou");
       } catch (e) {
+        if (meu !== seq) return;
         if (painel) painel.textContent = "\n⨯ " + (e.message || e) + "\n";
         status.textContent = "erro";
-        status.className = "try-status falha";
+        status.className = "try-status falhou";
+      } finally {
+        if (meu === seq) bar.classList.remove("rodando");
       }
-      bar.classList.remove("rodando");
     }
 
     async function verificar() {
       var meta = cx.getAttribute("data-goal") || "";
       if (!meta) { status.textContent = "esta caixa não tem meta"; return; }
+      var meu = ++seq;
       try {
         var r = await rodar(lerEditor(), { rota: cx.getAttribute("data-rota") || "/", meta: meta });
+        if (meu !== seq) return;
         if (painel) painel.textContent = "\n" + (r.saida || "") + "\n";
         pintarPrevia(r.html || "");
         status.textContent = r.ok ? "isso! missão cumprida" : "ainda não: " + (r.motivo || "a meta não foi cumprida");
         status.className = "try-status " + (r.ok ? "ok" : "falhou");
       } catch (e) {
+        if (meu !== seq) return;
         status.textContent = "ainda não: " + (e.message || e);
         status.className = "try-status falhou";
       }

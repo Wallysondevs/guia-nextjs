@@ -192,7 +192,7 @@ Route (app)
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de /produtos/[id] ──
+── HTML de /produtos/99 ──
 &lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
@@ -390,8 +390,15 @@ export default function Home() {
 }
 
 // app/produtos/page.jsx
+const paes = ["Pão francês", "Pão de queijo", "Sonho de creme"];
+
 export default function Produtos() {
-  return &lt;h1&gt;Pães de hoje&lt;/h1&gt;;
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Pães de hoje&lt;/h1&gt;
+      &lt;ul&gt;{paes.map((p) =&gt; &lt;li key={p}&gt;{p}&lt;/li&gt;)}&lt;/ul&gt;
+    &lt;/section&gt;
+  );
 }</pre>
 </div>
 

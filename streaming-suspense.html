@@ -39,7 +39,7 @@ aviso honesto. Esse é o <strong>streaming</strong>, e a peça que o torna poss�
 
 <h2>1. A tela que espera tudo antes de aparecer</h2>
 <p>Componente de servidor pode ser <code>async</code>: você escreve <code>await</code> no corpo e o Next
-espera a resposta antes de continuar. Isso é cómodo e é a razão de tanta gente migrar para o App Router. Só
+espera a resposta antes de continuar. Isso é cômodo e é a razão de tanta gente migrar para o App Router. Só
 que existe um preço escondido: enquanto o <code>await</code> não volta, o componente não devolve JSX, e sem
 JSX não há HTML. Se a espera está no topo da página, a página inteira fica parada.</p>
 <p>É o caso da Ana. O componente <code>Page</code> busca os pães e o café antes de desenhar qualquer coisa.

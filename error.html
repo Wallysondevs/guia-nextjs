@@ -183,7 +183,7 @@ export default function Erro({ error, reset }) {
 </div>
 
 <h2>4. As duas props: <code>error</code> e <code>reset</code></h2>
-<p>O componente recebe sempre o mesmo par de props. <code>error</code> é o objeto do erro: uma instância de
+<p>O componente recebe duas props que importam. <code>error</code> é o objeto do erro: uma instância de
 <code>Error</code>, com <code>message</code>, <code>stack</code> e — nos erros que vêm do servidor — um
 <code>digest</code>, que é um código curto para você achar a ocorrência no log. <code>reset</code> é uma
 função: chamá-la pede ao Next que tente renderizar de novo o segmento que falhou. Não recarrega a página
@@ -336,10 +336,10 @@ export default function Home() {
           {p.nome} — {p.preco ? (
             &lt;span&gt;R$ {p.preco}&lt;/span&gt;
           ) : (
-            &lt;span&gt;
+            &lt;div&gt;
               &lt;p&gt;Não conseguimos carregar o preço do sonho de creme.&lt;/p&gt;
               &lt;button type="button"&gt;Tentar de novo&lt;/button&gt;
-            &lt;/span&gt;
+            &lt;/div&gt;
           )}
         &lt;/li&gt;
       ))}
@@ -374,7 +374,7 @@ tela inteira: em conexão ruim, a imagem do aviso pode demorar mais do que a pá
 <dd>Um caminho que funciona, como <code>/</code>. É o que impede o aviso de virar um beco sem saída.</dd>
 </dl>
 
-<div class="trynext" data-goal="texto:Algo deu errado ao carregar a vitrine;;texto:Tentar de novo;;texto:&lt;a href="/"&gt;Voltar para a vitrine&lt;/a&gt;">
+<div class="trynext" data-goal="texto:Algo deu errado ao carregar a vitrine;;texto:Tentar de novo;;html:&lt;a href=&quot;/&quot;&gt;Voltar para a vitrine&lt;/a&gt;">
   <p class="try-task">O aviso de hoje é só “Forno em manutenção / Erro 500”: não diz o que aconteceu, não
   diz o que fazer e não tem saída. Escreva o aviso completo — título, a frase
   <em>Algo deu errado ao carregar a vitrine</em>, o botão <code>Tentar de novo</code> e o link
@@ -434,9 +434,8 @@ export default function Home() {
 <h2>8. As três armadilhas de quem está começando</h2>
 <p>A primeira armadilha é esquecer o <code>"use client"</code>. O arquivo existe, o export está certo, e
 mesmo assim o Next reclama da fronteira. O motivo é sempre o mesmo: o componente de erro é interativo por
-natureza e precisa rodar no navegador. A diretiva tem de ser a primeiríssima linha do arquivo — antes dos
-imports, antes dos comentários de verdade. Um espaço em branco antes não atrapalha; uma linha de
-<code>import</code> antes, sim.</p>
+natureza e precisa rodar no navegador. A diretiva tem de vir antes de qualquer <code>import</code>; por hábito,
+deixe na primeira linha do arquivo, sem nada na frente.</p>
 <p>A segunda é chamar <code>reset</code> dentro do <code>onClick</code> errado: escrever
 <code>onClick={reset()}</code>, com parênteses. Isso <em>chama</em> a função na hora em que o componente é
 montado, e não quando o cliente clica. O certo é passar a função sem chamar:

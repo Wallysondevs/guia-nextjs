@@ -76,9 +76,10 @@ calculado.</dd>
 
 <h2>2. O que o compilador faz com a sua etiqueta</h2>
 <p>O navegador não entende JSX. Nenhum navegador entende. Entre o seu arquivo e a tela existe um passo de
-<strong>compilação</strong>, feito pelo Next.js quando você salva: o JSX é convertido em JavaScript
-comum. No Next moderno quem faz esse trabalho é o compilador do próprio framework, que usa uma
-ferramenta chamada esbuild — o mesmo tipo de motor que o Vite e outras ferramentas usam.</p>
+<strong>compilação</strong>, feito quando você salva: o JSX é convertido em JavaScript comum. No Next
+moderno quem faz esse trabalho é o compilador que vem junto com o framework — o SWC, escrito em Rust, ou
+o Turbopack, dependendo de como o projeto roda. Para ver a tradução sem abrir as tripas do Next, dá para
+usar o esbuild, que faz a mesma coisa e é o compilador que roda as caixas deste guia.</p>
 <p>A tradução é mecânica e vale a pena ver uma vez na vida. Cada etiqueta vira uma chamada
 <code>jsx</code> ou <code>jsxs</code> (a versão com vários filhos) vinda de
 <code>react/jsx-runtime</code>. Os atributos viram um objeto de propriedades. Os textos viram strings.
@@ -103,7 +104,8 @@ export {
 <p>Repare em três coisas. Primeiro: a etiqueta <code>&lt;p&gt;</code> virou o primeiro argumento de
 <code>jsxs</code>. Segundo: o preço não virou texto — ele ficou como <em>variável</em> dentro da lista de
 filhos, para ser resolvido na hora de desenhar. Terceiro: o compilador não sabe o que é “padaria”, nem
-liga; ele só reorganiza o que você escreveu.</p>
+liga; ele só reorganiza o que você escreveu. (O <code>\xE7</code> ali no meio é só o jeito que ele
+escreve o “ç” dentro da string — o navegador lê como “Preço”.)</p>
 <p>É por isso que existe o arquivo <code>page.jsx</code> e não <code>page.html</code>. A extensão avisa
 ao compilador que aquele arquivo pode conter JSX. Se você renomear para <code>.js</code>, o Next reclama
 na primeira etiqueta que encontrar.</p>
@@ -378,8 +380,8 @@ Route (app)
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de /produtos/[id] ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Produto [id]&lt;/h1&gt;&lt;a href="/produtos/"&gt;Ver a ficha completa&lt;/a&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+── HTML de /produtos/7 ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Produto 7&lt;/h1&gt;&lt;a href="/produtos/"&gt;Ver a ficha completa&lt;/a&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -475,8 +477,8 @@ retorno tem um elemento só. O resto vem com o uso, um erro de cada vez.</p>
   const preco = 1.2;
   return (
     &lt;div className="etiqueta"&gt;
-      &lt;h1&gt;<input data-answer="{produto}"> &lt;/h1&gt;
-      &lt;p&gt;Preço: <input data-answer="{preco}"> reais&lt;/p&gt;
+      &lt;h1&gt;<input data-answer="{produto}|{ produto }"> &lt;/h1&gt;
+      &lt;p&gt;Preço: <input data-answer="{preco}|{ preco }"> reais&lt;/p&gt;
     &lt;/div&gt;
   );
 }</div>

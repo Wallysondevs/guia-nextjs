@@ -231,7 +231,7 @@ Route (app)
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de / ──
+── HTML de /produtos ──
 &lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
@@ -274,12 +274,12 @@ legível e memorizável, em vez de um número. No Next, o slug vira colchetes no
 <code>/produtos/paes/pao-frances</code>, o segmento leva três pontos: <code>[...slug]</code>. O nome disso é
 <strong>catch-all</strong>, “pega tudo”. E aqui aparece a pegadinha do verbete: nesse caso
 <code>params.slug</code> não é texto, é uma <strong>lista</strong> — cada pedaço do caminho em uma posição.
-Quem esquece disso vê a página escrever <code>paespao-frances</code>, tudo grudado.</p>
+Quem esquece disso vê a página escrever <code>paespao-frances</code>, tudo grudado; quem junta com
+<code>join("/")</code> devolve o caminho do jeito que o cliente digitou.</p>
 
 <div class="trynext" data-goal="rota:/produtos/[...slug];;texto:Categoria paes/pao-frances" data-rota="/produtos/paes/pao-frances">
-<p class="try-task">O endereço tem dois pedaços depois de <code>/produtos/</code>. A página já usa o
-catch-all, mas escreve a lista de <code>slug</code> direto na tela, sem separador. Junte os pedaços com
-barra e rode de novo.</p>
+<p class="try-task">O endereço tem dois pedaços depois de <code>/produtos/</code> e a página escreve só
+“Categoria”. Leia o <code>slug</code>, que chega como lista, junte os pedaços com barra e rode de novo.</p>
 <pre class="jsx">// app/layout.jsx
 export default function RootLayout({ children }) {
   return (
@@ -291,27 +291,20 @@ export default function RootLayout({ children }) {
   );
 }
 
-// app/page.jsx
-export default function Home() {
-  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
-}
-
 // app/produtos/[...slug]/page.jsx
-export default async function Categoria({ params }) {
-  const { slug } = await params;
-  return &lt;h1&gt;Categoria {slug}&lt;/h1&gt;;
+export default function Categoria() {
+  return &lt;h1&gt;Categoria&lt;/h1&gt;;
 }</pre>
 <pre class="out">
 Route (app)
-┌ ○ /
-├ ○ /_not-found
+┌ ○ /_not-found
 └ ƒ /produtos/[...slug]
 
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de / ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+── HTML de /produtos/paes/pao-frances ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Categoria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -322,11 +315,6 @@ export default function RootLayout({ children }) {
       &lt;/body&gt;
     &lt;/html&gt;
   );
-}
-
-// app/page.jsx
-export default function Home() {
-  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
 }
 
 // app/produtos/[...slug]/page.jsx

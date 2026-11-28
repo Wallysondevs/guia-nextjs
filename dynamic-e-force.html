@@ -162,7 +162,7 @@ Route (app)
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de /precos ──
+── HTML de /precos/terca ──
 &lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Preço de segunda&lt;/h1&gt;&lt;p&gt;Pão francês: R$ 0,80&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
@@ -282,8 +282,8 @@ Route (app)
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de /horario/[loja] ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Horário da [loja]&lt;/h1&gt;&lt;p&gt;loja não encontrada&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+── HTML de /horario ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Horário da &lt;/h1&gt;&lt;p&gt;loja não encontrada&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {
@@ -455,8 +455,8 @@ Route (app)
 ○  (Static)  prerendered as static content
 ƒ  (Dynamic)  server-rendered on demand
 
-── HTML de /relatorio/[mes] ──
-&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Relatório de [mes]&lt;/h1&gt;&lt;p&gt;Pedidos: 128&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+── HTML de /relatorio ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Relatório de &lt;/h1&gt;&lt;p&gt;Pedidos: 128&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
 </pre>
 <pre class="solucao">// app/layout.jsx
 export default function RootLayout({ children }) {

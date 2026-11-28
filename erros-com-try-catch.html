@@ -88,19 +88,22 @@ compilador para no arquivo e aponta a linha.</p>
 
 <pre class="term">$ node -e "const precos = { pao: 1.2 }; console.log(precos.bolo.toFixed(2))"
 
-undefined
-TypeError: Cannot read properties of undefined (reading 'toFixed')
-    at [eval]:1:44
-    at node:internal/main/eval_string:28:3
+[eval]:1
+const precos = { pao: 1.2 }; console.log(precos.bolo.toFixed(2))
+                                                     ^
 
-Node.js v20.11.1
+TypeError: Cannot read properties of undefined (reading 'toFixed')
+    at [eval]:1:54
+    at runScriptInThisContext (node:internal/vm:209:10)
+    at node:internal/process/execution:118:14
 </pre>
 
-<p>Leia de baixo para cima, do jeito que a gente lê uma pilha de pratos: a primeira linha é o que
-aconteceu (<code>TypeError</code>), a segunda é a frase que explica (<em>não é possível ler propriedades
-de undefined</em>), e a terceira mostra <strong>onde</strong> — arquivo, linha e coluna. No navegador, o
-mesmo erro aparece no console do DevTools com a mesma estrutura, e no Next.js ele aparece no terminal
-porque a renderização acontece no servidor.</p>
+<p>Leia assim: o Node repete a linha que quebrou e aponta com um acento circunflexo o lugar exato — ali
+no ponto entre <code>bolo</code> e <code>toFixed</code>. Depois vem o nome do erro
+(<code>TypeError</code>), a frase que explica (<em>não é possível ler propriedades de undefined</em>) e,
+embaixo, a pilha: cada degrau mostra arquivo, linha e coluna de quem chamou quem. No navegador, o mesmo
+erro aparece no console do DevTools com a mesma estrutura, e no Next.js ele aparece no terminal porque a
+renderização acontece no servidor.</p>
 <p>Repare em um detalhe importante: o erro não diz “o bolo não existe”. Ele diz “você tentou ler
 <code>toFixed</code> de <code>undefined</code>”. O motor não conhece a padaria; ele só sabe o que
 aconteceu com os valores. Traduzir a mensagem técnica para a frase da padaria é trabalho seu — e é
