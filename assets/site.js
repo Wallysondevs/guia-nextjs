@@ -63,7 +63,7 @@ var NIVEIS = [
       ['metadata.html', 'metadata e title'],
     ] }
   ] },
-  { id: 'n2', nome: 'Nível 2 · Intermediário', curto: 'Intermediário', desc: 'Rotas dinâmicas, busca de dados, Server Actions, Route Handlers, sessão com cookies e as regras de cache do Next', grupos: [
+  { id: 'n2', nome: 'Nível 2 · Rotas e dados', curto: 'Intermediário', desc: 'Rotas dinâmicas, busca de dados, Server Actions, Route Handlers, sessão com cookies e as regras de cache do Next', grupos: [
     { grupo: 'Rotas dinâmicas', itens: [
       ['rotas-dinamicas.html', 'Rotas dinâmicas [id]'],
       ['params.html', 'Lendo params'],
@@ -125,7 +125,7 @@ var NIVEIS = [
       ['quando-usar-cada.html', 'Quando usar cada modo'],
     ] }
   ] },
-  { id: 'n3', nome: 'Nível 3 · Produção', curto: 'Produção', desc: 'Publicar sem Vercel, performance, segurança, TypeScript, testes, banco em produção e o dia a dia de operação', grupos: [
+  { id: 'n3', nome: 'Nível 3 · Produção', curto: 'Avançado', desc: 'Publicar sem Vercel, performance, segurança, TypeScript, testes, banco em produção e o dia a dia de operação', grupos: [
     { grupo: 'Publicar', itens: [
       ['vercel-deploy.html', 'Deploy na Vercel'],
       ['static-export.html', 'Export estático'],
