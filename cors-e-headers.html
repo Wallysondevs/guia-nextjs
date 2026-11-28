@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CORS e headers | Guia Next.js</title>
+<meta name="description" content="CORS e headers em Route Handlers do Next.js: origem, preflight, Access-Control-Allow-Origin, Vary, credenciais e os cabeçalhos que a resposta da padaria da Ana precisa ter.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>CORS e <span class="hl">headers</span></h1>
+<p class="intro">A Ana tem dois projetos abertos no notebook: o site da padaria, que responde em
+<code>http://localhost:3000</code>, e o painel de entregas, feito por uma amiga, que responde em
+<code>http://localhost:4000</code>. O painel precisa ler a lista de pedidos do site. A chamada sai, o
+servidor responde <code>200</code>, e mesmo assim o painel mostra a tela vazia com uma frase em inglês
+falando de <em>CORS policy</em>. Nesta aula a Ana descobre que o problema não está no banco nem no
+<code>fetch</code>: está em três linhas de cabeçalho que a resposta não mandou. Ela aprende o que é uma
+origem, o que é um <em>preflight</em>, como se escreve <code>Access-Control-Allow-Origin</code> sem abrir
+a padaria para o mundo e por que CORS não é segurança.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é uma <em>origem</em> e por que porta, protocolo e host contam separados.</li>
+  <li>Quem aplica a regra do CORS: o navegador, não o servidor.</li>
+  <li>Como liberar uma resposta com <code>Access-Control-Allow-Origin</code> e <code>Vary: Origin</code>.</li>
+  <li>O que é o <em>preflight</em> <code>OPTIONS</code> e o que ele exige de volta.</li>
+  <li>Por que cookie e asterisco não combinam (<code>Allow-Credentials</code>).</li>
+  <li>Os outros headers que uma resposta de API carrega e como lê-los no <code>curl</code>.</li>
+</ul>
+</div>
+
+<h2>1. O painel que não consegue ler os pedidos</h2>
+<p>A cena se repete em quase todo projeto que cresce. O site da padaria é um projeto Next.js na pasta
+<code>~/guia-nextjs-novo/loja</code>. O painel de entregas é outro projeto, em outra porta, feito por
+outra pessoa. Os dois rodam ao mesmo tempo no notebook da Ana: o site em <code>localhost:3000</code>, o
+painel em <code>localhost:4000</code>. Para o navegador, esses dois endereços são <strong>duas
+origens diferentes</strong> — e é aí que começa a confusão.</p>
+<p>No painel, o código é curto:</p>
+<p><code>const resposta = await fetch("http://localhost:3000/api/pedidos");</code></p>
+<p>O terminal do site mostra a linha <code>GET /api/pedidos 200</code>. Ou seja: o pedido chegou, o
+handler rodou, o JSON foi montado. Se a Ana colar a mesma URL na barra de endereços do navegador, ela vê
+o JSON bonitinho na tela. Então por que o <code>fetch</code> falha? Porque quem recusa não é o servidor:
+é o <strong>navegador</strong>. Ele recebeu a resposta, olhou os cabeçalhos e não encontrou a autorização
+que procurava. Em vez de entregar o corpo para o JavaScript do painel, ele entrega um erro.</p>
+<p>O erro no console é sempre parecido com este: <em>“Access to fetch at
+'http://localhost:3000/api/pedidos' from origin 'http://localhost:4000' has been blocked by CORS policy:
+No 'Access-Control-Allow-Origin' header is present on the requested resource.”</em> A frase é longa, mas
+diz três coisas: qual pedido foi feito, de qual origem ele saiu e qual cabeçalho faltou. Guarde essa
+estrutura, porque você vai reler essa mensagem muitas vezes.</p>
+<p>Antes de consertar, é preciso entender o vocabulário. Um <strong>header</strong> (cabeçalho) é uma
+linha de texto no formato <code>Nome: valor</code> que viaja junto com o pedido ou com a resposta, antes
+do corpo. O navegador acrescenta vários sozinho — o <code>Host</code>, o <code>User-Agent</code>, o
+<code>Cookie</code>. O servidor também. O CORS é apenas uma conversa entre headers: o navegador pergunta
+“de onde você vem?” e o servidor responde “eu aceito pedidos desta origem”. Sem essa resposta, o
+navegador bloqueia a leitura.</p>
+
+<h2>2. Origem é uma trinca: protocolo, host e porta</h2>
+<p>“Origem” não é sinônimo de “endereço”. Duas URLs podem apontar para a mesma máquina e serem origens
+diferentes. A regra é uma trinca: <strong>protocolo + host + porta</strong>. Se qualquer um dos três
+mudar, a origem mudou. É por isso que <code>http://localhost:3000</code> e
+<code>http://localhost:4000</code> não são “o mesmo lugar”: mesmo protocolo, mesmo host, portas
+diferentes.</p>
+<p>Essa definição vem da web, não do Next.js. Ela existe para impedir que um site qualquer, aberto em
+outra aba, leia os dados do seu banco usando o cookie do visitante. Se a regra não existisse, uma página
+maliciosa poderia chamar <code>https://banco.test/saldo</code> e ler a resposta com a sessão da pessoa.
+O CORS é a válvula de escape: o servidor pode dizer, explicitamente, “esta origem pode ler”.</p>
+
+<dl class="anatomy">
+<dt>origem</dt>
+<dd>A trinca protocolo + host + porta. <code>https://loja.test</code> e <code>https://loja.test:3000</code>
+são origens diferentes.</dd>
+<dt>protocolo</dt>
+<dd>O começo da URL: <code>http</code> ou <code>https</code>. Trocar um pelo outro troca a origem.</dd>
+<dt>host</dt>
+<dd>O nome da máquina: <code>localhost</code>, <code>loja.test</code>, <code>painel.loja.test</code>.
+Subdomínio é host diferente.</dd>
+<dt>porta</dt>
+<dd>O número depois dos dois-pontos. Sem número, vale 80 para <code>http</code> e 443 para
+<code>https</code>. <code>:3000</code> e <code>:4000</code> nunca são a mesma origem.</dd>
+<dt>mesma origem</dt>
+<dd>Os três iguais. O navegador entrega a resposta sem perguntar nada e manda o cookie junto.</dd>
+<dt>origem cruzada (cross-origin)</dt>
+<dd>Qualquer um dos três diferente. O navegador passa a exigir a autorização do CORS para deixar o
+JavaScript ler o corpo.</dd>
+<dt>preflight</dt>
+<dd>Um pedido <code>OPTIONS</code> que o navegador faz antes do pedido “de verdade”, para perguntar se
+pode. Só acontece em alguns casos.</dd>
+<dt>Vary: Origin</dt>
+<dd>Header que avisa caches: “esta resposta muda conforme a origem que perguntou”. Sem ele, um cache pode
+servir a resposta de um painel para outro.</dd>
+</dl>
+
+<p>Com a trinca na cabeça, o primeiro exercício é treinar o olho. A caixa abaixo compara quatro destinos
+com a página <code>https://loja.test</code>. A função <code>mesmaOrigem</code> foi escrita às pressas e
+usa <code>startsWith</code>, que só olha o começo do texto. Rode e veja qual linha sai errada; depois
+conserte a função comparando as origens de verdade.</p>
+
+<div class="trynext" data-goal="texto:https://loja.test:3000/produtos → outra origem">
+  <p class="try-task">A linha da porta <code>:3000</code> está dizendo “mesma origem”, e isso é falso.
+  Troque a comparação de texto por uma comparação de <code>URL.origin</code> e rode de novo: as quatro
+  linhas precisam ficar certas.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const pagina = "https://loja.test";
+
+const destinos = [
+  "https://loja.test/produtos",
+  "https://loja.test:3000/produtos",
+  "http://loja.test/produtos",
+  "https://api.loja.test/produtos"
+];
+
+function mesmaOrigem(destino) {
+  return destino.startsWith(pagina);
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {destinos.map(function (d) {
+        const veredito = mesmaOrigem(d) ? "mesma origem" : "outra origem";
+        return &lt;li key={d}&gt;{d} → {veredito}&lt;/li&gt;;
+      })}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;https://loja.test/produtos → mesma origem&lt;/li&gt;&lt;li&gt;https://loja.test:3000/produtos → mesma origem&lt;/li&gt;&lt;li&gt;http://loja.test/produtos → outra origem&lt;/li&gt;&lt;li&gt;https://api.loja.test/produtos → outra origem&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const pagina = "https://loja.test";
+
+const destinos = [
+  "https://loja.test/produtos",
+  "https://loja.test:3000/produtos",
+  "http://loja.test/produtos",
+  "https://api.loja.test/produtos"
+];
+
+function mesmaOrigem(destino) {
+  return new URL(destino).origin === new URL(pagina).origin;
+}
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {destinos.map(function (d) {
+        const veredito = mesmaOrigem(d) ? "mesma origem" : "outra origem";
+        return &lt;li key={d}&gt;{d} → {veredito}&lt;/li&gt;;
+      })}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<h2>3. O cabeçalho que libera: Access-Control-Allow-Origin</h2>
+<p>Quando o navegador percebe que o pedido é de outra origem, ele faz duas coisas: manda o pedido (no caso
+mais simples) e, ao receber a resposta, procura o header <code>Access-Control-Allow-Origin</code>. Se o
+valor for exatamente a origem da página que chamou, ele entrega o corpo ao JavaScript. Se for
+<code>*</code>, ele entrega também — mas com restrições que você verá adiante. Se não existir, ou se for
+outra origem, ele bloqueia a leitura com a mensagem da seção 1.</p>
+<p>Existem duas políticas possíveis e a escolha não é técnica, é de negócio. A primeira é
+<strong>pública</strong>: <code>Access-Control-Allow-Origin: *</code>. Serve para uma API que qualquer um
+pode consultar, como a lista de produtos do site. A segunda é <strong>por lista</strong>: o handler lê o
+header <code>Origin</code> do pedido, confere se aquela origem está na lista de quem pode, e devolve
+exatamente aquele valor. No site da padaria, a lista tem duas entradas:
+<code>https://painel.loja.test</code> e <code>https://caixa.loja.test</code>.</p>
+<p>Há um detalhe que separa o código amador do profissional: o <code>Vary: Origin</code>. Quando a mesma
+URL responde coisas diferentes conforme o header <code>Origin</code>, qualquer cache no caminho — o do
+navegador, o da CDN, o do proxy da operadora — precisa saber disso. Sem o <code>Vary</code>, o cache
+guarda a resposta feita para o painel e a entrega para a caixa. O resultado é um erro de CORS
+intermitente, que aparece em um computador e não em outro, e que faz qualquer pessoa perder um dia
+inteiro.</p>
+
+<div class="trynext" data-goal="texto:Access-Control-Allow-Origin: https://painel.loja.test;;texto:Vary: Origin">
+  <p class="try-task">A resposta está liberada para o mundo inteiro (<code>*</code>) e não avisa cache
+  nenhum. Deixe a função devolver a origem permitida que chegou e acrescente a linha
+  <code>Vary: Origin</code>. Se a origem não estiver na lista, responda <code>403</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const origemDoPainel = "https://painel.loja.test";
+
+function cabecalhos(origem) {
+  return [
+    "Access-Control-Allow-Origin: *",
+    "Content-Type: application/json"
+  ];
+}
+
+export default function Home() {
+  const lista = cabecalhos(origemDoPainel);
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Origem que pediu: {origemDoPainel}&lt;/p&gt;
+      &lt;ul&gt;
+        {lista.map(function (linha) {
+          return &lt;li key={linha}&gt;{linha}&lt;/li&gt;;
+        })}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;Origem que pediu: https://painel.loja.test&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Access-Control-Allow-Origin: *&lt;/li&gt;&lt;li&gt;Content-Type: application/json&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const origemDoPainel = "https://painel.loja.test";
+const permitidas = ["https://painel.loja.test", "https://caixa.loja.test"];
+
+function cabecalhos(origem) {
+  if (!permitidas.includes(origem)) {
+    return ["HTTP/1.1 403 Forbidden"];
+  }
+  return [
+    "Access-Control-Allow-Origin: " + origem,
+    "Vary: Origin",
+    "Content-Type: application/json"
+  ];
+}
+
+export default function Home() {
+  const lista = cabecalhos(origemDoPainel);
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Origem que pediu: {origemDoPainel}&lt;/p&gt;
+      &lt;ul&gt;
+        {lista.map(function (linha) {
+          return &lt;li key={linha}&gt;{linha}&lt;/li&gt;;
+        })}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Header de resposta</th><th>Quem manda</th><th>Para que serve</th><th>Valor comum</th></tr></thead>
+<tbody>
+<tr><td><code>Access-Control-Allow-Origin</code></td><td>servidor</td><td>diz qual origem pode ler o corpo</td><td>a origem exata ou <code>*</code></td></tr>
+<tr><td><code>Access-Control-Allow-Methods</code></td><td>servidor</td><td>lista os métodos aceitos no pedido real</td><td><code>GET, POST, DELETE</code></td></tr>
+<tr><td><code>Access-Control-Allow-Headers</code></td><td>servidor</td><td>lista os headers que o cliente pode mandar</td><td><code>Content-Type, Authorization</code></td></tr>
+<tr><td><code>Access-Control-Allow-Credentials</code></td><td>servidor</td><td>permite enviar cookie junto</td><td><code>true</code></td></tr>
+<tr><td><code>Access-Control-Max-Age</code></td><td>servidor</td><td>quanto tempo o navegador guarda o preflight</td><td><code>600</code> (10 minutos)</td></tr>
+<tr><td><code>Vary</code></td><td>servidor</td><td>avisa caches de que a resposta depende de outro header</td><td><code>Origin</code></td></tr>
+<tr><td><code>Origin</code></td><td>navegador</td><td>conta de onde o pedido saiu</td><td><code>https://painel.loja.test</code></td></tr>
+<tr><td><code>Content-Type</code></td><td>servidor</td><td>diz o formato do corpo</td><td><code>application/json</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Repare na tabela que só dois headers são escritos pelo navegador. Todo o resto é decisão do seu
+handler. É por isso que “consertar CORS” quase sempre significa “escrever dois headers na resposta”, e
+não “mexer no <code>fetch</code>”.</p>
+
+<h2>4. O preflight: o OPTIONS que chega antes</h2>
+<p>Nem todo pedido cruzado vai direto. Quando o pedido usa um método diferente de <code>GET</code>,
+<code>HEAD</code> e <code>POST</code>, ou manda um <code>Content-Type</code> que não seja
+<code>text/plain</code>, <code>application/x-www-form-urlencoded</code> ou
+<code>multipart/form-data</code>, ou acrescenta um header próprio (como <code>Authorization</code>), o
+navegador primeiro faz uma pergunta: um pedido <code>OPTIONS</code> para a mesma URL, sem corpo, com dois
+headers especiais. O primeiro é <code>Access-Control-Request-Method</code>, que diz o método que ele
+pretende usar. O segundo é <code>Access-Control-Request-Headers</code>, com a lista de headers
+extra.</p>
+<p>Quem responde a esse <code>OPTIONS</code> é o seu código. Se você exportou só <code>GET</code> e
+<code>POST</code> no <code>route.js</code>, o Next devolve <code>405</code> e o navegador cancela o pedido
+real antes mesmo de fazê-lo. O conserto é exportar também uma função <code>OPTIONS</code>. A resposta dela
+não leva corpo: o status é <code>204</code> e os headers dizem o que é permitido.</p>
+<p>O preflight é a parte que mais confunde porque ele não aparece na aba “Network” como um pedido normal —
+ele aparece, mas com o método <code>OPTIONS</code> e muitas vezes marcado em cinza. Se o seu
+<code>POST</code> “nem chegou no servidor”, procure o <code>OPTIONS</code> logo acima dele na lista. É
+quase sempre ali que está a resposta faltando um header.</p>
+
+<div class="trynext" data-goal="texto:Access-Control-Allow-Origin: https://painel.loja.test;;texto:Access-Control-Allow-Methods: GET, POST">
+  <p class="try-task">O painel manda um <code>POST</code> com <code>Content-Type: application/json</code>
+  e o cookie da Ana vai junto. A resposta do preflight está com asterisco e só aceita <code>GET</code>.
+  Devolva a origem exata, aceite os dois métodos e mantenha as credenciais.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const pedido = {
+  metodo: "OPTIONS",
+  origem: "https://painel.loja.test",
+  metodoPedido: "POST",
+  cabecalhoPedido: "content-type"
+};
+
+function responderPreflight(p) {
+  return [
+    "HTTP/1.1 204 No Content",
+    "Access-Control-Allow-Origin: *",
+    "Access-Control-Allow-Credentials: true",
+    "Access-Control-Allow-Methods: GET",
+    "Access-Control-Allow-Headers: Content-Type"
+  ];
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Preflight de {pedido.origem} pedindo {pedido.metodoPedido}&lt;/p&gt;
+      &lt;ul&gt;
+        {responderPreflight(pedido).map(function (linha) {
+          return &lt;li key={linha}&gt;{linha}&lt;/li&gt;;
+        })}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;Preflight de https://painel.loja.test pedindo POST&lt;/p&gt;&lt;ul&gt;&lt;li&gt;HTTP/1.1 204 No Content&lt;/li&gt;&lt;li&gt;Access-Control-Allow-Origin: *&lt;/li&gt;&lt;li&gt;Access-Control-Allow-Credentials: true&lt;/li&gt;&lt;li&gt;Access-Control-Allow-Methods: GET&lt;/li&gt;&lt;li&gt;Access-Control-Allow-Headers: Content-Type&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const pedido = {
+  metodo: "OPTIONS",
+  origem: "https://painel.loja.test",
+  metodoPedido: "POST",
+  cabecalhoPedido: "content-type"
+};
+
+function responderPreflight(p) {
+  const permitidas = ["https://painel.loja.test", "https://caixa.loja.test"];
+  if (!permitidas.includes(p.origem)) {
+    return ["HTTP/1.1 403 Forbidden"];
+  }
+  return [
+    "HTTP/1.1 204 No Content",
+    "Access-Control-Allow-Origin: " + p.origem,
+    "Access-Control-Allow-Credentials: true",
+    "Access-Control-Allow-Methods: GET, POST",
+    "Access-Control-Allow-Headers: Content-Type",
+    "Access-Control-Max-Age: 600",
+    "Vary: Origin"
+  ];
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Preflight de {pedido.origem} pedindo {pedido.metodoPedido}&lt;/p&gt;
+      &lt;ul&gt;
+        {responderPreflight(pedido).map(function (linha) {
+          return &lt;li key={linha}&gt;{linha}&lt;/li&gt;;
+        })}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. Credenciais: cookie não viaja com asterisco</h2>
+<p>Há uma regra que o navegador aplica sem piedade: se o pedido leva credenciais — cookie, certificado,
+header <code>Authorization</code> — a resposta <strong>não pode</strong> usar <code>*</code> no
+<code>Access-Control-Allow-Origin</code>. Ela tem de escrever a origem exata e também
+<code>Access-Control-Allow-Credentials: true</code>. Do lado do cliente, o <code>fetch</code> precisa
+dizer <code>credentials: "include"</code>; sem isso, o cookie nem sai do navegador e o servidor recebe
+um pedido anônimo.</p>
+<p>O erro, quando as duas partes não combinam, é este:
+<em>“The value of the 'Access-Control-Allow-Origin' header in the response must not be the wildcard '*'
+when the request's credentials mode is 'include'.”</em> Ele parece um erro de servidor, mas é o navegador
+protegendo o cookie da Ana: se qualquer site pudesse ler uma resposta autenticada, o cookie viraria uma
+chave mestra nas mãos de quem abrisse uma aba maliciosa.</p>
+<p>Existe ainda uma segunda camada, que não é CORS e sim cookie: para um cookie viajar entre origens
+diferentes, ele precisa de <code>SameSite=None</code> e <code>Secure</code> (ou seja, só em
+<code>https</code>). Em desenvolvimento, com <code>http://localhost</code>, os navegadores abrem uma
+exceção para <code>localhost</code>; em produção, não. Por isso o login funciona na máquina da Ana e
+falha no domínio: o cookie estava com <code>SameSite=Lax</code>, que só acompanha pedidos da mesma
+origem.</p>
+<div class="warning">
+<strong>Cuidado com a ordem</strong>
+<p>Se você devolver <code>*</code> e <code>Allow-Credentials: true</code> ao mesmo tempo, o navegador
+recusa a resposta inteira — não existe “quase certo”. Escolha: ou a API é pública (asterisco, sem
+credenciais), ou é privada (origem exata, credenciais, <code>Vary: Origin</code>).</p>
+</div>
+
+<h2>6. Os outros headers que a resposta carrega</h2>
+<p>CORS é o assunto do dia, mas ele é um entre vários headers. Uma resposta de API bem feita carrega
+outros que dizem ao navegador e aos caches o que fazer com o corpo. Vale conhecer os mais comuns, porque
+muitos “problemas de CORS” são, na verdade, problema de cache: o navegador guardou uma resposta antiga
+sem o header novo e continua bloqueando.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Header</th><th>Exemplo</th><th>O que resolve</th></tr></thead>
+<tbody>
+<tr><td><code>Cache-Control</code></td><td><code>no-store</code></td><td>impede guardar dado pessoal; use em resposta que depende do cookie</td></tr>
+<tr><td><code>ETag</code></td><td><code>"a1b2c3"</code></td><td>permite <code>304 Not Modified</code> quando o corpo não mudou</td></tr>
+<tr><td><code>Content-Type</code></td><td><code>application/json; charset=utf-8</code></td><td>diz ao cliente como ler o corpo</td></tr>
+<tr><td><code>Location</code></td><td><code>/entrar</code></td><td>acompanha um <code>307</code> ou <code>308</code> de redirecionamento</td></tr>
+<tr><td><code>Set-Cookie</code></td><td><code>sid=abc; HttpOnly</code></td><td>grava o cookie da sessão (só em action ou handler)</td></tr>
+<tr><td><code>WWW-Authenticate</code></td><td><code>Bearer</code></td><td>acompanha o <code>401</code> e diz como se autenticar</td></tr>
+<tr><td><code>X-Content-Type-Options</code></td><td><code>nosniff</code></td><td>impede o navegador de adivinhar o tipo do arquivo</td></tr>
+</tbody>
+</table>
+</div>
+<p>Duas dessas linhas merecem destaque no dia a dia da padaria. <code>Cache-Control: no-store</code> é
+obrigatório em qualquer resposta que muda conforme quem pediu — a lista de pedidos do painel é o exemplo
+perfeito. E <code>Set-Cookie</code> só pode ser escrito em dois lugares: numa Server Action ou num Route
+Handler. Tentar escrever cookie dentro de um Server Component dá erro, e isso é assunto da aula de
+<code>cookies()</code>.</p>
+
+<h2>7. Escrevendo o handler de verdade</h2>
+<p>Até aqui vimos as regras soltas. Agora junte tudo num arquivo só. No App Router, um endpoint é um
+<code>route.js</code> dentro de <code>app/api</code>, e cada método HTTP é uma função exportada com o
+nome do método, em maiúsculas. O pedido chega como um objeto <code>Request</code> padrão da web; a
+resposta sai como <code>Response</code> (ou <code>NextResponse</code>, que é a versão do Next com
+açúcar).</p>
+<pre class="term">// app/api/pedidos/route.js
+import { NextResponse } from "next/server";
+
+const permitidas = ["https://painel.loja.test", "https://caixa.loja.test"];
+
+function cabecalhosCors(origem) {
+  if (!permitidas.includes(origem)) return null;
+  return {
+    "Access-Control-Allow-Origin": origem,
+    "Access-Control-Allow-Credentials": "true",
+    "Vary": "Origin"
+  };
+}
+
+export async function GET(request) {
+  const origem = request.headers.get("origin");
+  const cors = cabecalhosCors(origem);
+  if (!cors) {
+    return NextResponse.json({ erro: "origem nao permitida" }, { status: 403 });
+  }
+  return NextResponse.json(
+    { pedidos: 2 },
+    { headers: { ...cors, "Cache-Control": "no-store" } }
+  );
+}
+
+export async function OPTIONS(request) {
+  const origem = request.headers.get("origin");
+  const cors = cabecalhosCors(origem);
+  if (!cors) return new NextResponse(null, { status: 403 });
+  return new NextResponse(null, {
+    status: 204,
+    headers: {
+      ...cors,
+      "Access-Control-Allow-Methods": "GET, POST",
+      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Max-Age": "600"
+    }
+  });
+}
+</pre>
+<p>Leia de baixo para cima se ajudar. O <code>OPTIONS</code> responde à pergunta do navegador com
+<code>204</code> e a lista do que é permitido. O <code>GET</code> responde ao pedido real com o JSON e os
+mesmos headers de CORS. A função <code>cabecalhosCors</code> é o único lugar que decide quem pode — se
+você precisar acrescentar um painel novo, mexe em uma linha. E o <code>Vary: Origin</code> aparece nos
+dois, porque as duas respostas mudam conforme a origem.</p>
+<p>Repare também no que <em>não</em> está lá: nenhuma verificação de senha, nenhum token. CORS não
+autentica ninguém. Ele só decide se o navegador deixa o JavaScript de outra origem ler a resposta. Quem
+garante que o painel é do painel é a sessão, que você verá nas próximas aulas.</p>
+
+<h2>8. Três erros que parecem o mesmo erro</h2>
+<p>Quase todo problema de CORS chega com a mesma frase no console, mas as causas são diferentes. Separar
+as três economiza horas.</p>
+<div class="cenario">
+<p class="cen-titulo">Funciona no curl e não funciona no navegador</p>
+<p>O <code>curl</code> não aplica CORS: ele é um cliente de terminal, não um navegador. Se o
+<code>curl</code> mostra o JSON e o navegador bloqueia, o servidor está certo e falta header na resposta.
+É o caso mais comum e o mais fácil: olhe a aba Network, clique no pedido, veja “Response Headers” e
+procure <code>access-control-allow-origin</code>. Se não estiver lá, o seu handler não escreveu.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O preflight volta 405 ou 500</p>
+<p>O navegador manda <code>OPTIONS</code>, o Next responde <code>405 Method Not Allowed</code> porque não
+existe função <code>OPTIONS</code> exportada, e o pedido real nunca acontece. Na aba Network, o
+<code>POST</code> nem aparece: só o <code>OPTIONS</code> vermelho. O conserto é exportar
+<code>OPTIONS</code> no mesmo <code>route.js</code>, devolvendo <code>204</code> com os três headers de
+permissão.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Asterisco com credenciais</p>
+<p>O handler devolve <code>*</code> e o <code>fetch</code> manda cookie com
+<code>credentials: "include"</code>. O navegador recusa com a frase do asterisco. O conserto não é
+remover o cookie do pedido: é trocar o <code>*</code> pela origem exata, acrescentar
+<code>Access-Control-Allow-Credentials: true</code> e <code>Vary: Origin</code>.</p>
+</div>
+
+<h2>9. Depurando com o terminal</h2>
+<p>O navegador é o juiz, mas o terminal é onde você vê a resposta crua, sem interpretação. Dois comandos
+resolvem 90% dos casos. O primeiro pede a URL como o navegador pediria, com o header
+<code>Origin</code>:</p>
+<pre class="term">$ curl -i -H "Origin: https://painel.loja.test" http://localhost:3000/api/pedidos
+
+HTTP/1.1 200 OK
+content-type: application/json
+access-control-allow-origin: https://painel.loja.test
+access-control-allow-credentials: true
+vary: Origin
+cache-control: no-store
+
+{"pedidos":2}
+</pre>
+<p>A primeira linha é o status. As linhas seguintes são os headers, em minúsculas, na ordem em que
+saíram. O corpo vem depois de uma linha em branco. Se o seu <code>curl</code> mostra o JSON mas não mostra
+o <code>access-control-allow-origin</code>, o problema está no handler, não no painel. O segundo comando
+imita o preflight:</p>
+<pre class="term">$ curl -i -X OPTIONS http://localhost:3000/api/pedidos \
+    -H "Origin: https://painel.loja.test" \
+    -H "Access-Control-Request-Method: POST" \
+    -H "Access-Control-Request-Headers: content-type"
+
+HTTP/1.1 204 No Content
+access-control-allow-origin: https://painel.loja.test
+access-control-allow-credentials: true
+access-control-allow-methods: GET, POST
+access-control-allow-headers: Content-Type
+access-control-max-age: 600
+vary: Origin
+</pre>
+<p>Se esse segundo bloco voltar <code>405</code>, falta a função <code>OPTIONS</code>. Se voltar
+<code>204</code> sem os headers, a função existe mas está incompleta. E se voltar <code>403</code>, a
+origem não está na lista — o que é o comportamento correto quando alguém de fora tenta.</p>
+
+<h2>10. CORS não protege nada</h2>
+<p>Esta é a frase que mais gente precisa ouvir: <strong>CORS não é segurança</strong>. Ele é uma regra do
+navegador, obedecida por navegadores. Qualquer pessoa com <code>curl</code>, com um script em Node ou com
+um aplicativo de celular lê a sua API inteira, com ou sem header de CORS. Se a resposta tem dados da
+padaria, a proteção tem de estar na autenticação — cookie de sessão, token, verificação de permissão
+dentro do handler.</p>
+<p>O que o CORS faz bem é evitar que o navegador de um visitante entregue a resposta a um site que não
+deveria vê-la. Isso é útil e é obrigatório, mas é uma camada de conveniência, não uma fechadura. A regra
+prática é: <em>o handler se protege sozinho</em>. Ele confere a sessão, confere o papel do usuário,
+confere o dono do pedido. O CORS só decide se o JavaScript do painel pode ler o que já foi autorizado.</p>
+<p>Três hábitos pagam o investimento. Primeiro, liste as origens permitidas em um array, em um arquivo só,
+e nunca ecoe <code>request.headers.get("origin")</code> sem conferir a lista — ecoar qualquer origem é o
+mesmo que usar asterisco, com a desvantagem de parecer seguro. Segundo, sempre que a resposta depender da
+origem, mande <code>Vary: Origin</code>, senão o cache mistura respostas. Terceiro, não coloque segredo
+em header de CORS: ele é público, aparece no DevTools de qualquer visitante.</p>
+<p>Com isso, o painel da Ana finalmente lê a lista de pedidos. E a Ana ganhou um jeito de pensar: quando
+algo é bloqueado “pelo navegador”, a resposta quase sempre está em uma linha de texto que a resposta não
+mandou.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o handler de pedidos</p>
+<div class="ex-code">export async function <input data-answer="GET">(request) {
+  const origem = request.headers.get("origin");
+  return Response.json({ pedidos: 2 }, {
+    headers: {
+      "Access-Control-Allow-<input data-answer="Origin">": origem,
+      "Vary": "Origin"
+    }
+  });
+}</div>
+<p class="ex-dica">Dica: o nome da função é o método HTTP, em maiúsculas, e o header termina com a
+palavra que dá nome à trinca da seção 2. Sem o segundo, o navegador continua bloqueando a leitura mesmo
+com o status <code>200</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O site está em <code>http://localhost:3000</code> e o
+painel em <code>http://localhost:4000</code>. O que o navegador considera?</p>
+<label><input type="radio" name="q1"> a mesma origem, porque o host é o mesmo</label>
+<label><input type="radio" name="q1"> origens diferentes, porque a porta mudou</label>
+<label><input type="radio" name="q1"> a mesma origem, porque <code>localhost</code> é sempre local</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Quem aplica a regra do CORS e bloqueia a leitura da
+resposta?</p>
+<label><input type="radio" name="q2"> o handler do Next.js</label>
+<label><input type="radio" name="q2"> o <code>curl</code> e qualquer cliente HTTP</label>
+<label><input type="radio" name="q2"> o navegador</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O <code>fetch</code> manda cookie
+(<code>credentials: "include"</code>) e a resposta traz <code>Access-Control-Allow-Origin: *</code>. O
+que acontece?</p>
+<label><input type="radio" name="q3"> o navegador recusa: asterisco não vale com credenciais</label>
+<label><input type="radio" name="q3"> funciona, porque <code>*</code> libera tudo</label>
+<label><input type="radio" name="q3"> funciona só em produção, com <code>https</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Uma origem é a trinca protocolo + host + porta: mudar a porta já cria outra origem. O CORS é uma regra
+do navegador, não do servidor — o <code>curl</code> sempre lê, o navegador só lê se a resposta autorizar.
+A autorização mora em <code>Access-Control-Allow-Origin</code>, com a origem exata (API privada) ou
+<code>*</code> (API pública). Quando a resposta muda conforme quem pediu, ela precisa de
+<code>Vary: Origin</code>, senão o cache entrega a resposta errada para a pessoa errada. Pedidos com
+métodos ou headers fora da lista simples disparam um <code>OPTIONS</code> de preflight, que exige
+<code>204</code> e os headers de métodos, headers e credenciais. Cookie só viaja com a origem exata e
+<code>Allow-Credentials: true</code>. E, acima de tudo: CORS não autentica ninguém — quem protege os dados
+da padaria é a sessão. Na próxima aula você conhece o <code>cookies()</code>, que é onde essa sessão
+começa.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

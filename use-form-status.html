@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>useFormStatus | Guia Next.js</title>
+<meta name="description" content="O useFormStatus do zero: o botão que diz “Enviando…”, o hook que mora num filho do form, o que ele devolve e os erros de quem coloca o hook no lugar errado.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><code>useFormStatus</code>: o botão que <span class="hl">avisa</span></h1>
+<p class="intro">O formulário de pedidos da padaria já envia: a Ana escreve o nome, clica em “Enviar pedido” e o
+pedido chega ao servidor. O problema é o que acontece nos dois segundos seguintes — nada. A tela não muda, o
+botão continua igual e a Ana, achando que o clique não pegou, clica mais duas vezes. Nesta aula ela aprende
+<code>useFormStatus</code>, o hook que conta ao botão que o envio está em andamento: é ele que transforma o
+texto em “Enviando…”, desabilita o botão e evita o pedido triplicado.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o botão precisa saber que existe um envio em andamento.</li>
+  <li>O que o <code>useFormStatus</code> devolve: <code>pending</code>, <code>data</code>, <code>method</code> e <code>action</code>.</li>
+  <li>Por que o hook tem de ficar num componente <em>filho</em> do <code>&lt;form&gt;</code>.</li>
+  <li>Para que serve a linha <code>"use client"</code> nesse arquivo.</li>
+  <li>Como desabilitar o botão e trocar o texto enquanto o pedido viaja.</li>
+  <li>Os três erros que fazem o <code>pending</code> nunca virar <code>true</code>.</li>
+</ul>
+</div>
+
+<h2>1. A Ana clica três vezes</h2>
+<p>Repare no que a Ana vê. Ela preenche o campo, clica no botão e espera. O botão afunda um pouquinho, volta ao
+lugar e fica igualzinho a antes. Nenhum aviso, nenhum “carregando”, nenhuma mudança de texto. Do lado de lá, o
+servidor está trabalhando: gravou o pedido no banco, calculou o total, respondeu. Demorou novecentos
+milissegundos — menos de um segundo, mas muito tempo para quem está olhando para uma tela parada.</p>
+<p>O resultado é sempre o mesmo: o pedido chega três vezes. Não é culpa da Ana. A interface não contou a ela o
+que estava acontecendo, e a tela parada é um convite ao segundo clique. Quem programa formulário aprende cedo
+que <em>toda espera precisa ser visível</em>. Um botão que não muda nada enquanto espera é o defeito mais caro
+de uma loja pequena.</p>
+<p>Existe mais de um jeito de resolver isso. O mais antigo é guardar um estado no componente com
+<code>useState</code>, ligar antes de enviar e desligar no fim. Funciona, mas dá trabalho: você repete o
+mesmo código em cada formulário, esquece de desligar quando dá erro e, pior, precisa passar o estado de pai
+para filho por props. O Next.js oferece um caminho mais curto, feito exatamente para Server Actions e
+formulários: o hook <code>useFormStatus</code>.</p>
+
+<h2>2. O que o <code>useFormStatus</code> devolve</h2>
+<p>O nome diz tudo: <em>form status</em>, o estado do formulário. Você chama o hook dentro de um componente
+que está dentro de um <code>&lt;form&gt;</code> e recebe um objeto com quatro campos. Não é preciso criar
+estado, não é preciso <code>useEffect</code>, não é preciso passar prop nenhuma: o React já sabe se aquele
+formulário está enviando ou não, porque é ele mesmo quem cuida do envio.</p>
+<p>O campo que você vai usar em noventa e nove por cento das vezes é <code>pending</code>. Ele é um booleano:
+<code>true</code> enquanto o envio está em andamento, <code>false</code> no resto do tempo. Com esse valor na
+mão, o botão pode tomar duas decisões ao mesmo tempo — trocar o texto para “Enviando…” e ficar
+<code>disabled</code>, isto é, fora de alcance do mouse. As duas coisas juntas são o que impede o pedido
+triplicado.</p>
+<p>Os outros três campos são informação de apoio, e é bom saber que existem antes de precisar deles:
+<code>data</code> é um <code>FormData</code> com o que está sendo enviado, <code>method</code> é o método HTTP
+usado no envio e <code>action</code> é a função ou o endereço que recebe o formulário. Com <code>data</code>
+você consegue mostrar “Enviando Pão de queijo…” em vez de um genérico “Enviando…”, o que deixa a espera muito
+mais concreta para quem está do outro lado da tela.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Campo</th><th>Tipo</th><th>O que significa</th><th>Para que serve na prática</th></tr></thead>
+<tbody>
+<tr><td><code>pending</code></td><td>booleano</td><td>o formulário está enviando agora</td><td>trocar o texto e desabilitar o botão</td></tr>
+<tr><td><code>data</code></td><td><code>FormData</code></td><td>os campos que estão indo para o servidor</td><td>mostrar o nome do produto durante a espera</td></tr>
+<tr><td><code>method</code></td><td>texto</td><td><code>post</code> ou <code>get</code></td><td>depurar quando o envio cai no lugar errado</td></tr>
+<tr><td><code>action</code></td><td>função ou texto</td><td>quem recebe o formulário</td><td>conferir se o botão aponta para a action certa</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>3. A anatomia dos quatro campos</h2>
+<p>Antes de escrever, vale olhar o formato. O hook devolve um objeto e você desembrulha com desestruturação, do
+mesmo jeito que já fez com <code>params</code>. A linha abaixo é a única coisa obrigatória no topo do
+componente; o resto é usar os valores no JSX.</p>
+
+<dl class="anatomy">
+<dt>useFormStatus()</dt>
+<dd>A chamada do hook. Vem de <code>react-dom</code>, não de <code>react</code>: é um hook de formulário do
+DOM, e essa diferença de importação é a origem de metade dos erros de iniciante.</dd>
+<dt>{ pending }</dt>
+<dd>O booleano da espera. <code>true</code> entre o clique e a resposta do servidor; <code>false</code> em
+todo o resto do tempo, inclusive na primeira visita à página.</dd>
+<dt>{ data }</dt>
+<dd>O <code>FormData</code> do envio em curso. Você lê com <code>data.get("pao")</code>. Durante a espera ele
+está preenchido; fora dela, vem <code>null</code>.</dd>
+<dt>{ method }</dt>
+<dd>O método do envio, em minúsculas: <code>"post"</code> quase sempre. Serve para depurar formulário que
+insiste em mandar os dados pela URL.</dd>
+<dt>{ action }</dt>
+<dd>A action ligada ao <code>&lt;form&gt;</code> que envolve o componente. Se o botão parece responder pela
+action errada, este campo mostra a verdade.</dd>
+</dl>
+
+<h2>4. O hook mora no filho, nunca no pai</h2>
+<p>Aqui está a regra que mais confunde, e ela não é um detalhe: <code>useFormStatus</code> só enxerga o
+formulário <em>de fora</em> do componente onde você o chamou. Traduzindo: o componente que chama o hook
+precisa ser filho do <code>&lt;form&gt;</code>, não o mesmo componente que escreve o
+<code>&lt;form&gt;</code>. O motivo é que o React descobre o status olhando para a árvore acima de quem chamou
+— se você chamar no componente que desenha o formulário, acima de você só existe o layout, e o status vem
+sempre <code>false</code>.</p>
+<p>Por isso o botão vira um componente próprio. O <code>BotaoEnviar</code> não sabe nada de produtos, de
+preços nem de pedidos: ele só sabe se <em>aquele</em> formulário está enviando. O componente da página
+desenha o <code>&lt;form&gt;</code>, os campos e o botão. Cada um cuida da sua parte, e o hook funciona porque
+está no lugar certo da árvore.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O hook está no componente errado</p>
+<p>A Ana colou <code>const { pending } = useFormStatus()</code> dentro da função que desenha o formulário
+inteiro. O código roda, não dá erro, e o botão nunca muda. O <code>pending</code> fica <code>false</code> para
+sempre porque o próprio componente é quem cria o formulário: acima dele não há nenhum <code>&lt;form&gt;</code>
+para observar. O conserto é mover o botão para um componente separado, filho do formulário.</p>
+</div>
+
+<h2>5. O <code>BotaoEnviar</code> inteiro</h2>
+<p>Junte as peças: um arquivo de cliente, o import de <code>react-dom</code>, o hook no componente filho e o
+resultado aplicado no <code>&lt;button&gt;</code>. O código é curto — e é curto de propósito, porque ele vai
+ser reaproveitado em todos os formulários da padaria.</p>
+
+<pre class="file" data-file="app/pedido/botao-enviar.jsx">"use client";
+
+import { useFormStatus } from "react-dom";
+
+export function BotaoEnviar() {
+  const { pending } = useFormStatus();
+
+  return (
+    &lt;button type="submit" disabled={pending}&gt;
+      {pending ? "Enviando…" : "Enviar pedido"}
+    &lt;/button&gt;
+  );
+}</pre>
+
+<p>Leia de cima para baixo. O <code>"use client"</code> avisa ao Next que este arquivo roda no navegador, e isso
+é obrigatório porque o hook depende do clique. O <code>&lt;button type="submit"&gt;</code> é o botão que envia o
+formulário — sem <code>type</code>, um botão dentro de form já é de envio, mas escrever é mais claro. O
+<code>disabled={pending}</code> desliga o botão durante a espera. E o texto troca: quem espera lê “Enviando…”,
+quem ainda não clicou lê “Enviar pedido”.</p>
+
+<div class="trynext" data-goal="texto:Enviando;;texto:disabled">
+  <p class="try-task">A caixa desenha o formulário com o estado de envio ligado — é a foto do momento em que a
+  Ana espera. Hoje o botão finge que nada está acontecendo. Faça ele contar a história: desabilitado e com o
+  texto “Enviando…”.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+function BotaoEnviar({ pending }) {
+  return &lt;button type="submit"&gt;Enviar pedido&lt;/button&gt;;
+}
+
+export default function Pedido() {
+  return (
+    &lt;form action="/pedido" method="post"&gt;
+      &lt;input name="pao" defaultValue="Pão francês" /&gt;
+      &lt;BotaoEnviar pending={true} /&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /pedido
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedido ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form action="/pedido" method="post"&gt;&lt;input name="pao" value="Pão francês"/&gt;&lt;button type="submit"&gt;Enviar pedido&lt;/button&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+function BotaoEnviar({ pending }) {
+  return (
+    &lt;button type="submit" disabled={pending}&gt;
+      {pending ? "Enviando…" : "Enviar pedido"}
+    &lt;/button&gt;
+  );
+}
+
+export default function Pedido() {
+  return (
+    &lt;form action="/pedido" method="post"&gt;
+      &lt;input name="pao" defaultValue="Pão francês" /&gt;
+      &lt;BotaoEnviar pending={true} /&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<p>A caixa desenha uma vez e não tem clique: por isso o estado pendente chega ali como prop
+<code>pending={true}</code>, uma foto do instante da espera. No app de verdade esse mesmo valor vem do
+<code>useFormStatus()</code>, como no <code>BotaoEnviar</code> que você acabou de ler. O que você treina na
+caixa é a segunda metade do trabalho — o que o componente faz com o valor.</p>
+
+<h2>6. <code>"use client"</code>: a linha que faz o hook existir</h2>
+<p>Todo arquivo do App Router começa, por padrão, como Server Component: roda no servidor e não tem clique,
+estado nem hook de navegador. O <code>useFormStatus</code> é um hook que lê o envio do formulário no
+navegador, então o arquivo que o chama precisa da diretiva <code>"use client"</code> na primeira linha. Sem
+ela, o Next tenta rodar o componente no servidor e para a compilação com uma mensagem que fala de
+<em>Client Components</em>.</p>
+<p>Duas armadilhas cercam essa linha. A primeira: <code>"use client"</code> precisa ser a primeiríssima coisa
+do arquivo, antes de qualquer <code>import</code> — se você deixar um comentário ou um espaço em branco antes,
+o Next ignora a diretiva e o erro volta. A segunda: a diretiva marca o <em>arquivo</em>, não a função. Se o
+<code>BotaoEnviar</code> mora no mesmo arquivo da página, colocar <code>"use client"</code> ali transforma a
+página inteira em Client Component — e aí você perde o acesso direto ao banco e às buscas no servidor.</p>
+<p>Pode parecer burocracia, mas o isolamento é bom: a página continua sendo Server Component, busca os dados
+no banco sem cerimônia, e só o botãozinho atravessa para o navegador. É a menor quantidade de JavaScript
+possível para resolver o problema.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A diretiva ficou no arquivo errado</p>
+<p>Você colocou <code>"use client"</code> no <code>page.jsx</code> e o <code>BotaoEnviar</code> está em outro
+arquivo, sem a diretiva. O botão continua sem reagir: cada arquivo é uma fronteira, e a diretiva não se
+propaga para cima, só para os filhos que estão no mesmo arquivo. O conserto é a diretiva no arquivo do botão —
+e somente nele.</p>
+</div>
+
+<h2>7. Enquanto envia, mostre o quê</h2>
+<p>“Enviando…” resolve o essencial, mas é genérico. Numa padaria com quatro pedidos abertos, a Ana precisa
+saber <em>qual</em> pedido está indo. É aqui que entra o <code>data</code>: o <code>FormData</code> daquele
+envio, do qual você lê os campos pelo <code>name</code>. O valor sai como texto, do mesmo jeito que sairia de
+um input comum, e você pode montar a frase na mão.</p>
+<p>Cuidado com um detalhe que pega muita gente: <code>data</code> só existe durante o envio. Fora dele vem
+<code>null</code>, e tentar ler <code>data.get("pao")</code> sem conferir derruba o componente com
+<em>cannot read properties of null</em>. A regra é sempre a mesma: primeiro pergunte se
+<code>pending</code> é verdadeiro, depois use <code>data</code>. Quando o envio termina, o componente volta ao
+estado normal e a mensagem desaparece sozinha.</p>
+
+<div class="trynext" data-goal="texto:Enviando Pão de queijo">
+  <p class="try-task">A segunda linha do formulário deveria dizer o que está indo, e não só que algo está indo.
+  Faça o resumo mostrar <em>Enviando Pão de queijo…</em> enquanto o pedido viaja.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+function BotaoEnviar({ pending }) {
+  return (
+    &lt;button type="submit" disabled={pending}&gt;
+      {pending ? "Enviando…" : "Enviar pedido"}
+    &lt;/button&gt;
+  );
+}
+
+function Resumo({ pending, dados }) {
+  if (!pending) return &lt;p&gt;Pronto para enviar&lt;/p&gt;;
+  return &lt;p&gt;Enviando…&lt;/p&gt;;
+}
+
+export default function Pedido() {
+  return (
+    &lt;form action="/pedido" method="post"&gt;
+      &lt;input name="pao" defaultValue="Pão de queijo" /&gt;
+      &lt;BotaoEnviar pending={true} /&gt;
+      &lt;Resumo pending={true} dados="Pão de queijo" /&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /pedido
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedido ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form action="/pedido" method="post"&gt;&lt;input name="pao" value="Pão de queijo"/&gt;&lt;button type="submit" disabled=""&gt;Enviando…&lt;/button&gt;&lt;p&gt;Enviando…&lt;/p&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+function BotaoEnviar({ pending }) {
+  return (
+    &lt;button type="submit" disabled={pending}&gt;
+      {pending ? "Enviando…" : "Enviar pedido"}
+    &lt;/button&gt;
+  );
+}
+
+function Resumo({ pending, dados }) {
+  if (!pending) return &lt;p&gt;Pronto para enviar&lt;/p&gt;;
+  return &lt;p&gt;Enviando {dados}…&lt;/p&gt;;
+}
+
+export default function Pedido() {
+  return (
+    &lt;form action="/pedido" method="post"&gt;
+      &lt;input name="pao" defaultValue="Pão de queijo" /&gt;
+      &lt;BotaoEnviar pending={true} /&gt;
+      &lt;Resumo pending={true} dados="Pão de queijo" /&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. O <code>pending</code> é do formulário inteiro</h2>
+<p>O nome engana na primeira leitura: o <code>pending</code> não é “deste botão”, é “deste formulário”. Todos os
+componentes que estão dentro do mesmo <code>&lt;form&gt;</code> recebem o mesmo valor ao mesmo tempo. Isso é
+útil — dá para desabilitar o campo de quantidade junto com o botão — e é perigoso quando você tem mais de um
+botão no mesmo formulário: os dois ficam desabilitados juntos, inclusive o “Cancelar”.</p>
+<p>Se o formulário tem um botão de “Salvar” e outro de “Cancelar”, os dois usam a mesma action, portanto o
+mesmo <code>pending</code>. A saída elegante é desenhar os dois com aparências diferentes, mas aceitar que
+durante o envio ambos ficam fora de alcance — o que, convenhamos, é o comportamento correto: você não quer
+cancelar no meio de uma gravação. Quando os botões pertencem a ações realmente distintas, o certo é separar em
+dois formulários, cada um com o seu status.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Sintoma</th><th>Causa mais provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td><code>pending</code> sempre <code>false</code></td><td>hook no mesmo componente do <code>&lt;form&gt;</code></td><td>botão em componente filho</td></tr>
+<tr><td>erro falando de Client Component</td><td>falta <code>"use client"</code> no arquivo do botão</td><td>diretiva na primeira linha</td></tr>
+<tr><td>o botão “Cancelar” também desabilita</td><td>os dois botões estão no mesmo form</td><td>dois forms separados</td></tr>
+<tr><td>quebra ao ler <code>data.get()</code></td><td><code>data</code> é <code>null</code> fora do envio</td><td>conferir <code>pending</code> antes</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O botão ficou fora do formulário</p>
+<p>Você colocou o <code>BotaoEnviar</code> depois do <code>&lt;/form&gt;</code>, num rodapé bonito. O visual
+melhora e o comportamento morre: fora do formulário não há envio para observar, então o <code>pending</code>
+nunca liga. Botão de envio dentro do form; se precisar dele fora, ligue ao formulário com o atributo
+<code>form</code> e um <code>id</code>.</p>
+</div>
+
+<div class="trynext" data-goal="texto:Enviando;;texto:Salvar">
+  <p class="try-task">A página tem dois formulários: o de cima está enviando, o de baixo não. O botão é o mesmo
+  componente, e é isso que você deve provar: com o status certo, o de cima diz “Enviando…” e o de baixo volta a
+  dizer “Salvar”.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+function BotaoEnviar({ pending }) {
+  return &lt;button type="submit"&gt;Enviando…&lt;/button&gt;;
+}
+
+export default function Pedido() {
+  return (
+    &lt;div&gt;
+      &lt;form action="/pedido" method="post"&gt;
+        &lt;input name="pao" defaultValue="Pão francês" /&gt;
+        &lt;BotaoEnviar pending={true} /&gt;
+      &lt;/form&gt;
+      &lt;form action="/pedido/cancelar" method="post"&gt;
+        &lt;BotaoEnviar pending={false} /&gt;
+      &lt;/form&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /pedido
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedido ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;form action="/pedido" method="post"&gt;&lt;input name="pao" value="Pão francês"/&gt;&lt;button type="submit"&gt;Enviando…&lt;/button&gt;&lt;/form&gt;&lt;form action="/pedido/cancelar" method="post"&gt;&lt;button type="submit"&gt;Enviando…&lt;/button&gt;&lt;/form&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+function BotaoEnviar({ pending }) {
+  return (
+    &lt;button type="submit" disabled={pending}&gt;
+      {pending ? "Enviando…" : "Salvar"}
+    &lt;/button&gt;
+  );
+}
+
+export default function Pedido() {
+  return (
+    &lt;div&gt;
+      &lt;form action="/pedido" method="post"&gt;
+        &lt;input name="pao" defaultValue="Pão francês" /&gt;
+        &lt;BotaoEnviar pending={true} /&gt;
+      &lt;/form&gt;
+      &lt;form action="/pedido/cancelar" method="post"&gt;
+        &lt;BotaoEnviar pending={false} /&gt;
+      &lt;/form&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>9. Os três erros da primeira semana</h2>
+<p>Os três erros abaixo aparecem em quase todo projeto que usa <code>useFormStatus</code> pela primeira vez. O
+primeiro é o do componente errado, que já vimos: o hook precisa de um <code>&lt;form&gt;</code> acima dele na
+árvore, e não ao lado. O segundo é o do arquivo sem <code>"use client"</code>. O terceiro é mais sutil: usar o
+hook num formulário que não é enviado por action do React — um <code>&lt;form&gt;</code> comum, com
+<code>action="/pedido"</code> e recarregamento de página inteira, não tem status para o React acompanhar, e o
+<code>pending</code> simplesmente não liga.</p>
+<p>Esse terceiro caso merece uma explicação, porque é o que mais engana. O React só acompanha o envio quando ele
+acontece <em>sem sair da página</em>, isto é, quando o formulário está ligado a uma Server Action. Se o seu
+formulário é do tipo antigo — envia e o navegador carrega outra página —, não existe “durante o envio” do ponto
+de vista do React: a página vai embora. Para esses casos, o aviso de espera vem de outro lugar, ou
+simplesmente não vem, porque a página seguinte é a resposta.</p>
+<p>E o quarto, que não é erro mas parece: quando o envio termina rápido demais — menos de cem milissegundos em
+localhost —, o texto pode piscar e sumir antes de você ver. Não é bug. Coloque um <code>sleep</code> de um
+segundo na action para observar o comportamento enquanto testa, e tire depois.</p>
+<p>Não há mágica para conferir se funcionou: o terminal do <code>npm run dev</code> registra cada envio como uma
+linha <code>POST</code>. Antes do conserto, a Ana clicando três vezes aparece como três linhas — a prova de que
+a interface deixou ela clicar de novo.</p>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Ready in 1.1s
+ ✓ Compiled /pedido in 412ms
+
+ POST /pedido 200 in 903ms
+ POST /pedido 200 in 887ms
+ POST /pedido 200 in 905ms
+</pre>
+
+<p>Três linhas, três pedidos. Cada <code>POST</code> é um envio que chegou ao servidor, e o número depois de
+<code>200</code> é o tempo que ele levou — novecentos milissegundos, exatamente a janela em que a tela ficou
+muda. Quando o botão passa a avisar, a mesma janela deixa de produzir cliques extras e o terminal mostra um
+<code>POST</code> sozinho. Guardar esse hábito vale para todo formulário: terminal aberto, uma linha por
+envio.</p>
+
+<h2>10. Espera visível e resultado separado</h2>
+<p>Trocar o texto do botão resolve para quem está olhando. Quem usa leitor de tela precisa de mais: uma região
+viva, marcada com <code>role="status"</code>, que o leitor anuncia quando o conteúdo muda. É a diferença entre
+uma espera silenciosa e uma espera que diz “enviando o pedido, aguarde”. E o <code>disabled</code>, sozinho,
+não conta essa história: ele só tira o botão de alcance.</p>
+<p>A receita é curta. O botão continua sendo o botão; ao lado dele, um parágrafo com
+<code>role="status"</code> aparece durante a espera. O leitor de tela lê o parágrafo assim que ele entra na
+página, e o usuário comum vê a mesma frase. Nada de <code>aria-live</code> no botão: o atributo certo é
+<code>role="status"</code>, que já tem o comportamento de anúncio educado — ele espera a leitura atual terminar
+em vez de atropelá-la.</p>
+
+<div class="trynext" data-goal="texto:Enviando com POST para /pedido">
+  <p class="try-task">O aviso diz só “Enviando…”. Use os dois campos que o hook também devolve — o método e a
+  action — para escrever <em>Enviando com POST para /pedido</em>. É a mensagem que revela, de relance, quando o
+  formulário aponta para a action errada.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+function Detalhes({ pending, metodo, acao }) {
+  if (!pending) return null;
+  return &lt;p role="status"&gt;Enviando…&lt;/p&gt;;
+}
+
+export default function Pedido() {
+  return (
+    &lt;form action="/pedido" method="post"&gt;
+      &lt;input name="pao" defaultValue="Pão francês" /&gt;
+      &lt;button type="submit"&gt;Enviar pedido&lt;/button&gt;
+      &lt;Detalhes pending={true} metodo="POST" acao="/pedido" /&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /pedido
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedido ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;form action="/pedido" method="post"&gt;&lt;input name="pao" value="Pão francês"/&gt;&lt;button type="submit"&gt;Enviar pedido&lt;/button&gt;&lt;p role="status"&gt;Enviando…&lt;/p&gt;&lt;/form&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/pedido/page.jsx
+function Detalhes({ pending, metodo, acao }) {
+  if (!pending) return null;
+  return (
+    &lt;p role="status"&gt;
+      Enviando com {metodo} para {acao}
+    &lt;/p&gt;
+  );
+}
+
+export default function Pedido() {
+  return (
+    &lt;form action="/pedido" method="post"&gt;
+      &lt;input name="pao" defaultValue="Pão francês" /&gt;
+      &lt;button type="submit"&gt;Enviar pedido&lt;/button&gt;
+      &lt;Detalhes pending={true} metodo="POST" acao="/pedido" /&gt;
+    &lt;/form&gt;
+  );
+}</pre>
+</div>
+
+<p>Falta separar duas responsabilidades que o iniciante costuma misturar. O <code>useFormStatus</code> conta
+<em>que</em> o envio está acontecendo; ele não conta <em>o que</em> a action respondeu. Para o resultado — “pedido
+gravado”, “faltou o nome do pão”, “o preço não pode ser negativo” —, o hook é o
+<code>useActionState</code>, que devolve o estado retornado pela action, a função para disparar o envio e o
+próprio <code>pending</code>. Na prática os dois convivem no mesmo formulário, cada um no seu arquivo.</p>
+
+<pre class="term">"use client";
+
+import { useActionState } from "react";
+import { BotaoEnviar } from "./botao-enviar";
+
+export function FormularioPedido({ salvarPedido }) {
+  const [estado, acao] = useActionState(salvarPedido, { ok: false, erro: "" });
+
+  return (
+    &lt;form action={acao}&gt;
+      &lt;input name="pao" /&gt;
+      &lt;BotaoEnviar /&gt;
+      {estado.erro ? &lt;p role="alert"&gt;{estado.erro}&lt;/p&gt; : null}
+    &lt;/form&gt;
+  );
+}
+</pre>
+
+<p>Esse é o desenho que você vai repetir: um arquivo de formulário que conhece a action e o resultado, e um
+arquivo de botão que conhece só o <code>pending</code>. Quando o formulário fica grande, o botão continua
+pequeno — e é assim que ele é reaproveitado nos outros nove formulários da padaria.</p>
+
+
+<div class="exercise">
+<p class="ex-titulo">Complete o botão que avisa</p>
+<div class="ex-code">"use client";
+import { useFormStatus } from "react-dom";
+
+export function BotaoEnviar() {
+  const { pending } = useFormStatus();
+
+  return (
+    &lt;button type="submit" disabled={<input data-answer="pending">}&gt;
+      {pending ? <input data-answer="Enviando…|Enviando...|Enviando"> : "Enviar pedido"}
+    &lt;/button&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: as duas respostas saem do mesmo <code>pending</code>. A primeira é o nome da variável
+que desabilita o botão; a segunda é o texto que aparece enquanto o formulário envia — o mesmo que a Ana lê
+esperando o pedido.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Onde o <code>useFormStatus</code> precisa ser chamado?</p>
+<label><input type="radio" name="q1"> no componente que desenha o <code>&lt;form&gt;</code></label>
+<label><input type="radio" name="q1"> num componente filho do <code>&lt;form&gt;</code></label>
+<label><input type="radio" name="q1"> no <code>layout.jsx</code> raiz</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O <code>pending</code> vale para quem?</p>
+<label><input type="radio" name="q2"> só para o botão que foi clicado</label>
+<label><input type="radio" name="q2"> para a página inteira, inclusive o rodapé</label>
+<label><input type="radio" name="q2"> para todos os componentes dentro daquele formulário</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que o <code>data</code> devolve?</p>
+<label><input type="radio" name="q3"> o <code>FormData</code> do envio em curso, ou <code>null</code></label>
+<label><input type="radio" name="q3"> o resultado que a action retornou</label>
+<label><input type="radio" name="q3"> o endereço da página depois do envio</label>
+</div>
+
+<h2>Resumo</h2>
+<p><code>useFormStatus</code> é o hook que transforma a espera em informação visível: você chama dentro de um
+componente filho do <code>&lt;form&gt;</code>, num arquivo marcado com <code>"use client"</code>, e recebe
+<code>pending</code>, <code>data</code>, <code>method</code> e <code>action</code>. Com
+<code>pending</code> você desabilita o botão e troca o texto para “Enviando…”, e é isso que evita o pedido
+triplicado da Ana. O valor é do formulário inteiro, não do botão; <code>data</code> só existe durante o envio;
+e o hook não substitui o <code>useActionState</code>, que cuida do resultado da action. Sem
+<code>&lt;form&gt;</code> acima, sem <code>"use client"</code> ou sem action do React, o
+<code>pending</code> nunca liga — as três causas dos três erros da primeira semana. Na próxima aula você
+aprende a validar os campos e a devolver mensagens de erro sem perder o que a Ana digitou.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

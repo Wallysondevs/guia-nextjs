@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>import e export | Guia Next.js</title>
+<meta name="description" content="Todo arquivo do Next.js é um módulo: nesta aula a Ana aprende o que o export default entrega, para que servem os exports nomeados, como o import acha o caminho e como ler os erros.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>import e <span class="hl">export</span></h1>
+<p class="intro">A Ana já colocou a primeira página da padaria no ar e agora quer parar de repetir o
+cabeçalho e a lista de pães em cada arquivo. Nesta aula ela aprende a regra que permite isso: no
+JavaScript, todo arquivo é uma caixa fechada, e só sai dela o que alguém marcou com
+<code>export</code>. Do outro lado da porta, <code>import</code> é o gesto de pegar. É essa dupla que
+faz o Next encontrar a página, o embrulho e os componentes — e é ela também que está por trás de dois
+erros que assustam no começo: o arquivo que o Next “não acha” e o nome que “não existe”.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um módulo e por que o JavaScript divide o programa em arquivos.</li>
+  <li>O <code>export default</code>, o único que o Next procura no <code>page.jsx</code> e no <code>layout.jsx</code>.</li>
+  <li>Os <code>export</code> nomeados, para as peças menores de cada arquivo.</li>
+  <li>As quatro formas de escrever um <code>import</code> e o que cada pedaço da linha quer dizer.</li>
+  <li>Como escolher o caminho (<code>./</code>, <code>../</code>, <code>@/</code>) e o que significa “Module not found”.</li>
+  <li>Como consertar os tropeços de export e de import sem mexer no resto do código.</li>
+</ul>
+</div>
+
+<h2>1. Um arquivo é uma caixa fechada</h2>
+<p>A Ana guarda as receitas da padaria num caderno de capa dura. Cada receita ocupa uma folha, e quem
+está no balcão não leva o caderno para casa: leva o pão. O JavaScript funciona do mesmo jeito. Cada
+arquivo do projeto é uma folha, e o nome técnico dessa folha é <strong>módulo</strong>. Tudo o que você
+escreve dentro dela — funções, listas de preços, componentes — fica lá dentro. Ninguém de fora vê,
+ninguém de fora mexe.</p>
+<p>Isso é o contrário do HTML puro. Num arquivo HTML, um <code>&lt;script&gt;</code> com uma variável
+na frente faz essa variável existir para todos os outros scripts da página, e dois arquivos que usam o
+mesmo nome apagam um ao outro. O módulo fecha a porta: para uma peça sair, alguém abre a janela com
+<code>export</code>; para usar de fora, alguém pede na janela com <code>import</code>.</p>
+<p>Nada disso é invenção do Next.js: é o JavaScript moderno. Mas o Next <em>depende</em> da regra,
+porque não abre o seu arquivo para ver o que tem dentro — ele pergunta pelo nome. No
+<code>app/page.jsx</code> ele procura o que foi exportado como padrão; no <code>app/layout.jsx</code>, a
+mesma coisa. Se o arquivo não entrega nada, não há tela a desenhar, e o build para com uma mensagem
+clara.</p>
+<p>Antes de escrever a primeira linha, vale conhecer o vocabulário. São quatro palavras e uma ideia
+só: fazer uma peça atravessar a parede do arquivo.</p>
+
+<dl class="anatomy">
+<dt>export default</dt>
+<dd>O principal do arquivo. Existe no máximo um por arquivo e é o que o Next procura no
+<code>page.jsx</code> e no <code>layout.jsx</code>. Quem importa escolhe o nome que quer usar.</dd>
+<dt>export</dt>
+<dd>Uma peça nomeada. Pode haver quantas você quiser no mesmo arquivo, cada uma com seu nome, e o
+nome é o combinado: quem importa tem de escrever exatamente igual.</dd>
+<dt>import … from "./x"</dt>
+<dd>Pede emprestado de outro arquivo do próprio projeto. O ponto na frente do caminho quer dizer
+“comece na pasta deste arquivo”.</dd>
+<dt>from "react"</dt>
+<dd>Pede emprestado de um pacote instalado, sem <code>./</code> na frente. <code>react</code>,
+<code>next/link</code> e <code>next/image</code> são os mais comuns neste guia.</dd>
+</dl>
+
+<h2>2. <code>export default</code>: o principal do arquivo</h2>
+<p>Quando o arquivo tem uma coisa só para oferecer — e é o caso do <code>page.jsx</code>, que tem uma
+página só — a marca é <code>export default</code>. A palavra <em>default</em> quer dizer “padrão”,
+“principal”. Ela não é o nome da função: é o nome da <em>posição</em>. O arquivo entrega uma coisa na
+posição principal, e quem importa pode chamar essa coisa do jeito que fizer sentido lá.</p>
+<p>Um arquivo, um <code>export default</code>. Nem zero, nem dois. Zero deixa o arquivo mudo; dois é
+erro de sintaxe, porque não existe “o principal” quando há dois candidatos ao mesmo posto. Se você tem
+duas coisas boas no arquivo, uma delas é o principal e as outras viram nomeadas, como você vai ver na
+próxima seção.</p>
+<p>Há duas formas de escrever, e as duas aparecem no código dos outros. A primeira marca a função na
+própria linha em que ela nasce. A segunda declara a função antes e entrega o nome no fim do arquivo —
+útil quando existe uma constante auxiliar no meio do caminho.</p>
+<pre class="syntax">// forma 1: marcar na hora em que a função nasce
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// forma 2: declarar antes e entregar no fim
+function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+export default Home;</pre>
+<p>Na caixa abaixo, a Ana escreveu a função exatamente como aprendeu na aula anterior e esqueceu a
+marca. Rode e leia o painel: o motor responde com a mesma frase que o Next real devolve, e a frase diz
+o caminho do arquivo culpado. Depois acrescente o <code>export default</code> e rode de novo.</p>
+
+<div class="trynext" data-goal="texto:Bem-vindo à padaria">
+  <p class="try-task">A página existe, mas ninguém a entrega para fora do arquivo. Ponha
+  <code>export default</code> na função <code>Home</code>, rode de novo e veja o HTML da padaria
+  aparecer no painel.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The page file must export a default React component: app/page.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>A mensagem tem duas partes e nenhuma sobra. Primeiro o problema — <em>“the page file must export a
+default React component”</em>, o arquivo da página precisa exportar um componente padrão. Depois o
+lugar: <code>app/page.jsx</code>. Com isso você conserta sem adivinhar. E note o que ela <em>não</em>
+diz: o nome da função, porque não importa. <code>Home</code>, <code>Principal</code> ou
+<code>Inicio</code> funcionam igual — o Next procura a posição <em>default</em>.</p>
+
+<h2>3. <code>export</code> sem default: os nomeados</h2>
+<p>A padaria não é feita só de páginas. Existe a lista de pães, a tabela de preços, o rodapé com o
+endereço. São peças menores, e cada uma pode morar no mesmo arquivo com um nome próprio. Para isso
+existe o <code>export</code> sozinho, sem a palavra <em>default</em>. Ele abre uma janela com uma
+etiqueta: “aqui está o <code>itens</code>”, “aqui está o <code>Cabecalho</code>”.</p>
+<p>A diferença prática aparece na hora de importar. O default entra sem chaves e com o nome que você
+escolher; o nomeado entra entre chaves e com o nome exato que foi escrito na saída. Essa é a única
+decoreba da aula, e ela vale a pena: chaves significam “estou pedindo peças por nome”.</p>
+<p>Um arquivo pode ter as duas coisas: entrega o principal na posição default e abre janelas nomeadas
+para quem quiser peças separadas. É o que o cardápio da Ana fará — o cardápio inteiro como default e a
+lista de itens também viajando sozinha, porque outra tela pode querer só ela.</p>
+<p>Agora o pulo do gato, e o motivo desta missão: <strong>exportar não é desenhar</strong>. O Next pega
+o default e transforma em tela; um nomeado não vira tela nenhuma, fica disponível esperando alguém
+usar. Se ninguém escrever <code>&lt;Cabecalho /&gt;</code> dentro do que é desenhado, o cabeçalho não
+aparece. Na caixa abaixo ele está exportado e sumido: faça o <code>Home</code> usá-lo.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana">
+  <p class="try-task">O <code>Cabecalho</code> está exportado, mas ninguém o desenha. Chame
+  <code>&lt;Cabecalho /&gt;</code> dentro do que o <code>Home</code> devolve, rode de novo e veja o
+  nome da padaria entrar no HTML.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export function Cabecalho() {
+  return &lt;header&gt;Padaria da Ana&lt;/header&gt;;
+}
+
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export function Cabecalho() {
+  return &lt;header&gt;Padaria da Ana&lt;/header&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;Cabecalho /&gt;
+      &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<p>Na cena que vai acontecer de verdade no projeto, esse mesmo <code>Cabecalho</code> muda para
+<code>components/cabecalho.jsx</code> e continua sendo um <code>export default</code>. Na página entra
+uma linha no topo — <code>import Cabecalho from "@/components/cabecalho";</code> — e o JSX fica igual:
+alguém precisa escrever a etiqueta.</p>
+
+<h2>4. <code>import</code>: pegar emprestado de outro arquivo</h2>
+<p>A linha de import tem quatro pedaços, sempre na mesma ordem. A palavra <code>import</code> abre a
+operação. Em seguida vem o nome que você vai usar ali dentro — ou uma lista entre chaves, se forem
+peças nomeadas. Depois a palavra <code>from</code>, que é o “de onde”. E por fim o caminho entre
+aspas. Ler a linha em voz alta ajuda mais do que parece: “importo o Cardapio, de, components cardapio”.
+Tem até a pausa que a fala pede.</p>
+<p>São quatro formas de escrever, e você vai encontrar todas nos projetos por aí. Repare que só muda o
+que vem antes do <code>from</code>:</p>
+<pre class="syntax">// as quatro formas — no seu arquivo você usa uma, não as quatro
+import Cardapio from "@/components/cardapio";              // o default, nome escolhido por você
+import { itens, precos } from "@/components/cardapio";      // dois nomeados, nomes exatos
+import Cardapio, { itens } from "@/components/cardapio";    // o default e um nomeado de uma vez
+import * as cardapio from "@/components/cardapio";          // tudo dentro de um nome só</pre>
+<p>O asterisco diz “traga o arquivo inteiro e guarde num objeto”: o default fica em
+<code>cardapio.default</code>, os nomeados em <code>cardapio.itens</code>. Funciona, mas quase ninguém
+usa no dia a dia — é mais fácil pedir só o que se precisa.</p>
+<p>O import fica no <strong>topo</strong> do arquivo, antes de qualquer função: o JavaScript moderno
+exige. Colocar o import no meio do código não é “mais organizado”, é erro de sintaxe — e o erro
+aparece na linha seguinte, o que confunde.</p>
+<p>Veja como o terminal mostra a dupla funcionando. O comando <code>cat</code> despeja o conteúdo do
+arquivo na tela, e é uma das melhores maneiras de conferir o que está escrito sem abrir o editor:</p>
+<pre class="term">$ ls
+app  components  node_modules  package.json
+$ cat components/cardapio.jsx
+export default function Cardapio() {
+  return &lt;h1&gt;Cardápio da Ana&lt;/h1&gt;;
+}
+$ cat app/page.jsx
+import Cardapio from "@/components/cardapio";
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;Cardapio /&gt;
+    &lt;/main&gt;
+  );
+}
+</pre>
+<p>Leia os dois em sequência: o primeiro oferece uma coisa na posição default; o segundo pede essa coisa
+pelo caminho <code>@/components/cardapio</code> e dá a ela o nome <code>Cardapio</code>. Se o nome
+fosse <code>Menu</code>, tudo continuaria funcionando — no default, quem importa manda no nome. Mas se
+o segundo pedisse <code>{ Cardapio }</code>, com chaves, não serviria: lá o que existe é o default, não
+o nomeado.</p>
+
+<h2>5. Default ou nomeado: como escolher</h2>
+<p>A pergunta prática é sempre “esse arquivo tem uma estrela ou um elenco?”. A página tem uma estrela:
+o componente que aparece na tela. O <code>page.jsx</code> e o <code>layout.jsx</code> são obrigados a
+ter o seu <code>export default</code>, e isso não é escolha: é a convenção que o Next usa para saber
+o que desenhar. Já um arquivo de utilidades — a lista de preços, o formato de data, o cálculo do troco
+— costuma ser um elenco: várias peças nomeadas, cada uma com seu papel.</p>
+<p>Existe um critério que resolve a maioria dos casos: se você não consegue pensar em um nome único
+para o arquivo, ele tem elenco, não estrela. <code>precos.jsx</code> exporta <code>paes</code>,
+<code>doces</code> e <code>total</code>: três nomeados. <code>cardapio.jsx</code> exporta o cardápio
+inteiro como default, porque ele é uma coisa só que se desenha de uma vez.</p>
+<p>A tabela resume as diferenças que mudam o seu dia. Ela volta a ser útil quando alguém disser “só
+tira as chaves do import e funciona”.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pergunta</th><th><code>export default</code></th><th><code>export</code> nomeado</th></tr></thead>
+<tbody>
+<tr><td>Quantos por arquivo</td><td>exatamente um</td><td>quantos você quiser</td></tr>
+<tr><td>Como se importa</td><td><code>import X from "./x"</code></td><td><code>import { X } from "./x"</code></td></tr>
+<tr><td>Quem escolhe o nome usado</td><td>quem importa</td><td>quem exporta (o nome é combinado)</td></tr>
+<tr><td>O nome precisa bater</td><td>não</td><td>sim, letra por letra</td></tr>
+<tr><td>No App Router, é o que vira</td><td>a página, o layout</td><td>peças auxiliares</td></tr>
+<tr><td>Se você errar</td><td>o Next não encontra a página</td><td>“does not provide an export named”</td></tr>
+</tbody>
+</table>
+</div>
+<p>Na dúvida, comece com default nos arquivos que o Next lê (<code>page.jsx</code>,
+<code>layout.jsx</code>, <code>error.jsx</code>) e com nomeados nos que você inventou.</p>
+
+<h2>6. O caminho dentro do import</h2>
+<p>O caminho é a parte do import que mais gera erro, e o significado de cada tipo é fixo. Ponto e barra,
+<code>./</code>, é “nesta mesma pasta”. Dois pontos e barra, <code>../</code>, é “suba uma pasta”.
+Arroba e barra, <code>@/</code>, é “comece na raiz do projeto” — um apelido (alias) que o Next já
+configura em todo projeto novo, apontando para a raiz onde ficam <code>app</code> e
+<code>components</code>. E um nome seco, sem barra, é “pacote instalado”.</p>
+<p>Duas regras práticas economizam horas. A primeira: a extensão não vai no import. Escreve-se
+<code>@/components/cardapio</code>, não <code>@/components/cardapio.jsx</code> — quem completa o nome
+é o compilador. A segunda: maiúsculas e minúsculas contam. No Linux, <code>Cardapio.jsx</code> e
+<code>cardapio.jsx</code> são arquivos diferentes, e o Next roda no Linux mesmo que você esteja no
+Windows.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>No import</th><th>Onde o Next procura</th><th>Exemplo na padaria</th></tr></thead>
+<tbody>
+<tr><td><code>"./lista"</code></td><td>na mesma pasta do arquivo que importa</td><td>de <code>app/cardapio/page.jsx</code> para <code>app/cardapio/lista.jsx</code></td></tr>
+<tr><td><code>"../precos"</code></td><td>uma pasta acima</td><td>de <code>app/cardapio/page.jsx</code> para <code>app/precos.jsx</code></td></tr>
+<tr><td><code>"@/components/cardapio"</code></td><td>na raiz do projeto</td><td><code>/home/ana/padaria/components/cardapio.jsx</code></td></tr>
+<tr><td><code>"react"</code></td><td>em <code>node_modules</code>, o pacote instalado</td><td><code>import { createElement } from "react"</code></td></tr>
+<tr><td><code>"./lista.jsx"</code></td><td>em lugar nenhum: a extensão não se escreve</td><td>erro “Module not found”</td></tr>
+</tbody>
+</table>
+</div>
+<p>Quando o caminho não fecha, o terminal é explícito e aponta a linha. A mensagem tem sempre a mesma
+cara: <em>Module not found</em>, módulo não encontrado. Ela não quer dizer que você é uma pessoa
+ruim — quer dizer que o tal arquivo não está onde a linha manda procurar.</p>
+<pre class="term">$ npm run dev
+
+ ⨯ ./app/page.jsx:1:1
+Module not found: Can't resolve '@/components/Cardapio'
+
+&gt; 1 | import Cardapio from "@/components/Cardapio";
+    |                       ^
+  2 |
+
+https://nextjs.org/docs/messages/module-not-found
+</pre>
+<p>Repare no que a mensagem entrega. O caminho do arquivo que tem o problema
+(<code>./app/page.jsx</code>) e a linha (<code>1:1</code>) vêm antes de qualquer desculpa. O trecho
+copiado do seu código aparece com um circunflexo embaixo do pedaço que não resolveu. Aqui o problema é
+a maiúscula: a linha pede <code>Cardapio</code>, com C, e o arquivo no disco é
+<code>cardapio.jsx</code>, com c. Consertar é editar um caractere. Conferir antes de reclamar é o que
+separa quem programa de quem chuta: <code>ls components</code> mostra os nomes de verdade.</p>
+
+<h2>7. Cada arquivo do App Router é um módulo</h2>
+<p>O App Router é feito de módulos que o Next costura. O <code>app/layout.jsx</code> é um módulo com o
+seu default: o embrulho que devolve <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>. O
+<code>app/page.jsx</code> é outro, com o seu próprio default: o miolo. O Next chama um, chama o outro e
+encaixa o segundo dentro do primeiro, no lugar do <code>{children}</code>.</p>
+<p>Daí sai a consequência que pega todo mundo: o import não atravessa arquivos. Se você importou o
+cardápio no <code>layout.jsx</code> e escreveu <code>&lt;Cardapio /&gt;</code> no
+<code>page.jsx</code>, a página não enxerga nada. Cada arquivo tem a sua lista de nomes, como cada
+folha do caderno da Ana tem as suas anotações. O conserto é repetir a linha de import no arquivo onde o
+nome é usado.</p>
+<p>O lado bom: criar uma rota nova é criar um módulo novo. A página do cardápio mora em
+<code>app/cardapio/page.jsx</code>, tem o seu <code>export default</code> e não precisa saber que a
+página inicial existe.</p>
+<p>Na caixa abaixo, o cardápio já existe e a lista de itens está exportada ali mesmo, com o array à
+mão. Falta o <code>Cardapio</code> desenhar o que tem dentro dela. Note a tabela de rotas: o endereço
+<code>/cardapio</code> aparece porque o arquivo está na pasta certa.</p>
+
+<div class="trynext" data-goal="rota:/cardapio;;texto:Pão de queijo" data-rota="/cardapio">
+  <p class="try-task">Abra a caixa no endereço <code>/cardapio</code>. A lista <code>itens</code> está
+  no arquivo, mas a página só escreve o título. Desenhe os três itens dentro de uma
+  <code>&lt;ul&gt;</code> e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/page.jsx
+export const itens = ["Pão de queijo", "Café", "Pão francês"];
+
+export default function Cardapio() {
+  return &lt;h1&gt;Cardápio&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /cardapio
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /cardapio ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Cardápio&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/cardapio/page.jsx
+export const itens = ["Pão de queijo", "Café", "Pão francês"];
+
+export default function Cardapio() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Cardápio&lt;/h1&gt;
+      &lt;ul&gt;
+        &lt;li&gt;{itens[0]}&lt;/li&gt;
+        &lt;li&gt;{itens[1]}&lt;/li&gt;
+        &lt;li&gt;{itens[2]}&lt;/li&gt;
+      &lt;/ul&gt;
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<p>Enquanto você mexe nessa caixa, repare que <code>itens</code> é usado sem import nenhum, porque ele
+nasceu no mesmo arquivo. O <code>export</code> na frente dele não mudou nada para dentro: continua
+sendo um nome local, usado pelo nome, sem chaves e sem caminho. O <code>export</code> só inventou uma
+porta para fora. É por isso que a ordem das palavras parece teimosa no começo: você escreve
+<code>export</code> pensando em quem vai importar, mas dentro do arquivo usa o nome sem chaves e sem
+caminho.</p>
+
+<h2>8. Os tropeços de import e export</h2>
+<p>Esses tropeços aparecem na primeira semana, e nenhum é sinal de falta de talento. O primeiro é o
+mais confuso, porque a mensagem fala de um nome que você jurou que escreveu. O segundo é o mais chato,
+porque o código parece perfeito e o problema está no disco. O terceiro nem chega a rodar.</p>
+<div class="cenario">
+<p class="cen-titulo">As chaves pedindo um nome que não existe</p>
+<p>Você escreveu <code>import { Cardapio } from "@/components/cardapio"</code>, e o arquivo de lá tem
+<code>export default function Cardapio()</code>. A mensagem fala em <em>“does not provide an export
+named 'Cardapio'”</em>: o módulo não oferece um export com esse nome. É verdade — ele oferece um
+default. Duas saídas, e você escolhe: tirar as chaves do import (para pegar o default) ou trocar o
+<code>export default</code> do outro arquivo por <code>export function Cardapio()</code>. Não faça as
+duas coisas: aí o import sem chaves passa a não achar o default.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O caminho certo com o nome errado</p>
+<p>O terminal diz <em>Module not found</em> e mostra a linha. Antes de reescrever tudo, rode
+<code>ls</code> na pasta e compare letra por letra. Os três culpados de sempre: maiúscula onde o
+arquivo tem minúscula, a extensão <code>.jsx</code> escrita no import (não vai), e um <code>./</code>
+que virou <code>../</code> na hora de mover o arquivo para outra pasta. Consertar o caminho é editar a
+linha do import; o resto do arquivo não tem culpa.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O import está no arquivo vizinho</p>
+<p>A página usa <code>Cardapio</code> e o import foi escrito no <code>layout.jsx</code>. O resultado é
+<code>ReferenceError: Cardapio is not defined</code> — referência a um nome que não existe <em>naquele
+arquivo</em>. Não é falta de instalação nem cache: cada arquivo tem a sua lista de nomes. Repita o
+import no arquivo que usa o componente. Se ele vai aparecer em duas páginas, serão duas linhas de
+import iguais, uma em cada arquivo — e está certo assim.</p>
+</div>
+<p>Há ainda um quarto tropeço, que não gera mensagem nenhuma e por isso engana mais: exportar e não
+usar. O componente está lindo, o import está certo, o build passa, e a tela não mostra nada. Volte ao
+JSX e procure a etiqueta <code>&lt;Cardapio /&gt;</code> dentro do que o default devolve. Se ela não
+estiver lá, ninguém desenha.</p>
+
+<h2>9. Renomear na entrada e na saída</h2>
+<p>Às vezes o nome que o outro arquivo escolheu não combina com o seu, e a solução é a palavra
+<code>as</code>, que dá um apelido só para aquele arquivo. O arquivo de origem não muda em nada: o nome
+dele continua o mesmo para todo mundo, e o apelido morre no fim do arquivo que o criou.</p>
+<pre class="syntax">// dar outro nome na entrada (o nome original fica intacto lá no outro arquivo)
+import { Cardapio as Menu } from "@/components/cardapio";
+import Cabecalho from "@/components/cabecalho";       // o default já vem com o nome que você quiser
+
+// renomear também vale na saída
+const precos = { pao: 1.5, cafe: 4 };
+export { precos as tabelaDePrecos };
+
+// repassar o que veio de outro arquivo (um "índice" da pasta components)
+export { default as Botao } from "./botao";
+export * from "./precos";</pre>
+<p>A última forma merece um aviso. <code>export * from "./precos"</code> repassa todos os nomeados do
+arquivo indicado, sem lista. É cômodo para montar um arquivo de índice, e é uma armadilha quando dois
+arquivos exportam o mesmo nome: o segundo é ignorado e você perde meia hora procurando. No nível em que
+a Ana está, um import por arquivo, escrito por extenso, é mais fácil de ler e de consertar.</p>
+<p>Uma observação sobre o <code>as</code> do default: ele não precisa de chaves nem da palavra
+<code>as</code>. Como o default não tem nome do lado de lá, o nome que você escreve já é o apelido.
+<code>import Menu from "@/components/cardapio"</code> faz exatamente o mesmo que
+<code>import Cardapio from "@/components/cardapio"</code>.</p>
+
+<h2>10. O roteiro para criar um componente novo</h2>
+<p>Com o vocabulário na mão, o trabalho fica mecânico. A Ana quer o cardápio fora da página, para usar
+na home e na página do cardápio. O roteiro é sempre este, e a ordem importa.</p>
+<ol>
+  <li>Criar o arquivo fora de <code>app</code>, em <code>components/cardapio.jsx</code>, com um
+  <code>export default</code> devolvendo o JSX. Componente que não é página não tem nome reservado:
+  pode ser qualquer arquivo.</li>
+  <li>No arquivo que vai usar, escrever o import no topo, com o caminho <code>@/components/cardapio</code>
+  e sem a extensão.</li>
+  <li>Escrever a etiqueta <code>&lt;Cardapio /&gt;</code> dentro do JSX que já existe. Sem esta linha,
+  nada aparece, por mais correto que esteja o resto.</li>
+  <li>Salvar. O servidor de desenvolvimento recompila sozinho e o terminal mostra o
+  <code>GET /</code> novo. Se aparecer um erro, ele vem com arquivo e linha.</li>
+  <li>Conferir no navegador, recarregando a página. Se a tela não mudou, o problema está no passo 3 ou
+  no caminho do passo 2, nessa ordem.</li>
+</ol>
+<p>Falta um detalhe que não é sobre componentes novos, e sim sobre os arquivos que o Next lê:
+<code>page.jsx</code> e <code>layout.jsx</code> precisam cada um do seu <code>export default</code>. É
+comum consertar a página, rodar e receber um erro falando do embrulho. A caixa abaixo treina isso.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana;;texto:Bem-vindo à padaria">
+  <p class="try-task">O embrulho tem o cabeçalho da padaria e o <code>{children}</code> no lugar
+  certo, mas o Next não o encontra. Dê ao <code>RootLayout</code> o <code>export default</code> que
+  ele está pedindo e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The layout file must export a default React component: app/layout.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Repare que, no painel, o HTML final tem o <code>&lt;header&gt;</code> antes do
+<code>&lt;h1&gt;</code>. Essa ordem não veio do <code>page.jsx</code>: veio do
+<code>layout.jsx</code>, que colocou o cabeçalho antes do <code>{children}</code>. Dois módulos, dois
+defaults, um HTML só. É o desenho que o App Router repete em cada pasta do projeto.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o import do cardápio</p>
+<div class="ex-code">// app/page.jsx
+<input data-answer="import"> Cardapio <input data-answer="from"> "@/components/cardapio";
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;Cardapio /&gt;
+    &lt;/main&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: são as duas palavras que fazem a ponte entre arquivos. A primeira abre a
+operação; a segunda diz de onde vem o que foi pedido. O nome <code>Cardapio</code> está sem chaves
+porque, no arquivo de origem, ele é o <code>export default</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O arquivo <code>app/page.jsx</code> tem a função
+<code>Home</code>, mas nenhum <code>export default</code>. O que acontece ao rodar?</p>
+<label><input type="radio" name="q1"> a página aparece normalmente, porque a função devolve JSX</label>
+<label><input type="radio" name="q1"> o Next para e avisa que o arquivo não exporta um componente padrão</label>
+<label><input type="radio" name="q1"> o Next cria o export automaticamente na primeira visita</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. Você escreveu <code>import { Cardapio } from
+"@/components/cardapio"</code>, e o arquivo de lá tem <code>export default function Cardapio()</code>.
+O que a mensagem vai dizer?</p>
+<label><input type="radio" name="q2"> que o módulo não oferece um export chamado <code>Cardapio</code></label>
+<label><input type="radio" name="q2"> que o arquivo não existe no disco</label>
+<label><input type="radio" name="q2"> que falta reiniciar o servidor de desenvolvimento</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">3. Uma peça está exportada como nomeada no
+<code>page.jsx</code>, mas ninguém a desenha no JSX. O que aparece na tela?</p>
+<label><input type="radio" name="q3"> a peça aparece, porque o Next desenha todo export do arquivo</label>
+<label><input type="radio" name="q3"> a peça aparece só depois do build de produção</label>
+<label><input type="radio" name="q3"> nada: exportar deixa o nome disponível, quem desenha é o JSX</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Todo arquivo de JavaScript é um módulo: uma caixa fechada que só mostra o que foi marcado com
+<code>export</code>. O <code>export default</code> é o principal do arquivo, existe uma vez só e é o que
+o Next procura no <code>page.jsx</code> e no <code>layout.jsx</code>. O <code>export</code> sem default
+abre janelas nomeadas, e cada nome é um combinado: quem importa escreve igualzinho, entre chaves.
+Exportar não é desenhar — só o que aparece no JSX chega à tela. No <code>import</code>, o caminho
+decide tudo: <code>./</code> é a mesma pasta, <code>../</code> sobe uma, <code>@/</code> começa na raiz
+do projeto e um nome seco é pacote instalado; a extensão não se escreve e maiúscula conta. Cada arquivo
+tem os seus nomes, então o import se repete onde a peça é usada.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

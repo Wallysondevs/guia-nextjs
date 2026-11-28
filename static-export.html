@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Export estático | Guia Next.js</title>
+<meta name="description" content="Export estático no Next.js: gerar a pasta out/ com HTML puro, ligar output export, listar as rotas dinâmicas com generateStaticParams e servir sem servidor Node.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Export <span class="hl">estático</span></h1>
+<p class="intro">A Ana quer o cardápio da padaria no ar antes do domingo, e quer gastar o mínimo: um
+endereço que abra rápido, que aguente o movimento da manhã e que não precise de ninguém olhando um
+servidor. Nesta aula ela transforma o projeto Next.js numa pasta de arquivos prontos — o
+<strong>export estático</strong> — e descobre o preço dessa escolha: tudo o que a página mostra precisa
+estar decidido no momento do build. No caminho ela aprende a listar os endereços dinâmicos com
+<code>generateStaticParams</code>, a entender por que cada rota vira um <code>index.html</code> e a
+reconhecer o momento em que o export deixa de servir.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que o <code>output: "export"</code> faz com o projeto e onde os arquivos aparecem.</li>
+  <li>Por que uma rota com <code>[slug]</code> precisa de <code>generateStaticParams</code> para ser exportada.</li>
+  <li>Como cada endereço vira uma pasta com <code>index.html</code> dentro de <code>out/</code>.</li>
+  <li>O que deixa de existir quando não há Node servindo a aplicação.</li>
+  <li>Como servir a pasta <code>out/</code> com nginx, GitHub Pages ou <code>npx serve</code>.</li>
+  <li>Os erros do primeiro export e a hora certa de desistir dele.</li>
+</ul>
+</div>
+
+<h2>1. O que é export estático</h2>
+<p>Um site comum feito com Next.js precisa de um processo Node ligado: alguém pede <code>/produtos</code>,
+o servidor monta o HTML naquela hora e devolve. O export estático inverte a ordem. Em vez de montar a
+página quando o visitante chega, o <code>next build</code> monta <em>todas</em> as páginas de uma vez,
+grava o HTML em arquivos e deixa o resultado numa pasta chamada <code>out</code>. Depois disso não existe
+mais servidor de aplicação: existe um monte de arquivos que qualquer hospedagem de arquivos sabe
+entregar.</p>
+<p>Pense no cardápio impresso da padaria. Enquanto ele é impresso, dá trabalho: alguém digita os preços,
+confere, manda para a gráfica. Depois de impresso, distribuir é trivial — basta entregar a folha. O export
+estático é a gráfica: o trabalho acontece uma vez, no build, e o que vai para a rua é papel pronto. Se
+amanhã o preço do pão mudar, você reimprime: roda o build de novo e publica a pasta nova.</p>
+<p>O ganho é grande e concreto. Não há Node para atualizar, não há memória para vigiar, não há processo
+para reiniciar às três da manhã. A hospedagem fica barata (muitas são gratuitas) e a resposta é
+rapidíssima, porque entregar um arquivo que já existe é a coisa mais fácil que um computador faz. O preço
+também é concreto: <strong>o HTML é o mesmo para todo mundo</strong>. Se a página precisa saber quem é o
+visitante, o que ele tem no carrinho ou que horas são, o export não dá conta sozinho.</p>
+
+<dl class="anatomy">
+<dt>out/</dt>
+<dd>A pasta que o build cria. É ela inteira que você copia para o servidor. Nada fora dela é publicado.</dd>
+<dt>out/index.html</dt>
+<dd>A página do endereço <code>/</code>. É o arquivo que o servidor entrega quando alguém abre só o domínio.</dd>
+<dt>out/produtos/pao-frances/index.html</dt>
+<dd>A página de um produto. Repare: a rota virou uma pasta com <code>index.html</code> dentro, e é por isso que o endereço termina com barra.</dd>
+<dt>out/_next/</dt>
+<dd>Os arquivos de apoio: CSS, JavaScript, fontes. O nome começa com sublinhado para não colidir com pasta sua.</dd>
+<dt>out/404.html</dt>
+<dd>A página de erro pronta. Muitas hospedagens estáticas procuram exatamente este nome quando o endereço não existe.</dd>
+</dl>
+
+<h2>2. Ligando o modo export</h2>
+<p>O projeto da Ana não vem exportável: por padrão ele espera um servidor. Para mudar isso, existe uma
+chave no arquivo de configuração do Next. Crie (ou edite) o <code>next.config.mjs</code> na raiz do
+projeto, ao lado do <code>package.json</code>, com este conteúdo:</p>
+<pre class="jsx">// next.config.mjs
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  output: "export",
+  images: { unoptimized: true },
+  trailingSlash: true,
+};
+
+export default nextConfig;</pre>
+<p>São três linhas e cada uma tem um motivo. <code>output: "export"</code> é a chave principal: ela diz ao
+build “não quero servidor, quero arquivos”. <code>images: { unoptimized: true }</code> desliga o
+otimizador de imagens, que é um serviço que roda no servidor — sem ele, o build para com um erro. E
+<code>trailingSlash: true</code> faz cada rota virar uma pasta com <code>index.html</code>, o formato que
+praticamente toda hospedagem de arquivos entende sem configuração extra.</p>
+<p>Um aviso histórico que confunde muita gente: durante anos existiu o comando <code>next export</code>.
+Ele não existe mais. Hoje o export é uma opção de configuração e o build normal já produz a pasta. Se você
+seguir um tutorial antigo e rodar <code>npx next export</code>, vai receber uma mensagem dizendo que o
+comando não existe e que agora se usa <code>output: "export"</code> — não é o seu projeto que está
+quebrado, é o tutorial.</p>
+<p>Com a configuração no lugar, o comando é o de sempre: <code>npm run build</code>. Só que agora, além de
+compilar, ele escreve a pasta <code>out</code>. O terminal conta a história:</p>
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully in 1789ms
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /catalogo/[categoria]
+└ ○ /produtos/[slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+○  (Static)  exported to out/
+
+$ ls out
+404.html  _next  catalogo  index.html  produtos
+</pre>
+<p>Leia a linha <code>Generating static pages (4/4)</code>: quatro páginas foram montadas. E leia o
+<code>ls</code> no fim: não há servidor, há arquivos. Esse <code>ls</code> é a prova de que o export
+aconteceu — se ele não mostrar a pasta, alguma coisa na configuração não foi lida, e a causa quase sempre
+é o arquivo de configuração no lugar errado ou com nome trocado.</p>
+
+<h2>3. O que deixa de existir sem servidor</h2>
+<p>Este é o ponto em que o export cobra o preço. Sem um processo Node, não há onde rodar código no momento
+do pedido. Tudo o que depende de “decidir na hora” simplesmente não tem lugar para acontecer. Não é
+limitação de versão nem falta de configuração: é a definição da coisa. Um site estático é um conjunto de
+respostas prontas.</p>
+<p>O que mais dói no começo é o formulário. A Ana queria um “receba as ofertas da semana” na página de
+contato. Um formulário precisa de alguém para receber o POST e guardar o e-mail — e não há ninguém. Se ela
+apontar o formulário para o próprio site, o servidor de arquivos responde “método não permitido”. A saída
+é apontar o <code>action</code> para um serviço externo de formulários, ou para uma função serverless
+separada, que é outra peça, fora do export.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Recurso</th><th>Existe no export?</th><th>O que fazer no lugar</th></tr></thead>
+<tbody>
+<tr><td>Route Handler (<code>app/api/...</code>)</td><td>não</td><td>serviço externo ou função serverless separada</td></tr>
+<tr><td>ISR e <code>revalidate</code></td><td>não</td><td>rodar o build de novo quando o dado mudar</td></tr>
+<tr><td><code>middleware.js</code></td><td>não</td><td>regra no servidor de arquivos (nginx) ou no CDN</td></tr>
+<tr><td><code>cookies()</code> e <code>headers()</code></td><td>não</td><td>dados públicos no build; o resto no navegador</td></tr>
+<tr><td>Otimização de imagem</td><td>não</td><td><code>images.unoptimized</code> e imagens já no tamanho certo</td></tr>
+<tr><td><code>redirects</code> do <code>next.config</code></td><td>não</td><td>regra de redirecionamento na hospedagem</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O formulário responde “método não permitido”</p>
+<p>A Ana publicou a pasta <code>out</code>, abriu <code>/contato</code> e clicou em enviar. O navegador
+mostrou uma página de erro do servidor de arquivos, com o código 405. Não há bug no React: o
+<code>&lt;form&gt;</code> aponta para o próprio site e o servidor de arquivos só sabe fazer uma coisa,
+que é entregar arquivo. Para receber dados é preciso um serviço que aceite POST — e ele fica fora do
+export.</p>
+</div>
+
+<h2>4. <code>generateStaticParams</code>: a lista de endereços</h2>
+<p>Uma página comum tem um endereço fixo: <code>/cardapio</code> é sempre <code>/cardapio</code>. Uma
+página dinâmica, como <code>app/produtos/[slug]/page.jsx</code>, é um molde: ela responde a
+<code>/produtos/pao-frances</code>, <code>/produtos/sonho-de-creme</code> e a qualquer outro nome que
+alguém digitar. No servidor isso é fácil: chega o pedido, o molde se enche com o que veio na URL. No
+export não existe “chega o pedido” — então o build precisa saber, de antemão, <em>quais</em> valores
+existem.</p>
+<p>Quem responde essa pergunta é uma função exportada chamada <code>generateStaticParams</code>. Ela
+devolve uma lista de objetos, e cada objeto é um endereço a gerar. Se a lista tem dois produtos, o build
+escreve dois arquivos. Se tem cem, escreve cem. E se alguém abrir um terceiro nome que não está na lista,
+a hospedagem procura um arquivo que não existe e devolve 404 — comportamento correto, ainda que
+surpreendente na primeira vez.</p>
+
+<div class="trynext" data-goal="texto:Produto: Pão francês;;rota:/produtos/[slug]" data-rota="/produtos/pao-frances">
+  <p class="try-task">A rota <code>/produtos/[slug]</code> já tem a lista de endereços, mas a página
+  ignora o <code>slug</code> e escreve só “Produto”. Desembrulhe o <code>params</code> com
+  <code>await</code> e monte o título com o nome do produto. A caixa roda em
+  <code>/produtos/pao-frances</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[slug]/page.jsx
+const nomes = {
+  "pao-frances": "Pão francês",
+  "sonho-de-creme": "Sonho de creme",
+};
+
+export function generateStaticParams() {
+  return [{ slug: "pao-frances" }, { slug: "sonho-de-creme" }];
+}
+
+export default async function Produto({ params }) {
+  const { slug } = await params;
+  return &lt;h1&gt;Produto&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[slug]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[slug] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Produto&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[slug]/page.jsx
+const nomes = {
+  "pao-frances": "Pão francês",
+  "sonho-de-creme": "Sonho de creme",
+};
+
+export function generateStaticParams() {
+  return [{ slug: "pao-frances" }, { slug: "sonho-de-creme" }];
+}
+
+export default async function Produto({ params }) {
+  const { slug } = await params;
+  return &lt;h1&gt;Produto: {nomes[slug]}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Repare no detalhe que mais gera erro: <code>params</code> é uma <strong>promessa</strong>. No App Router
+moderno, os parâmetros chegam embrulhados e é preciso <code>await</code> antes de ler. Quem esquece o
+<code>await</code> vê a tela escrever <code>[object Promise]</code> ou simplesmente não achar o valor. A
+regra é curta: se o componente é <code>async</code>, use <code>const { slug } = await params</code>.</p>
+<p>Uma recomendação prática: quando o catálogo é pequeno e fixo, a lista pode vir de um array no próprio
+arquivo. Quando vem de um banco, o banco precisa estar acessível <em>no momento do build</em> — o build
+é, afinal, quem lê os dados e congela o resultado. Isso explica um erro clássico de produção: o build
+funca no servidor de publicação porque a variável do banco não está configurada lá, mesmo estando certa
+no seu notebook.</p>
+
+<h2>5. Um arquivo por endereço</h2>
+<p>Depois do build, vale abrir a pasta e passear por ela. Cada rota tem um lugar previsível, e reconhecer
+esse mapa resolve a maior parte das dúvidas de “por que a página não abriu”. O padrão é sempre o mesmo:
+uma pasta por segmento da URL, terminando com um <code>index.html</code>.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Endereço</th><th>Arquivo gerado</th><th>Quem responde</th></tr></thead>
+<tbody>
+<tr><td><code>/</code></td><td><code>out/index.html</code></td><td>a raiz da hospedagem</td></tr>
+<tr><td><code>/cardapio</code></td><td><code>out/cardapio/index.html</code></td><td>o servidor procura a pasta</td></tr>
+<tr><td><code>/produtos/pao-frances</code></td><td><code>out/produtos/pao-frances/index.html</code></td><td>a pasta do produto</td></tr>
+<tr><td><code>/catalogo/doces</code></td><td><code>out/catalogo/doces/index.html</code></td><td>a pasta da categoria</td></tr>
+<tr><td>endereço inexistente</td><td><code>out/404.html</code></td><td>a regra de erro da hospedagem</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>O mesmo raciocínio vale para qualquer molde de URL. Uma página de categoria, com duas categorias na
+lista, produz dois arquivos; com dez, produz dez. A caixa abaixo deixa isso visível: a lista tem duas
+entradas e cada uma corresponde a um endereço que a hospedagem vai conseguir abrir.</p>
+
+<div class="trynext" data-goal="texto:Categoria: doces" data-rota="/catalogo/doces">
+  <p class="try-task">A padaria agora tem duas categorias no catálogo e cada uma precisa do seu arquivo.
+  A caixa abre em <code>/catalogo/doces</code>: faça a página escrever o nome da categoria que veio no
+  <code>params</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/catalogo/[categoria]/page.jsx
+export function generateStaticParams() {
+  return [{ categoria: "paes" }, { categoria: "doces" }];
+}
+
+export default async function Categoria({ params }) {
+  const { categoria } = await params;
+  return &lt;h1&gt;Categoria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /catalogo/[categoria]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /catalogo/[categoria] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Categoria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/catalogo/[categoria]/page.jsx
+export function generateStaticParams() {
+  return [{ categoria: "paes" }, { categoria: "doces" }];
+}
+
+export default async function Categoria({ params }) {
+  const { categoria } = await params;
+  return &lt;h1&gt;Categoria: {categoria}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Com <code>trailingSlash: true</code>, os links internos passam a ser escritos com a barra no fim:
+<code>/cardapio/</code> em vez de <code>/cardapio</code>. Parece capricho, mas evita um redirecionamento
+extra em cada clique. Se você preferir endereços sem barra, também funciona: aí cada rota vira
+<code>cardapio.html</code> e a hospedagem precisa saber que <code>/cardapio</code> corresponde àquele
+arquivo.</p>
+<p>O <code>404.html</code> merece atenção porque cada hospedagem o trata de um jeito. No GitHub Pages ele
+é automático. No nginx, você precisa apontar uma regra para ele. Em um bucket de nuvem, é uma configuração
+de “documento de erro”. Sem essa regra, o visitante que erra o endereço vê a página de erro genérica do
+provedor — constrangedor, mas fácil de consertar.</p>
+
+<h2>6. Metadados em cada arquivo</h2>
+<p>Quando todas as páginas são montadas de uma vez, cada arquivo carrega o seu próprio
+<code>&lt;head&gt;</code>. Isso é uma vantagem do export: o título, a descrição e o endereço canônico de
+cada produto já estão escritos no HTML entregue, sem depender de JavaScript para aparecer. Os robôs de
+busca e os aplicativos de mensagem leem isso direto.</p>
+<p>No Next há dois jeitos de escrever esse <code>&lt;head&gt;</code>. O idiomático é exportar um objeto
+<code>metadata</code> do arquivo da página — e o layout raiz define o <code>metadataBase</code>, que é o
+endereço público usado para completar URLs relativas. O outro jeito, mais direto, é escrever a tag
+<code>&lt;title&gt;</code> no próprio JSX: o React 19 recolhe essa tag e a coloca no <code>head</code>.
+A caixa abaixo usa o segundo caminho, porque é o que o motor mostra no HTML gerado.</p>
+
+<div class="trynext" data-goal="texto:&lt;title&gt;Pão francês | Padaria da Ana&lt;/title&gt;" data-rota="/produtos/pao-frances">
+  <p class="try-task">O build gera as páginas, mas todas saem com o mesmo título genérico — e no Google
+  as duas aparecem iguais. Dê à página do pão francês o seu próprio <code>&lt;title&gt;</code> e rode de
+  novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/pao-frances/page.jsx
+export default function PaoFrances() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos/pao-frances
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/pao-frances ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/pao-frances/page.jsx
+export default function PaoFrances() {
+  return (
+    &lt;&gt;
+      &lt;title&gt;Pão francês | Padaria da Ana&lt;/title&gt;
+      &lt;h1&gt;Pão francês&lt;/h1&gt;
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<p>Uma página exportada sem título próprio não “quebra”: ela só fica pior no resultado de busca e no
+compartilhamento. É o tipo de defeito que ninguém vê no navegador e todo mundo vê no Google. Se você tem
+vinte produtos, não escreva vinte títulos à mão: monte o texto a partir do mesmo array que alimenta o
+<code>generateStaticParams</code>, e os dois nunca ficam fora de sincronia.</p>
+
+<h2>7. Imagens, fontes e a pasta <code>public</code></h2>
+<p>O export não tem o otimizador de imagem do Next, porque ele é um serviço de servidor. A configuração
+<code>images: { unoptimized: true }</code> resolve o build, mas transfere para você a
+responsabilidade pelo peso: mande imagens já redimensionadas, nos formatos modernos, com
+<code>width</code> e <code>height</code> declarados para a página não pular enquanto carrega. Uma foto de
+4 MB na home de uma padaria é o tipo de coisa que o visitante sente no celular.</p>
+<p>Arquivos em <code>public</code> são copiados para a raiz do site. Se existe
+<code>public/pao.jpg</code>, o endereço é <code>/pao.jpg</code> — sem a palavra <code>public</code> no
+meio. Escrever <code>src="/public/pao.jpg"</code> é o erro número um de quem está começando, e o sintoma
+é uma imagem quebrada só no servidor.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A imagem funciona no dev e desaparece no servidor</p>
+<p>No <code>npm run dev</code> a foto aparecia. Depois do export, um quadrado vazio. O código dizia
+<code>&lt;img src="/public/pao.jpg" /&gt;</code>: no ambiente de desenvolvimento o Next é tolerante com
+esse caminho, na pasta exportada não — o arquivo publicado é <code>out/pao.jpg</code>, e o navegador
+pediu <code>/public/pao.jpg</code>. O conserto é remover o pedaço <code>public</code> do endereço.</p>
+</div>
+
+<p>Fontes têm sorte melhor: o <code>next/font</code> baixa e organiza os arquivos durante o build, então
+funcionam no export sem nenhum ajuste. O mesmo vale para o CSS: ele sai em arquivos dentro de
+<code>out/_next/</code>, com nome que inclui um resumo do conteúdo, o que permite cache longo sem medo de
+servir versão velha.</p>
+
+<h2>8. Servindo a pasta <code>out</code></h2>
+<p>Publicar é copiar. No servidor da Ana, que responde em <code>192.0.2.10</code>, o caminho mais direto é
+apontar o nginx para a pasta. A configuração abaixo entrega arquivos, trata endereços com barra no fim e
+usa o <code>404.html</code> gerado pelo build:</p>
+<pre class="term">server {
+  listen 80;
+  server_name padariadaana.com.br;
+
+  location / {
+    try_files $uri $uri/ $uri/index.html =404;
+  }
+
+  error_page 404 /404.html;
+  location = /404.html {
+    internal;
+  }
+}
+</pre>
+<p>A linha <code>try_files</code> é o coração: ela tenta o caminho exato, depois o caminho como pasta,
+depois o <code>index.html</code> dentro dela. Sem isso, <code>/cardapio</code> não encontra
+<code>out/cardapio/index.html</code> e devolve erro — mesmo com o arquivo ali do lado. É o tipo de
+detalhe que faz alguém concluir, errado, que o export “não funciona”.</p>
+<p>Para testar antes de mexer em servidor nenhum, use um servidor de arquivos local. O comando
+<code>npx serve</code> faz exatamente o que uma hospedagem estática faz, e o <code>curl</code> confirma o
+código de resposta:</p>
+<pre class="term">$ npx serve out
+  Serving!
+
+  - Local:    http://localhost:3000
+  - Network:  http://192.0.2.10:3000
+
+$ curl -I http://localhost:3000/produtos/pao-frances/
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Cache-Control: max-age=0
+</pre>
+<p>Um <code>200</code> ali é a prova de que o arquivo existe e a regra de pasta está certa. Se vier
+<code>404</code>, o problema é caminho — não é React, não é Next, não é CSS. E se vier
+<code>301</code> ou <code>308</code>, é a barra no fim: a hospedagem está redirecionando para a versão
+que ela considera canônica. Vale conferir para onde ela manda antes de publicar o link no Instagram da
+padaria.</p>
+<p>No GitHub Pages o esquema é outro: você publica o conteúdo de <code>out</code>, cria um arquivo
+<code>.nojekyll</code> vazio para o GitHub não tentar processar o site como blog, e — se o repositório não
+for a raiz do domínio — define <code>basePath</code> e <code>assetPrefix</code> no
+<code>next.config.mjs</code> com o nome do repositório. Sem o <code>basePath</code>, o CSS é procurado em
+<code>/_next/...</code> e o site aparece sem estilo.</p>
+
+<h2>9. Os erros do primeiro export</h2>
+<p>Quase todo mundo passa pelos mesmos três tropeços. O primeiro é o build reclamar da otimização de
+imagem: a mensagem fala em “Image Optimization” e em <code>output: 'export'</code>, e o conserto é a
+configuração <code>images.unoptimized</code>. O segundo é a página dinâmica sem lista: o build avisa que
+faltou <code>generateStaticParams</code> para aquela rota, porque ele não tem como adivinhar os valores.
+O terceiro é o uso de uma API de servidor — <code>cookies()</code>, <code>headers()</code> — dentro de uma
+página que você quer exportar; o build para e diz que aquela página não pode ser estática.</p>
+<p>Existe ainda um erro silencioso, mais perigoso porque não aparece no terminal: a página que lê o
+parâmetro da URL (<code>?categoria=doces</code>) e é exportada com o valor vazio. No build não existe
+visitante, logo não existe query string. O HTML sai com a lista completa, e o filtro só funciona depois
+que o JavaScript carrega no navegador. Se o visitante desligar o JavaScript, ele vê tudo — e a Ana jura
+que programou o filtro.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A página de um produto some depois do deploy</p>
+<p>O catálogo abriu com dois produtos no build e a Ana cadastrou um terceiro direto no arquivo de dados,
+sem rodar o build de novo. O endereço novo devolveu 404. Não há nada de errado com a URL: o arquivo
+simplesmente não existe. No export, cadastrar um produto é uma tarefa de build — rodar
+<code>npm run build</code> e publicar a pasta outra vez.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O build funca no servidor de publicação</p>
+<p>Localmente tudo compila. No servidor que faz o build, a página de produto falha porque a lista vem de
+um banco e a variável de conexão não está configurada lá. O build é quem lê os dados, então ele precisa
+das mesmas variáveis que o desenvolvimento — configuradas no ambiente de build, não no de execução. Como
+não há execução, não há segundo momento para consertar.</p>
+</div>
+
+<h2>10. Quando usar e quando não usar</h2>
+<p>O export é excelente para conteúdo que muda pouco e é igual para todos: cardápio, página
+institucional, blog, documentação, portfólio, landing page de promoção. É a escolha natural quando o
+objetivo é “ficar no ar barato e rápido”, e é o modo que menos coisa tem para quebrar. A Ana publica o
+cardápio assim e dorme tranquila.</p>
+<p>Ele não serve para o que depende do visitante: painel de pedidos, carrinho, login, área administrativa,
+qualquer coisa que precise gravar dados. Nesses casos, você quer um servidor — e as próximas aulas
+mostram como rodar o seu, com Docker e com domínio próprio. Também não serve quando o conteúdo muda de
+hora em hora e você não quer rodar build: aí a resposta é ISR ou renderização sob demanda, que precisam de
+um processo ligado.</p>
+<p>Há um caminho do meio que vale conhecer: exportar o site público e deixar o painel numa aplicação
+separada, com servidor. São dois projetos, dois deploys, dois endereços — e cada um faz o que sabe fazer
+melhor. Muita padaria virtual de verdade é exatamente assim.</p>
+
+<div class="note">
+<strong>Checklist do dia do export</strong>
+<ul>
+  <li><code>output: "export"</code> no <code>next.config.mjs</code>, na raiz do projeto.</li>
+  <li><code>images: { unoptimized: true }</code> se houver imagem no site.</li>
+  <li><code>generateStaticParams</code> em toda rota com <code>[param]</code>.</li>
+  <li>Formulários apontando para um serviço externo, nunca para o próprio site.</li>
+  <li><code>npm run build</code> sem erro e a pasta <code>out</code> conferida no <code>ls</code>.</li>
+  <li>Um <code>curl -I</code> em cada endereço importante, esperando <code>200</code>.</li>
+</ul>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a configuração do export</p>
+<div class="ex-code">// next.config.mjs
+const nextConfig = {
+  output: "<input data-answer="export">",
+  images: { unoptimized: <input data-answer="true"> },
+  trailingSlash: true,
+};
+
+export default nextConfig;</div>
+<p class="ex-dica">Dica: o valor de <code>output</code> é a palavra que dá nome ao modo, e
+<code>unoptimized</code> é um booleano. Sem as duas linhas, o build para com erro de imagem ou entrega uma
+página que não consegue ser exportada.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o <code>output: "export"</code> muda no build?</p>
+<label><input type="radio" name="q1"> passa a exigir um banco de dados no servidor</label>
+<label><input type="radio" name="q1"> gera arquivos HTML numa pasta, sem servidor de aplicação</label>
+<label><input type="radio" name="q1"> desliga o TypeScript do projeto</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Por que <code>app/produtos/[slug]/page.jsx</code> precisa de
+<code>generateStaticParams</code>?</p>
+<label><input type="radio" name="q2"> porque o React exige a função em toda página</label>
+<label><input type="radio" name="q2"> para o CSS da página ser incluído no build</label>
+<label><input type="radio" name="q2"> porque o build precisa saber quais endereços existem antes de gerar</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O formulário de contato devolve 405 no site exportado. Qual é o
+motivo?</p>
+<label><input type="radio" name="q3"> não há servidor para receber o POST; é preciso um serviço externo</label>
+<label><input type="radio" name="q3"> o <code>&lt;form&gt;</code> está com o método errado no JSX</label>
+<label><input type="radio" name="q3"> falta a pasta <code>out/api</code> no build</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Export estático é o build montando todas as páginas de uma vez e gravando a pasta <code>out</code>:
+depois disso, entregar o site é entregar arquivos, sem Node ligado. Liga-se com
+<code>output: "export"</code> no <code>next.config.mjs</code>, mais <code>images.unoptimized</code> e,
+de preferência, <code>trailingSlash</code> para cada rota virar pasta com <code>index.html</code>. Rota
+dinâmica precisa de <code>generateStaticParams</code> — o build não adivinha endereços — e
+<code>params</code> chega como promessa, então se lê com <code>await</code>. Sem servidor, não há Route
+Handlers, ISR, middleware, <code>cookies()</code> nem otimização de imagem: formulário vai para serviço
+externo, redirecionamento vai para o nginx. Cada página exportada leva o seu próprio
+<code>&lt;head&gt;</code>, com título e endereço canônico escritos no arquivo. O servidor de arquivos
+precisa da regra de <code>try_files</code> (ou equivalente) para servir as pastas, e o
+<code>curl -I</code> com <code>200</code> é o teste final. Use export para o que é igual para todos;
+para o que depende de quem está olhando, você quer um servidor — que é exatamente o assunto da próxima
+aula.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

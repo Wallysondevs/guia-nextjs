@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instalando Node e npm | Guia Next.js</title>
+<meta name="description" content="Instale o Node.js e o npm no notebook da Ana: ler o terminal, conferir versões, entender package.json, rodar npm run dev e provar que a instalação funcionou.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Instalando <span class="hl">Node e npm</span></h1>
+<p class="intro">Até aqui a Ana viu o código da padaria rodar dentro das caixas deste guia, sem instalar
+nada: o motor vive na própria página. Agora ela vai fazer o mesmo no notebook — baixar o Node.js, ganhar
+o npm de brinde, conferir as versões no terminal e provar que a instalação funcionou antes de criar
+qualquer projeto. No caminho aprende a ler as três respostas que um terminal dá (a versão, o silêncio e o
+erro), a reconhecer um comando pelo formato e a não confundir “não instalei” com “instalei e a página
+está vazia”.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que são Node.js, npm e Next.js — e por que os três aparecem juntos.</li>
+  <li>Como abrir o terminal e pedir a versão de um programa.</li>
+  <li>Como instalar o Node com o nvm, sem <code>sudo</code> e sem quebrar o sistema.</li>
+  <li>Como ler um comando por partes: programa, opções e argumentos.</li>
+  <li>O que o npm guarda em <code>package.json</code>, <code>node_modules</code> e no arquivo de lock.</li>
+  <li>O que fazer quando o terminal diz <code>command not found</code> ou o app abre em branco.</li>
+</ul>
+</div>
+
+<h2>1. O que você vai instalar (e por quê)</h2>
+<p>Instalar um programa é copiar arquivos para uma pasta do computador e ensinar o sistema a chamá-los
+pelo nome. É isso, sem mistério. Antes de copiar, porém, vale entender o que cada peça faz, porque três
+nomes desta aula — Node, npm e Next — vivem aparecendo juntos nas mensagens de erro e é muito fácil
+confundi-los.</p>
+<p>O <strong>Node.js</strong> é um programa que executa JavaScript fora do navegador. Enquanto você
+navega, existe um motor de JavaScript dentro do navegador lendo e rodando o código das páginas. No
+terminal não existe esse motor. Então o Node entra em cena: ele lê um arquivo <code>.js</code> ou
+<code>.jsx</code> e executa o que está escrito ali. É o Node que vai rodar o servidor da padaria e
+responder em <code>http://localhost:3000</code>.</p>
+<p>O <strong>Next.js</strong> é um programa escrito em JavaScript. Um arquivo <code>.jsx</code> é só
+texto até alguém lê-lo; o Next é quem transforma aquele texto em site, com rotas, layout e HTML. Mas o
+Next precisa de um programa que rode JavaScript para funcionar. Esse programa é o Node. Por isso a ordem
+é sempre esta: primeiro o Node, depois o Next.</p>
+<p>O <strong>npm</strong> vem instalado junto com o Node, de graça, no mesmo download. Ele tem dois
+empregos. O primeiro é baixar <em>pacotes</em>: bibliotecas prontas, como o <code>next</code>, o
+<code>react</code> e o <code>react-dom</code>, que vão para dentro da pasta do projeto. O segundo é
+executar <em>scripts</em>: atalhos que o projeto define. Quando você digita <code>npm run dev</code>, é o
+npm que procura o script chamado <code>dev</code> e o executa para você.</p>
+<p>Na padaria da Ana, pense assim: o Node é o forno que assa; o npm é o entregador que traz os
+ingredientes e também lê o caderno de receitas; o Next é a receita; e o projeto é a padaria montada com
+tudo isso. Se faltar o forno, nenhuma receita sai.</p>
+<p>O que você <em>não</em> precisa para esta aula: conta em serviço nenhum, cartão de crédito, banco de
+dados ou conhecimento prévio de programação. Precisa de um notebook com internet, permissão para
+instalar programas no seu usuário e uns quinze minutos. Todo o resto do guia parte daqui.</p>
+
+<h2>2. Antes de instalar, pergunte ao terminal</h2>
+<p>O terminal é uma janela onde você digita comandos em vez de clicar em botões. No Ubuntu do
+<code>ana@notebook</code>, ele abre com <code>Ctrl+Alt+T</code>. O que aparece primeiro é o
+<strong>prompt</strong>, uma linha parecida com <code>ana@notebook:~$</code>. Leia por partes:
+<code>ana</code> é o usuário, <code>notebook</code> é a máquina, <code>~</code> é a pasta pessoal (a
+mesma que <code>/home/ana</code>) e o <code>$</code> quer dizer “pode digitar, estou esperando”. O
+<code>$</code> não faz parte do comando: ele é o desenho do prompt. Ninguém digita <code>$</code>.</p>
+<p>O primeiro comando da aula é uma pergunta: qual versão do Node está aqui? Digite e aperte
+<code>Enter</code>:</p>
+<pre class="term">ana@notebook:~$ node -v
+bash: node: command not found
+
+ana@notebook:~$ npm -v
+bash: npm: command not found
+
+ana@notebook:~$
+</pre>
+<p>Se o seu terminal respondeu assim, está tudo certo: o computador apenas disse que não conhece nenhum
+programa chamado <code>node</code>. Essa mensagem assusta, mas é a melhor notícia da aula — agora você
+sabe o ponto de partida. Se respondeu um número, o Node já estava instalado e o trabalho é só conferir a
+versão. Se respondeu <code>v18.17.0</code>, ele existe mas está velho, e a seção seguinte resolve.</p>
+<p>Repare no formato do comando: primeiro o nome do programa (<code>node</code>), um espaço, e uma
+instrução curta (<code>-v</code>, de <em>version</em>). O mesmo vale para <code>npm -v</code>. Nada
+acontece até você apertar <code>Enter</code>; e nenhuma resposta é digitada por você — ela aparece na
+linha de baixo, e o prompt volta quando o programa termina.</p>
+<p>Existem dois tipos de versão do Node: <strong>LTS</strong>, a de suporte longo, que recebe correções
+por anos, e <strong>Current</strong>, a mais nova, que muda rápido. Para estudar e para trabalhar, use
+sempre a LTS. O Next 16 pede Node 20 ou mais novo; versões 18 e anteriores ficam de fora.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O terminal responde</th><th>O que isso quer dizer</th><th>O que fazer</th></tr></thead>
+<tbody>
+<tr><td><code>v20.11.1</code></td><td>Node instalado, versão 20 (LTS)</td><td>siga para o npm</td></tr>
+<tr><td><code>10.2.4</code></td><td>npm instalado junto com o Node</td><td>pode criar o projeto</td></tr>
+<tr><td><code>v18.17.0</code></td><td>Node instalado, mas antigo</td><td>atualize com o nvm</td></tr>
+<tr><td><code>bash: node: command not found</code></td><td>o terminal não achou o programa</td><td>instale o Node</td></tr>
+<tr><td><code>nvm: command not found</code></td><td>o nvm foi instalado depois deste terminal abrir</td><td>feche e abra o terminal</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>3. Instalando o Node com o nvm</h2>
+<p>Há mais de um jeito de instalar o Node. O mais confortável para quem está aprendendo é o
+<strong>nvm</strong>, o gerenciador de versões do Node. Ele instala tudo dentro de <code>/home/ana</code>,
+sem <code>sudo</code>, e permite trocar de versão com um comando quando um projeto antigo precisar de
+outra.</p>
+<p>Passo um: instalar o nvm. O comando é longo porque baixa um script e o entrega ao shell. Leia antes de
+colar — é uma boa regra de vida. <code>curl</code> baixa, <code>-o-</code> mostra o conteúdo na tela em
+vez de salvar num arquivo, e <code>| bash</code> entrega esse texto ao <code>bash</code>, que o
+executa.</p>
+<p>Passo dois: <strong>feche e abra o terminal</strong>. O instalador acrescentou duas linhas no arquivo
+<code>~/.bashrc</code>, que é lido só quando um terminal novo nasce. Sem fechar, o comando
+<code>nvm</code> ainda não existe. Passo três: instalar a versão LTS do Node. O npm vem junto, na mesma
+instalação:</p>
+<pre class="term">ana@notebook:~$ curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
+=> Downloading nvm from git to '/home/ana/.nvm'
+=> Appending nvm source string to /home/ana/.bashrc
+=> Close and reopen your terminal to start using nvm
+
+ana@notebook:~$ nvm install --lts
+Installing latest LTS version.
+Downloading and installing node v20.11.1...
+Downloading and installing npm 10.2.4 (from node v20.11.1)...
+
+ana@notebook:~$ node -v
+v20.11.1
+
+ana@notebook:~$ npm -v
+10.2.4
+</pre>
+<p>Pronto: o notebook da Ana agora tem forno. As versões que aparecem no seu terminal podem ser mais
+novas — o guia usa <code>v20.11.1</code> e <code>10.2.4</code> como exemplo. O que importa é a conta:
+Node 20 ou acima e npm 10 ou acima. Se o número do Node for menor, o Next reclama na primeira
+compilação.</p>
+
+<div class="cenario">
+<p class="cen-titulo">“Instalei com o apt e veio o Node 18”</p>
+<p>O <code>sudo apt install nodejs</code> instala a versão que o sistema guarda, e o Ubuntu conserva
+versões antigas por segurança. Resultado: o comando funciona, o <code>node -v</code> responde
+<code>v18.17.0</code>, e o Next se recusa a rodar. Não é defeito da sua máquina. O conserto é instalar
+pelo nvm, que não depende do repositório do sistema, e conferir com <code>node -v</code> antes de seguir.
+O Node do apt pode continuar instalado: o nvm coloca o dele na frente na fila de pastas procuradas.</p>
+</div>
+
+<h2>4. Anatomia de um comando no terminal</h2>
+<p>Todo comando é uma frase curta com uma gramática simples: o programa, um espaço, e as instruções
+daquele programa. As instruções vêm separadas por espaço e a ordem delas costuma importar. O computador
+não adivinha, não corrige e não perdoa: <code>node-v</code>, sem espaço, é uma palavra desconhecida;
+<code>Node -v</code>, com maiúscula, também. Maiúscula e minúscula são letras diferentes.</p>
+<p>O quadro abaixo separa as peças que você já viu nesta aula. Ele é um vocabulário para consultar, não
+um comando para copiar: cada linha explica um pedaço que aparece nos comandos de instalação.</p>
+
+<dl class="anatomy">
+<dt><code>ana@notebook:~$</code></dt>
+<dd>O prompt. Mostra usuário, máquina, pasta atual e o aviso de que o terminal está pronto. Não se digita.</dd>
+<dt><code>node</code></dt>
+<dd>O programa que você quer executar. É o primeiro pedaço do comando, sempre.</dd>
+<dt><code>-v</code></dt>
+<dd>Uma opção do programa: “mostre a versão e saia”. Opções começam com hífen. <code>--version</code> é a mesma coisa, escrita por extenso.</dd>
+<dt><code>npm</code></dt>
+<dd>O gerenciador de pacotes que veio com o Node. Também é um programa, com opções próprias.</dd>
+<dt><code>nvm</code></dt>
+<dd>O gerenciador de versões do Node. Instala, lista e troca versões dentro da sua pasta pessoal.</dd>
+<dt><code>install --lts</code></dt>
+<dd>A instrução e o argumento: instale a versão LTS. O argumento é o “o quê”; a instrução é o “faça”.</dd>
+<dt><code>~</code></dt>
+<dd>A pasta pessoal, <code>/home/ana</code>. É onde o nvm guarda as versões e onde o projeto da padaria vai morar.</dd>
+</dl>
+
+<p>Depois de apertar <code>Enter</code>, o terminal pode responder de três jeitos. Um número ou uma frase:
+deu certo. Nada: também deu certo, é comum em comandos que só copiam arquivos. Uma linha começando com
+<code>bash:</code> ou <code>npm error</code>: algo não saiu como pedido, e a mensagem diz o quê.
+Enquanto um comando estiver rodando, <code>Ctrl+C</code> cancela. A seta para cima traz o comando
+anterior, e a tecla <code>Tab</code> completa nomes de arquivo e de pasta — dois atalhos que economizam
+muita digitação.</p>
+
+<h2>5. O que o npm guarda dentro do projeto</h2>
+<p>Quando você instalar o projeto da padaria, o npm vai criar três coisas. A primeira é o
+<code>package.json</code>, um arquivo de texto com o nome do projeto, os scripts e a lista de
+dependências. A segunda é a pasta <code>node_modules</code>, onde os pacotes baixados realmente ficam:
+são milhares de arquivos, e ver aquilo pela primeira vez assusta. A terceira é o
+<code>package-lock.json</code>, que anota a versão exata de cada pacote para que outra pessoa instale
+exatamente o mesmo conjunto.</p>
+<p>O <code>package.json</code> é o único desses três que você vai abrir e editar com frequência. Nele, a
+parte <code>scripts</code> guarda apelidos, e a parte <code>dependencies</code> guarda o que o projeto
+precisa. Já o <code>node_modules</code> é território do npm: não se edita à mão, não se abre para
+estudar e não se manda para o Git. Se você apagar a pasta inteira, nada se perde — basta rodar
+<code>npm install</code> de novo, porque a lista do que baixar está no <code>package.json</code>.</p>
+<p>Existem dois comandos parecidos e é importante não confundi-los. <code>npm install</code>, sem nada
+depois, lê o <code>package.json</code> e baixa tudo o que está listado. <code>npm install next</code>,
+com um nome depois, baixa aquele pacote e o acrescenta à lista. O primeiro é rotina; o segundo é decisão
+de projeto.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo ou pasta</th><th>O que é</th><th>Você mexe?</th></tr></thead>
+<tbody>
+<tr><td><code>package.json</code></td><td>nome, scripts e dependências do projeto</td><td>sim: é onde ficam os scripts</td></tr>
+<tr><td><code>node_modules/</code></td><td>os pacotes baixados, em milhares de arquivos</td><td>não: o npm cuida</td></tr>
+<tr><td><code>package-lock.json</code></td><td>as versões exatas escolhidas pelo npm</td><td>não: é gerado sozinho</td></tr>
+<tr><td><code>.next/</code></td><td>o resultado da compilação</td><td>não: pode apagar sem medo</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. <code>npm run dev</code> é um atalho para o package.json</h2>
+<p>O comando mais digitado do curso inteiro tem três pedaços: <code>npm</code>, <code>run</code> e
+<code>dev</code>. Ele significa “npm, execute o script chamado dev”. O npm abre o
+<code>package.json</code>, procura esse nome e roda o comando que estiver do lado direito. No projeto da
+padaria, o script <code>dev</code> vale <code>next dev</code>, que é o servidor de desenvolvimento.</p>
+<p>Se o script não existir, o npm não inventa: responde <code>npm error Missing script: "dev"</code> e
+mostra a lista dos scripts que <em>existem</em>. Essa mensagem não é um erro de instalação; é o npm
+dizendo que o nome pedido não está no caderno. O conserto é sempre no <code>package.json</code>, nunca no
+terminal.</p>
+<p>A caixa abaixo mostra a página <code>/scripts</code> do projeto: ela recebe a lista e desenha um item
+para cada script. As caixas desta aula rodam a padaria no motor da própria página — o mesmo projeto que
+vai nascer no seu notebook na aula de <a href="criar-projeto.html">criar o projeto</a>. Aqui ele já
+existe, para você treinar o que o npm
+faz. Abra a caixa e repare que o <code>dev</code> não está lá — só <code>build</code> e
+<code>start</code>. A missão é acrescentar o objeto do <code>dev</code>, com o comando que ele executa,
+para a lista ficar completa.</p>
+
+<div class="trynext" data-goal="texto:next dev" data-rota="/scripts">
+  <p class="try-task">A lista de scripts do projeto está sem o principal. Acrescente o objeto
+  <code>{ nome: "dev", comando: "next dev" }</code> no começo do array, rode e confira a lista com três
+  itens.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/scripts/page.jsx
+const scripts = [
+  { nome: "build", comando: "next build" },
+  { nome: "start", comando: "next start" }
+];
+
+export default function Scripts() {
+  return (
+    &lt;ul&gt;
+      {scripts.map((s) =&gt; (
+        &lt;li key={s.nome}&gt;
+          &lt;code&gt;npm run {s.nome}&lt;/code&gt; → &lt;code&gt;{s.comando}&lt;/code&gt;
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /scripts
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /scripts ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;&lt;code&gt;npm run build&lt;/code&gt; → &lt;code&gt;next build&lt;/code&gt;&lt;/li&gt;&lt;li&gt;&lt;code&gt;npm run start&lt;/code&gt; → &lt;code&gt;next start&lt;/code&gt;&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/scripts/page.jsx
+const scripts = [
+  { nome: "dev", comando: "next dev" },
+  { nome: "build", comando: "next build" },
+  { nome: "start", comando: "next start" }
+];
+
+export default function Scripts() {
+  return (
+    &lt;ul&gt;
+      {scripts.map((s) =&gt; (
+        &lt;li key={s.nome}&gt;
+          &lt;code&gt;npm run {s.nome}&lt;/code&gt; → &lt;code&gt;{s.comando}&lt;/code&gt;
+        &lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare em dois detalhes do painel. A tabela de rotas desta caixa tem só <code>/scripts</code> e
+<code>/_not-found</code>: não existe <code>app/page.jsx</code>, então a raiz <code>/</code> não foi
+criada — e o Next mostra o 404 dele no lugar. E o HTML de saída traz a lista inteira, com
+<code>next dev</code> aparecendo assim que você acrescenta o item. É a prova de que o npm não tem magia:
+ele só encontrou um nome num arquivo e executou o comando do lado direito.</p>
+
+<h2>7. A primeira prova: a página das versões</h2>
+<p>Instalar não termina quando o download acaba; termina quando você vê alguma coisa funcionar. A prova
+mais simples é uma página que mostra o que o terminal respondeu. Ela tem os dois arquivos que você já
+conhece: o <code>layout.jsx</code>, que devolve o documento com <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>, e o <code>page.jsx</code>, que devolve o miolo.</p>
+<p>No miolo há uma <code>&lt;div&gt;</code> com um título e um parágrafo. Tudo o que está entre as
+etiquetas aparece na tela; trocar o texto de dentro é trocar o que o visitante lê. O parágrafo diz
+<code>Node v18.17.0</code>, uma versão antiga que ficou escrita antes da instalação, e não há linha
+nenhuma sobre o npm. A missão é atualizar a etiqueta da máquina: a versão do Node tem de ser a que o seu
+terminal mostrou e a do npm precisa aparecer também.</p>
+
+<div class="trynext" data-goal="texto:Node v20.11.1;;texto:npm 10.2.4">
+  <p class="try-task">Conserte a etiqueta da máquina: troque a versão antiga do Node por
+  <code>v20.11.1</code> e acrescente um parágrafo com o npm, no formato <code>npm 10.2.4</code>. Rode e
+  veja as duas linhas no HTML.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Node v18.17.0&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Node v18.17.0&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Node v20.11.1&lt;/p&gt;
+      &lt;p&gt;npm 10.2.4&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Ao rodar, o painel mostra a tabela de rotas com <code>○ /</code> e o HTML com os dois parágrafos. O
+botão <strong>Verificar</strong> compara o texto gerado com a meta da caixa: as duas versões do exemplo
+têm de aparecer. É o mesmo critério do navegador — o que não está no HTML, não está na tela. Se o seu
+notebook tem números diferentes, escreva os seus no seu projeto; aqui o exercício usa
+<code>v20.11.1</code> e <code>10.2.4</code> justamente porque são os valores que a saída da caixa mostra.
+E note: número de versão não se adivinha, copia-se do terminal.</p>
+
+<h2>8. <code>command not found</code>: o terminal não sabe onde está o Node</h2>
+<p>Quando você digita <code>node -v</code>, o terminal não procura o programa no computador inteiro. Ele
+percorre uma lista de pastas chamada <strong>PATH</strong> e usa o primeiro programa com aquele nome que
+encontrar. O nvm funciona acrescentando a pasta dele a essa lista, num arquivo de configuração lido
+quando o terminal abre. Quase todo “instalei e não funciona” nasce daí: a instalação aconteceu, mas o
+terminal em uso é antigo e não leu a lista nova.</p>
+<p>Um comando ajuda a ver a resposta: <code>which node</code> mostra o caminho completo do programa que
+o terminal encontraria. Se responder algo como
+<code>/home/ana/.nvm/versions/node/v20.11.1/bin/node</code>, está tudo certo. Se não responder nada, é
+porque não há Node na lista.</p>
+
+<div class="cenario">
+<p class="cen-titulo">“nvm: command not found” logo depois de instalar</p>
+<p>Você colou o comando do nvm, ele terminou, e o próximo comando não é reconhecido. Não é falta de
+instalação: o terminal atual foi aberto antes de o <code>~/.bashrc</code> ser alterado. Feche a janela,
+abra outra e tente de novo. Se quiser resolver sem fechar, o comando é
+<code>source ~/.nvm/nvm.sh</code>, que relê o arquivo na hora.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“EACCES: permission denied” ao instalar um pacote</p>
+<p>Aconteceu porque alguém rodou <code>sudo npm install</code> um dia: os arquivos ficaram do
+superusuário e o seu usuário comum já não pode escrevê-los. O certo é nunca usar <code>sudo</code> com
+npm; com o nvm, tudo é seu. O conserto definitivo é apagar a pasta <code>node_modules</code> e rodar
+<code>npm install</code> de novo, sem <code>sudo</code>.</p>
+</div>
+
+<h2>9. Criando uma rota nova sem reiniciar nada</h2>
+<p>Com o Node instalado e o projeto rodando, criar página é criar arquivo. O servidor de desenvolvimento
+fica de olho na pasta <code>app</code>: quando um arquivo é salvo, ele recompila só aquilo; quando uma
+pasta nova aparece com um <code>page.jsx</code> dentro, ele acrescenta a rota. Você não reinicia o
+servidor, não aperta botão de publicar e não mexe em configuração.</p>
+<p>A caixa abaixo parte de uma padaria com uma página só. A missão tem duas partes: criar
+<code>app/painel/page.jsx</code> com o título <code>Painel da Ana</code> e acrescentar na home um
+<code>&lt;h2&gt;</code> e um link para o painel. O <strong>Verificar</strong> confere as duas coisas: a
+rota <code>/painel</code> na tabela e o texto no HTML.</p>
+
+<div class="trynext" data-goal="rota:/painel;;texto:Painel da Ana">
+  <p class="try-task">Crie o arquivo <code>app/painel/page.jsx</code> com um <code>&lt;h1&gt;Painel da
+  Ana&lt;/h1&gt;</code> e ponha na home um <code>&lt;h2&gt;Painel da Ana&lt;/h2&gt;</code> com um link
+  para <code>/painel</code>. Rode e veja a rota aparecer na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;h2&gt;Painel da Ana&lt;/h2&gt;
+      &lt;a href="/painel"&gt;Abrir o painel&lt;/a&gt;
+    &lt;/div&gt;
+  );
+}
+
+// app/painel/page.jsx
+export default function Painel() {
+  return &lt;h1&gt;Painel da Ana&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Depois de rodar, olhe a tabela: ela ganhou a linha <code>/painel</code>. É assim que o
+<code>npm run build</code> mostra o mapa do site — e é por isso que a meta desta caixa pede uma rota, e
+não só um texto. O HTML de saída continua sendo o da raiz, com o <code>&lt;h2&gt;</code> e o link; a
+página do painel existe e responde em <code>/painel</code>, mas só é desenhada quando alguém abre esse
+endereço. Duas páginas, um projeto, nenhuma reinicialização.</p>
+
+<h2>10. A página em branco depois de instalar</h2>
+<p>Existem dois tipos de fracasso, e confundi-los custa horas. O primeiro é de <em>instalação</em>: o
+comando não existe, o terminal responde <code>command not found</code>, o download não terminou. O
+segundo é de <em>aplicação</em>: a instalação deu certo, o terminal mostra <code>Ready</code>, mas a tela
+está em branco ou diz 404. Nesse caso o problema nunca está no Node — está no que você pediu para ele
+renderizar.</p>
+<p>A causa mais comum é uma pasta <code>app</code> sem <code>page.jsx</code>. O Next não inventa tela: se
+não há arquivo de página, não há o que servir, e até a raiz responde “não encontrado”. O terminal está
+certo, o servidor está de pé, o HTML só não existe. A caixa abaixo reproduz exatamente isso: há layout,
+não há página.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana">
+  <p class="try-task">A caixa tem layout e nenhuma página, e o painel mostra o aviso do motor. Crie o
+  <code>app/page.jsx</code> devolvendo <code>&lt;h1&gt;Padaria da Ana&lt;/h1&gt;</code> e rode de
+  novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}</pre>
+<pre class="out">
+⨯ nenhuma página (falta app/page.jsx)
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Antes de culpar a instalação, passe pelo checklist, na ordem: <code>node -v</code> responde uma versão
+20 ou maior? <code>npm -v</code> responde alguma coisa? <code>npm install</code> terminou sem erro?
+<code>npm run dev</code> mostrou <code>Ready</code>? O endereço aberto é
+<code>http://localhost:3000</code>? Existe <code>app/page.jsx</code>? Se as seis respostas forem sim, o
+problema é de código, e não de programa faltando. É essa separação que transforma um iniciante em alguém
+que conserta as próprias coisas.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete os comandos da instalação</p>
+<div class="ex-code">ana@notebook:~$ node <input data-answer="-v|--version">
+v20.11.1
+
+ana@notebook:~$ <input data-answer="npm"> -v
+10.2.4
+
+ana@notebook:~$ nvm install <input data-answer="--lts|lts">
+</div>
+<p class="ex-dica">Dica: o primeiro campo é a opção curta que pede a versão; o segundo é o programa que
+vem junto com o Node; o terceiro é o argumento que escolhe a versão de suporte longo.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual comando mostra a versão do Node instalada?</p>
+<label><input type="radio" name="q1"> <code>npm install node</code></label>
+<label><input type="radio" name="q1"> <code>node -v</code></label>
+<label><input type="radio" name="q1"> <code>npm run dev</code></label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. O que é o npm?</p>
+<label><input type="radio" name="q2"> um editor de texto para arquivos <code>.jsx</code></label>
+<label><input type="radio" name="q2"> o gerenciador que vem com o Node, baixa pacotes e roda scripts</label>
+<label><input type="radio" name="q2"> o servidor que responde em <code>localhost:3000</code></label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. O terminal respondeu <code>bash: node: command
+not found</code>. O que fazer?</p>
+<label><input type="radio" name="q3"> apagar a pasta <code>.next</code> e rodar o build de novo</label>
+<label><input type="radio" name="q3"> conferir se o Node está instalado e se o terminal foi reaberto</label>
+<label><input type="radio" name="q3"> reinstalar o Next com <code>sudo npm install</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>O Node é o programa que executa JavaScript fora do navegador; o npm vem junto e faz dois trabalhos —
+baixa pacotes e roda scripts; o Next é a biblioteca que transforma seus arquivos em site. O terminal é
+uma janela de comandos: o prompt mostra <code>ana@notebook:~$</code>, você digita o programa e as opções,
+aperta <code>Enter</code> e lê a resposta na linha de baixo. <code>node -v</code> e <code>npm -v</code>
+são as primeiras perguntas, e <code>command not found</code> apenas significa que o programa ainda não
+está ali. O nvm instala a versão LTS dentro de <code>/home/ana</code>, sem <code>sudo</code>; depois de
+instalar, feche e abra o terminal para o PATH ser lido. No projeto, o <code>package.json</code> guarda os
+scripts e as dependências, o <code>node_modules</code> guarda os pacotes baixados e o
+<code>package-lock.json</code> guarda as versões exatas. <code>npm run dev</code> é só “execute o script
+dev”, e <code>Missing script</code> avisa que esse nome não está no arquivo. Instalação terminada não é
+download concluído: é uma página aparecendo, uma rota nova funcionando e um terminal dizendo
+<code>Ready</code> — sem confundir programa faltando com página faltando. Na próxima aula você usa esse
+Node para <a href="criar-projeto.html">criar o projeto</a> da padaria.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

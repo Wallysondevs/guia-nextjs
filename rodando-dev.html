@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rodando o app (dev) | Guia Next.js</title>
+<meta name="description" content="Rodar o projeto da padaria no servidor de desenvolvimento: o npm run dev, a leitura do terminal, o ciclo de salvar e ver, a porta ocupada e a diferença para o build.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Rodando o app <span class="hl">(dev)</span></h1>
+<p class="intro">A Ana já tem os arquivos da padaria no disco, mas eles não fazem nada sozinhos: um arquivo
+<code>.jsx</code> é a receita de uma página, não a página. Nesta aula ela liga o servidor de
+desenvolvimento, aprende a ler o bloco que o terminal imprime, descobre o ciclo curto de salvar e
+ver o resultado e entende por que às vezes a tela não muda, o terminal fica vermelho ou a porta 3000
+já está ocupada. No fim, ela tem o app rodando de verdade — e sabe conferir isso sozinha, sem
+adivinhar.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o Next precisa de um servidor ligado e não de um arquivo aberto com dois cliques.</li>
+  <li>O que são <code>localhost</code>, a porta <code>3000</code> e a linha <code>Network</code>.</li>
+  <li>Como ler o bloco de start do <code>npm run dev</code>, linha por linha.</li>
+  <li>O ciclo de trabalho: editar, salvar, olhar — e por que ninguém reinicia o servidor.</li>
+  <li>Como criar uma rota com o servidor de pé e como conferir a tabela de rotas.</li>
+  <li>O que fazer quando a tela não muda, o terminal fica vermelho ou a porta está ocupada.</li>
+</ul>
+</div>
+
+<h2>1. Rodar é ligar um servidor na sua máquina</h2>
+<p>A Ana terminou a aula passada com dois arquivos no disco, <code>app/layout.jsx</code> e
+<code>app/page.jsx</code>, e um problema novo: eles não fazem nada sozinhos. Um arquivo
+<code>.jsx</code> não é uma página; é a receita de uma página, escrita numa linguagem que o navegador
+não entende. Se ela der dois cliques no arquivo, o que abre é o editor de texto. Se mandar o navegador
+abrir, aparece o código em letras pretas no fundo branco. Nada quebrou: simplesmente não existe ali
+nenhum HTML para mostrar.</p>
+<p>Para a receita virar bolo, é preciso um programa que fique ligado esperando pedidos. Chega um pedido
+de endereço, ele compila o JSX, junta o layout com a página e devolve HTML pronto. Esse programa é o
+<strong>servidor de desenvolvimento</strong>, e “rodar o app” quer dizer exatamente isso: ligá-lo e
+deixá-lo ligado enquanto você trabalha. O navegador deixa de ser um leitor de arquivos e passa a ser um
+freguês que pede ao balcão.</p>
+<p>Ligado o servidor, você não abre arquivos: você abre endereços. Todo endereço tem duas partes que
+importam aqui. A primeira é o nome da máquina — <code>localhost</code>, que quer dizer “esta máquina”,
+o seu computador, e que nunca sai para a internet. A segunda é a porta, <code>3000</code>: imagine o
+computador como um prédio e as portas como salas numeradas. Vários programas podem estar ligados ao
+mesmo tempo, cada um numa sala, e o Next escolhe a sala 3000 por padrão.</p>
+<p>O servidor também explica uma coisa que confunde no começo: depois de ligá-lo, o terminal “trava”.
+Não travou. Ele está ocupado sendo o painel do app, e é ali que aparecem as compilações, os acessos e
+os erros. Enquanto o prompt não voltar, o servidor está de pé: <code>Ctrl+C</code> encerra, e o site sai do ar na
+mesma hora.</p>
+<p>Guarde a diferença entre este servidor e o da internet: o de desenvolvimento é só seu, roda na sua
+máquina e mostra mensagens escritas para quem programa, não para o visitante. Ele serve para você ver o
+que está escrevendo, rápido, enquanto escreve.</p>
+
+<h2>2. O primeiro <code>npm run dev</code>, linha por linha</h2>
+<p>Com o terminal aberto em <code>/home/ana/padaria</code> — a pasta do projeto, a que tem o
+<code>package.json</code> —, o comando é um só: <code>npm run dev</code>. Quem executa é o npm, o
+gerenciador de pacotes que veio junto com o Node. Ele abre o <code>package.json</code>, procura a seção
+<code>scripts</code> e roda o que estiver escrito ao lado de <code>dev</code>, que no projeto da padaria
+é <code>next dev</code>.</p>
+<p>O nome <code>dev</code> é um apelido combinado, não uma palavra mágica: o projeto poderia chamar
+<code>start</code>, <code>serve</code> ou <code>bruno</code>. O que importa é o programa do outro lado.
+Usar o apelido tem uma vantagem: quem pega o projeto roda o mesmo comando, sem precisar adivinhar
+qual é o certo.</p>
+<p>Ao rodar, o terminal responde com o bloco abaixo. Ele não é decoração: cada linha tem uma informação
+que você vai usar.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Starting...
+ ✓ Ready in 1.2s
+
+ ○ Compiling / ...
+ ✓ Compiled / in 640ms
+ GET / 200 in 87ms
+</pre>
+<p>A primeira linha diz a versão do Next que está rodando. <code>Local</code> é o endereço para abrir
+no seu navegador; <code>Network</code> é o mesmo app visto pela rede de casa. <code>Ready in 1.2s</code>
+é a frase que você procura antes de qualquer outra coisa: o servidor está de pé e aceitando
+pedidos.</p>
+<p>Repare no que ainda não aconteceu: nada foi compilado. O Next é preguiçoso de propósito — ele só
+compila a rota que alguém pede. Quando a Ana abre <code>http://localhost:3000</code> no navegador,
+aparecem <code>○ Compiling / ...</code> e <code>✓ Compiled / in 640ms</code>, e só então a linha do
+<code>GET</code>, que é o registro do pedido. Se ela abrir outra rota, compila outra. Se ninguém abrir
+nada, o terminal fica quieto, esperando.</p>
+
+<h2>3. A anatomia do bloco de start</h2>
+<p>O bloco de start tem cinco partes, e cada uma responde a uma pergunta diferente:</p>
+<dl class="anatomy">
+<dt>▲ Next.js 16.4.6</dt>
+<dd>A versão do framework. É o que você confere quando um tutorial não bate com o seu resultado.</dd>
+<dt>Local:</dt>
+<dd>O endereço na própria máquina. É este que você digita no navegador enquanto trabalha.</dd>
+<dt>Network:</dt>
+<dd>O endereço da máquina na rede local, <code>192.0.2.10</code>. Serve para abrir o app no celular.</dd>
+<dt>✓ Ready</dt>
+<dd>O sinal verde: o servidor está de pé e aceitando pedidos. Antes dele, o navegador não conecta.</dd>
+<dt>GET / 200</dt>
+<dd>Um pedido que chegou e foi atendido: método, endereço, código da resposta e tempo.</dd>
+</dl>
+<p>A linha da versão parece inútil e não é. Quando o guia fala de <code>params</code> como uma promessa,
+por exemplo, isso vale do Next 15 em diante; num projeto antigo, o mesmo trecho falha. Antes de culpar o
+código, compare a sua versão com a do exemplo.</p>
+<p><code>Local</code> e <code>Network</code> são o mesmo app com dois nomes de acesso. <code>Local</code>
+só funciona na própria máquina: é o que você digita no navegador. <code>Network</code> é o endereço da
+sua máquina dentro da rede local — no caso da Ana, <code>192.0.2.10</code> — e serve para abrir a mesma
+página no celular, desde que o celular esteja no mesmo Wi-Fi. Esse endereço não é público: ninguém fora
+da sua casa chega nele.</p>
+<p><code>✓ Ready in 1.2s</code> é o sinal verde. Se essa linha não aparece, o servidor não está pronto,
+e abrir o navegador antes dela só mostra erro de conexão. Já a linha <code>GET / 200 in 87ms</code> é o
+registro de um pedido: o método (<code>GET</code>), o endereço pedido (<code>/</code>), o código da
+resposta e o tempo. <code>200</code> é “achei e entreguei”. <code>404</code> é “não existe página nesse
+endereço” — quase sempre pasta ou arquivo com nome errado. <code>500</code> é “a página existe, mas
+quebrou enquanto era montada”, e a explicação completa vem logo acima, no próprio terminal.</p>
+
+<h2>4. Salvar, olhar e salvar de novo</h2>
+<p>O ciclo de trabalho no Next é curto: editar um arquivo, salvar, olhar o navegador, repetir. Não
+existe compilar à mão nem reiniciar o servidor. Quem salva dispara uma recompilação daquela rota — o terminal mostra <code>✓ Compiled</code> — e o navegador atualiza o pedaço
+que mudou. O comportamento tem nome, <em>Fast Refresh</em>, e é a razão de o Next parecer
+instantâneo.</p>
+<p>Na prática, você troca só o componente alterado, sem recarregar a página inteira: um campo de texto
+preenchido continua preenchido depois de salvar. Quando a mudança é grande — um arquivo novo, o layout
+—, o navegador recarrega de verdade, e isso também é normal. Em nenhum dos casos você precisa derrubar
+o servidor.</p>
+<p>A caixa abaixo é o ciclo inteiro numa tela. Ela mostra a árvore de arquivos do projeto da Ana, roda
+o mesmo motor do resto do guia e devolve, no painel, a tabela de rotas mais o HTML de <code>/</code> —
+o mesmo HTML que o servidor entregaria ao navegador.</p>
+
+<div class="trynext" data-goal="texto:das 6h às 19h">
+  <p class="try-task">A padaria está aberta, mas a página diz que está fechada. Corrija o valor da
+  constante <code>horario</code> para <code>das 6h às 19h</code>, rode e veja a frase nova no HTML de
+  <code>/</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const horario = "fechado hoje";
+
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana — {horario}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana — fechado hoje&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const horario = "das 6h às 19h";
+
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana — {horario}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Antes de rodar, leia o código como quem lê uma receita. A constante <code>horario</code> guarda o
+texto que aparece dentro do título; a página não repete a frase, ela usa <code>{horario}</code>. Trocar
+o valor da constante muda a frase inteira — e é o mesmo gesto de quem edita o arquivo e salva.</p>
+<p>Depois de acertar, repare no painel: o HTML vem com o texto já dentro,
+<code>&lt;h1&gt;Padaria da Ana — das 6h às 19h&lt;/h1&gt;</code>. Nada de JavaScript no navegador
+montando isso: o servidor montou e mandou pronto. É esse HTML que aparece em “Exibir código-fonte”.</p>
+
+<div class="cenario">
+<p class="cen-titulo">Salvei e a tela não mudou</p>
+<p>Quase sempre é uma destas três coisas. Primeira: o arquivo não foi salvo — muitos editores mostram
+uma bolinha na aba enquanto há mudanças pendentes. Segunda: você está olhando outro endereço. Terceira:
+o servidor caiu, e o navegador mostra a última versão que recebeu. Olhe o terminal primeiro: se não há
+<code>✓ Compiled</code> novo depois do seu <code>Ctrl+S</code>, a mudança não chegou ao servidor.</p>
+</div>
+
+<h2>5. Uma rota nova nasce com o servidor de pé</h2>
+<p>A pergunta que todo mundo faz no primeiro dia: “preciso reiniciar quando crio uma pasta?”. Não. O
+servidor observa a pasta <code>app</code> inteira, não só os arquivos que já existiam. Cria-se a pasta
+com o <code>page.jsx</code> dentro, abre-se o endereço, e o Next compila na hora, com a rota nova na
+lista.</p>
+<p>A regra continua a mesma da aula anterior: pasta vira endereço, arquivo reservado vira tela.
+<code>app/encomendas/page.jsx</code> responde em <code>/encomendas</code>. O que muda aqui é o momento:
+antes, você escrevia com o servidor desligado e ligava depois; agora, escreve com ele ligado e vê o
+resultado sem interromper nada.</p>
+<p>A caixa abaixo abre a raiz <code>/</code>. A tabela que aparece no painel é o retrato do site
+naquele instante: hoje ela lista <code>/</code> e <code>/produtos</code>. A missão tem duas partes —
+criar a rota <code>/encomendas</code> e escrever o convite na página inicial —, e nenhuma delas pede
+para reiniciar nada: aqui não existe botão de reiniciar.</p>
+
+<div class="trynext" data-goal="rota:/encomendas;;texto:Bolos por encomenda, feitos no dia">
+  <p class="try-task">A padaria vai vender bolo por encomenda. Crie a pasta <code>encomendas</code>
+  dentro de <code>app</code>, com um <code>page.jsx</code> dentro dela, e acrescente na página inicial a
+  linha <code>Bolos por encomenda, feitos no dia</code>. Rode e confira no painel as duas coisas: o
+  texto no HTML de <code>/</code> e a rota <code>/encomendas</code> na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Pão quentinho toda manhã&lt;/p&gt;
+    &lt;/&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês, café e broa&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Pão quentinho toda manhã&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Pão quentinho toda manhã&lt;/p&gt;
+      &lt;p&gt;Bolos por encomenda, feitos no dia&lt;/p&gt;
+    &lt;/&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês, café e broa&lt;/h1&gt;;
+}
+
+// app/encomendas/page.jsx
+export default function Encomendas() {
+  return &lt;h1&gt;Bolos por encomenda&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Antes, a tabela não tinha a linha e o HTML da raiz não tinha o convite. Depois, as duas coisas
+aparecem no mesmo painel: o texto dentro do HTML de <code>/</code> e a linha <code>/encomendas</code> no
+lugar alfabético dela. É assim que você confere, sem sair do terminal, que a rota nova existe — e que a
+alteração da página antiga entrou junto.</p>
+<p>Um costume de quem trabalha assim há mais tempo: crie a pasta e o arquivo, salve, e só então
+escreva o conteúdo. Se o caminho estiver errado — <code>page.jsx</code> com maiúscula, arquivo na raiz
+do projeto —, você descobre em dois minutos, e não depois de escrever a página inteira.</p>
+
+<h2>6. O HTML que chega ao navegador</h2>
+<p>No navegador, clique com o botão direito e escolha “Exibir código-fonte da página”. O que aparece é
+HTML: <code>&lt;html&gt;</code>, <code>&lt;body&gt;</code>, <code>&lt;header&gt;</code>,
+<code>&lt;h1&gt;</code>. Não aparece JSX, não aparece <code>return</code>, não aparece
+<code>export default</code>. O JSX fica no servidor; o navegador recebe o resultado.</p>
+<p>Para montar esse resultado, o Next empilha os arquivos: pega o <code>app/layout.jsx</code> mais
+externo, coloca a página no lugar de <code>{children}</code> e repete o processo se houver layouts em
+pastas internas. É por isso que o cabeçalho, o menu e o rodapé moram no layout: escreve-se uma vez e
+aparece em todas as rotas.</p>
+<p>Se o cabeçalho for escrito dentro do <code>page.jsx</code>, ele aparece só naquele endereço. É o erro
+do dia: a Ana colocou o nome da padaria na página da raiz, abriu <code>/produtos</code> e estranhou o
+topo vazio. O código estava certo; o lugar é que não era o certo.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana;;texto:Café da manhã" data-rota="/produtos">
+  <p class="try-task">A caixa abre <code>/produtos</code>. O cabeçalho está dentro do
+  <code>page.jsx</code> da raiz, então ele não aparece nas outras rotas. Mova o
+  <code>&lt;header&gt;</code> para o <code>app/layout.jsx</code> e rode de novo: o nome da padaria deve
+  acompanhar a página de produtos.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;header&gt;Padaria da Ana&lt;/header&gt;
+      &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;
+    &lt;/&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Café da manhã&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Café da manhã&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>A caixa abre <code>/produtos</code> justamente para você ver a diferença. Antes, o HTML da rota de
+produtos é só o título. Depois, o <code>&lt;header&gt;</code> aparece antes dele, porque veio do layout. Esse é o
+teste para saber se uma coisa pertence ao layout ou à página: se ela deve aparecer em todos os endereços,
+é layout; se é sobre um endereço só, é página.</p>
+<p>Vale saber também que o Next manda JavaScript junto com o HTML, para a página continuar viva depois
+de carregada: cliques, menus, formulários. O texto principal, porém, já vem no HTML — por isso a página
+aparece mesmo com a internet lenta.</p>
+
+<h2>7. Quando o terminal fica vermelho</h2>
+<p>Erro no desenvolvimento é rotina, não acidente. O servidor foi feito para isso: não derruba o
+processo, mostra a mensagem, aponta o arquivo e a linha, e espera você consertar. Enquanto o erro
+existir, a última versão boa continua na tela.</p>
+<p>As mensagens se dividem em três famílias. A primeira é sintaxe: uma tag sem fechar, uma chave a
+mais, uma vírgula sobrando. O compilador mostra <code>arquivo:linha:coluna</code> e o conserto é local,
+naquela linha. A segunda é convenção: o arquivo existe, está bem escrito, mas não tem
+<code>export default</code>, ou o layout raiz não devolve <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>. A terceira é execução: o código compila, roda, e quebra no meio — uma
+variável que não existe, um dado que veio vazio.</p>
+<p>A mensagem da caixa abaixo é da segunda família, e é uma das mais comuns de todas. Repare que ela
+não fala de chaves nem de vírgulas: fala do que o arquivo precisa <em>ser</em>.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana">
+  <p class="try-task">O servidor está de pé, mas a página não sobe: o terminal diz que o arquivo da
+  página não exporta o componente. Conserte o <code>app/page.jsx</code>, rode e veja o título
+  aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The page file must export a default React component: app/page.jsx não tem export default.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return &lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;;
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Leia a frase devagar: <em>the page file must export a default React component</em>, ou “o arquivo da
+página precisa exportar um componente React como padrão”. O Next sabe que <code>app/page.jsx</code> é
+uma tela, mas não sabe o que mostrar, porque a função não foi exportada. Duas palavras na frente dela
+resolvem.</p>
+<p>A lição geral vale para qualquer erro: leia a primeira linha da mensagem, não a última. A primeira
+diz o que o Next entendeu que faltou; o resto é a pilha de chamadas, útil para quem escreveu o Next e
+quase nunca para quem está começando. Depois de consertar, salve: o servidor recompila sozinho e o
+vermelho some.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O erro fala de um arquivo que eu nem abri</p>
+<p>Acontece quando um arquivo importa outro e o problema está no outro. O caminho completo aparece na
+mensagem, com a linha e a coluna: copie o caminho, abra o arquivo no editor e vá até a linha citada. Se
+o erro apontar para dentro de <code>node_modules</code>, o problema quase sempre está em quem chamou
+aquela biblioteca — leia a mensagem de baixo para cima até achar o seu arquivo.</p>
+</div>
+
+<h2>8. Porta ocupada, cache velho e servidor teimoso</h2>
+<p>O primeiro problema que não está no seu código é a porta ocupada: você abre um terminal, roda
+<code>npm run dev</code>, esquece, abre outro e roda de novo. O segundo servidor não tem para onde ir,
+porque a sala 3000 já está ocupada — e o terminal diz isso com uma sigla em inglês.</p>
+<pre class="term">$ npm run dev
+
+ ⨯ Failed to start server
+Error: listen EADDRINUSE: address already in use :::3000
+
+$ npx next dev -p 3001
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3001
+
+ ✓ Ready in 1.1s
+</pre>
+<p><code>EADDRINUSE</code> quer dizer “endereço já em uso”. A solução mais limpa é achar o terminal
+antigo e apertar <code>Ctrl+C</code> nele. A solução mais rápida é subir em outra porta:
+<code>npx next dev -p 3001</code>, e o app passa a responder em <code>localhost:3001</code>. Não há nada
+de errado com o projeto — só com a sala escolhida.</p>
+<p>O segundo problema é o cache. O Next guarda em <code>.next</code> o resultado das compilações para
+ser rápido. Às vezes, depois de uma mudança grande — instalar uma dependência, mexer no
+<code>next.config.js</code>, trocar uma pasta de lugar —, esse cache fica velho e o comportamento fica
+estranho. A receita é parar o servidor, apagar a pasta e subir de novo: <code>Ctrl+C</code>,
+<code>rm -rf .next</code>, <code>npm run dev</code>.</p>
+<p>O terceiro é o servidor zumbi: o processo continua lá, mas o navegador não conecta. Pode ser queda
+por falta de memória, ou terminal fechado sem perceber. O sintoma é sempre “não foi possível conectar a
+este site”, e o conserto é o de sempre: olhe o terminal antes do código. Se o <code>Ready</code> não
+está lá, não há código que conserte.</p>
+
+<div class="cenario">
+<p class="cen-titulo">Mudei o next.config.js e nada mudou</p>
+<p>O servidor lê a configuração uma vez, ao subir. Alterar <code>next.config.js</code>, instalar uma
+dependência ou trocar uma variável de ambiente exige reiniciar: <code>Ctrl+C</code> e
+<code>npm run dev</code> de novo. Arquivos dentro de <code>app</code> são outra história — esses o
+servidor vigia sozinho, e mudam sem reiniciar nada.</p>
+</div>
+
+<h2>9. dev, build e start: três comandos, três momentos</h2>
+<p>O projeto da padaria tem três comandos, e trocar um pelo outro é uma das confusões mais comuns de
+quem está começando. <code>npm run dev</code> compila na hora e vigia os arquivos: é para escrever.
+<code>npm run build</code> compila tudo, otimiza e imprime a tabela de rotas completa: é para conferir e
+para publicar. <code>npm start</code> serve o resultado do build: é para ver, na sua máquina, como o
+site vai se comportar no ar.</p>
+<p>O <code>dev</code> compila só o que você pediu, com ferramentas de depuração ligadas, e gasta mais memória. O <code>build</code> compila tudo de
+uma vez, minifica o JavaScript, separa o que é estático e falha se qualquer página tiver erro — é o
+teste mais duro que o projeto enfrenta antes de sair da sua máquina — e é nele que a tabela de rotas
+aparece completa.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Comando</th><th>O que ele faz</th><th>Onde o app responde</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>npm run dev</code></td><td>compila na hora e vigia os arquivos</td><td><code>localhost:3000</code></td><td>enquanto você escreve</td></tr>
+<tr><td><code>npm run build</code></td><td>compila tudo, otimiza e imprime a tabela de rotas</td><td>não abre servidor</td><td>antes de publicar, para conferir as rotas</td></tr>
+<tr><td><code>npm start</code></td><td>serve o resultado do build</td><td><code>localhost:3000</code></td><td>para simular produção na sua máquina</td></tr>
+</tbody>
+</table>
+</div>
+<p>Duas regras de bolso. Primeira: <code>npm start</code> sem <code>npm run build</code> antes não
+funciona, porque não existe o que servir — a pasta <code>.next</code> com o resultado do build é o que
+ele lê. Segunda: o <code>dev</code> nunca é o servidor de produção, mesmo que a página pareça idêntica.
+Ele recompila na hora, o que é ótimo para você e péssimo para quem visita.</p>
+
+<h2>10. Checklist: o app está mesmo rodando?</h2>
+<p>A conferência é sempre na mesma ordem, do mais barato para o mais caro: terminal, endereço, tabela
+de rotas, console — e só então o código.</p>
+<p>O último item é o que mais gente esquece: medir no celular. Aperte <code>F12</code>, escolha o
+ícone do celular e ponha a largura em 375 px. Se a página rolar para o lado, alguma coisa está mais
+larga que a tela — uma tabela, uma imagem, um bloco de código. Consertar isso no fim sai mais caro, e o
+leitor da padaria está, quase sempre, no celular.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que você vê</th><th>Onde olhar primeiro</th><th>O que fazer</th></tr></thead>
+<tbody>
+<tr><td>terminal parado, sem <code>Ready</code></td><td>terminal</td><td>rodar <code>npm run dev</code> de novo</td></tr>
+<tr><td>“não foi possível conectar”</td><td>terminal</td><td>o servidor caiu ou a porta mudou</td></tr>
+<tr><td><code>GET / 404</code> no registro</td><td>tabela de rotas</td><td>conferir o nome da pasta e do arquivo</td></tr>
+<tr><td>mensagem vermelha no terminal</td><td>o arquivo citado na mensagem</td><td>consertar e salvar</td></tr>
+<tr><td>tela igual depois de salvar</td><td>navegador</td><td>conferir o endereço e recarregar com <code>F5</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>E, antes de pedir ajuda, junte três informações: a última linha do terminal, o endereço que você
+abriu e o que esperava ver. Quem pergunta com elas recebe resposta na primeira tentativa.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o comando e o endereço</p>
+<div class="ex-code">ana@notebook:~/padaria$ npm run <input data-answer="dev">
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:<input data-answer="3000">
+
+ ✓ Ready in 1.2s</div>
+<p class="ex-dica">Dica: o script que sobe o servidor de desenvolvimento se chama como o ambiente em que
+você está trabalhando, e a porta padrão é a mesma que o terminal mostra quando você não pede outra.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o <code>npm run dev</code> faz que o
+<code>npm run build</code> não faz?</p>
+<label><input type="radio" name="q1"> publica o site na internet</label>
+<label><input type="radio" name="q1"> vigia os arquivos e recompila a cada salvamento</label>
+<label><input type="radio" name="q1"> gera a pasta <code>.next</code> com o resultado otimizado</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. A Ana salvou o arquivo e a tela não mudou. Onde ela
+olha primeiro?</p>
+<label><input type="radio" name="q2"> no código do <code>layout.jsx</code>, linha por linha</label>
+<label><input type="radio" name="q2"> no terminal: se não houve <code>✓ Compiled</code>, o salvamento não chegou</label>
+<label><input type="radio" name="q2"> na pasta <code>node_modules</code>, em busca de erro</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">3. Qual endereço a Ana usa para abrir o app no celular,
+no mesmo Wi-Fi?</p>
+<label><input type="radio" name="q3"> <code>http://localhost:3000</code></label>
+<label><input type="radio" name="q3"> <code>http://padaria.com</code></label>
+<label><input type="radio" name="q3"> o da linha <code>Network</code>, <code>http://192.0.2.10:3000</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Rodar o app é ligar o servidor de desenvolvimento: um programa que fica de plantão, compila o JSX e
+devolve HTML pronto. Você não abre arquivos, abre endereços — <code>localhost</code> na porta
+<code>3000</code> por padrão, ou o endereço da linha <code>Network</code> quando quer ver no celular. O
+comando é <code>npm run dev</code>, e o bloco que ele imprime se lê nesta ordem: versão,
+<code>Local</code>, <code>Network</code>, <code>Ready</code> e, a cada acesso, uma linha de
+<code>GET</code> com o código da resposta. Com o servidor de pé, o ciclo é editar, salvar e olhar: o
+Fast Refresh recompila sozinho, e não existe reiniciar. Pasta nova dentro de <code>app</code> vira rota
+na hora, e a tabela de rotas é o índice onde você confere isso. O HTML que chega ao navegador é o
+layout embrulhando a página, com o texto já montado. Quando o terminal fica vermelho, leia a primeira
+linha da mensagem: ela diz o que faltou, e o conserto costuma ser local. Porta ocupada se resolve com
+<code>Ctrl+C</code> ou com <code>-p 3001</code>; cache velho, com <code>rm -rf .next</code>; mudança no
+<code>next.config.js</code>, com reiniciar. E <code>dev</code>, <code>build</code> e <code>start</code>
+são três momentos diferentes do mesmo projeto. Na próxima aula, o JavaScript que o Next exige começa a
+aparecer: variáveis e tipos, com os preços da padaria.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

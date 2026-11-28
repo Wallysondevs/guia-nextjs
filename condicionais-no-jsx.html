@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Condicionais no JSX | Guia Next.js</title>
+<meta name="description" content="Condicionais no JSX: ternário, o operador &amp;&amp; e o if antes do return para mostrar Esgotado, lista vazia e produto não encontrado na padaria da Ana.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Condicionais no <span class="hl">JSX</span></h1>
+<p class="intro">A Ana já sabe montar a etiqueta de um pão e repetir essa etiqueta com o <code>map</code>.
+Agora a padaria precisa de uma coisa que o HTML puro nunca soube fazer: <em>decidir</em>. Se o pão acabou,
+a tela diz “Esgotado”; se a sacola está vazia, a tela diz “A sacola está vazia”; se o produto não existe
+naquele endereço, a tela diz “Produto não encontrado”. Nesta aula a Ana aprende as três formas de decidir
+dentro do JSX — o ternário, o <code>&amp;&amp;</code> e o <code>if</code> antes do <code>return</code> — e,
+principalmente, aprende a reconhecer o dia em que um simples <code>0</code> aparece sozinho no meio da
+página.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que a tela precisa saber decidir o que mostrar, e não só o que escrever.</li>
+  <li>Como ler e escrever o ternário <code>condição ? um : outro</code> sem se perder nos dois pontos.</li>
+  <li>Por que o <code>&amp;&amp;</code> funciona na maioria das vezes e falha justamente com o zero.</li>
+  <li>Como mostrar “nada” quando não há nada para mostrar, usando <code>null</code>.</li>
+  <li>Quando três ou mais casos pedem um <code>if</code> antes do <code>return</code>.</li>
+  <li>Como testar as duas pontas de cada condição, e não só o caso feliz.</li>
+</ul>
+</div>
+
+<h2>1. A tela precisa decidir</h2>
+<p>Até aqui, tudo o que a Ana escreveu no JSX acontecia sempre do mesmo jeito: o título aparecia, a lista
+aparecia, o preço aparecia. O HTML nasce assim — é uma folha escrita à mão, e o que está escrito está na
+tela, mesmo quando não faz sentido. Só que a padaria muda: às seis da manhã há pão de sobra, às onze o pão
+francês acabou, e uma sacola de compras pode estar cheia ou vazia. Se a página não souber escolher, ela vai
+mentir para o cliente: vai oferecer um pão que não existe.</p>
+<p>No Next.js, quem decide é o componente. Ele é uma função que roda antes de o HTML sair; dentro dela você
+pode olhar os dados e devolver uma árvore de elementos diferente para cada situação. Não existe “esconder
+com CSS” nem “apagar depois com JavaScript”: a decisão acontece no momento em que o HTML é montado, e o
+navegador recebe apenas o resultado final. É por isso que esse assunto se chama <strong>renderização
+condicional</strong>.</p>
+<p>A ideia é sempre a mesma, em qualquer linguagem: olhe um valor, escolha um caminho. O que muda é a
+roupa. Dentro do JSX você não pode escrever um <code>if</code> no meio das etiquetas, porque as chaves
+<code>{ }</code> ali dentro esperam uma <em>expressão</em> — algo que devolve um valor — e o
+<code>if</code> é uma <em>instrução</em>, que não devolve nada. Essa é a razão técnica de existirem o
+ternário e o <code>&amp;&amp;</code>: os dois são expressões, os dois cabem entre chaves.</p>
+<p>Antes de seguir, uma promessa que vale para a aula inteira: nenhuma das três formas é “a certa”. Cada uma
+tem um lugar onde fica mais legível. O que se cobra de você não é decorar a sintaxe, e sim reconhecer a
+situação e escolher a forma que o próximo leitor do código entende em dois segundos.</p>
+
+<h2>2. O ternário: dois caminhos, uma escolha</h2>
+<p>O ternário é o jeito mais curto de dizer “se isto, então aquilo; senão, aquilo outro”. Ele tem três
+pedaços e dois sinais: a condição, o ponto de interrogação e os dois pontos. Leia em voz alta como uma
+pergunta: “o estoque é maior que zero? <em>então</em> mostra o aviso, <em>senão</em> mostra
+esgotado”.</p>
+<pre class="term">const aviso = estoque &gt; 0 ? "Restam " + estoque + " unidades" : "Esgotado hoje";
+</pre>
+<p>Fora do JSX, o ternário devolve um texto que você guarda numa variável. Dentro do JSX, ele devolve uma
+etiqueta inteira e o React coloca essa etiqueta na árvore. Repare que os dois lados precisam ser do mesmo
+tipo de coisa: os dois textos, ou as duas etiquetas, ou as duas listas. Misturar um texto de um lado e uma
+lista do outro funciona, mas costuma ser sinal de que a decisão deveria estar em outro lugar.</p>
+
+<dl class="anatomy">
+<dt>estoque &gt; 0</dt>
+<dd>A condição: qualquer expressão que resulte em verdadeiro ou falso. Aqui é uma comparação; poderia ser
+<code>sacola.length</code>, <code>produto</code> ou <code>pago</code>.</dd>
+<dt>?</dt>
+<dd>O “então”. Tudo o que vem depois dele é o caminho escolhido quando a condição é verdadeira.</dd>
+<dt>:</dt>
+<dd>O “senão”. Separa o primeiro caminho do segundo. É o sinal que mais se esquece, e o erro que o
+compilador aponta quando isso acontece fala de “unexpected token”.</dd>
+<dt>“Esgotado hoje”</dt>
+<dd>O segundo caminho. Não pode faltar: o ternário sempre devolve <em>alguma</em> coisa. Se não houver o
+que mostrar, escreva <code>null</code> nesse lugar.</dd>
+<dt>{ }</dt>
+<dd>As chaves que levam a expressão para dentro do JSX. Sem elas, o ternário seria texto na tela, e o
+cliente leria a pergunta em vez da resposta.</dd>
+</dl>
+
+<p>O erro clássico do começo é inverter os lados. O código compila, a página abre, e a padaria anuncia
+“Esgotado” com a prateleira cheia. Nenhum aviso vermelho aparece, porque do ponto de vista da máquina está
+tudo certo: você pediu isso. Por isso, ao escrever um ternário, vale a pena ler a frase em voz alta com os
+dados reais na frente, como quem confere uma etiqueta de preço antes de colar no vidro.</p>
+
+<h2>3. O <code>&amp;&amp;</code> e o zero que estraga tudo</h2>
+<p>Quando um dos caminhos é “não mostrar nada”, existe um atalho: o operador <code>&amp;&amp;</code>. Ele
+funciona em JavaScript de um jeito curioso: devolve o primeiro valor <em>falso</em> que encontrar ou,
+se todos forem verdadeiros, devolve o último. Em JSX isso vira “mostre a etiqueta da direita apenas se a
+esquerda for verdadeira”. Na prática, você escreve <code>{estoque &amp;&amp; &lt;p&gt;…&lt;/p&gt;}</code> e
+o parágrafo só aparece quando há estoque.</p>
+<p>O problema está justamente na lista de valores falsos. Em JavaScript, seis coisas são falsas:
+<code>false</code>, <code>0</code>, <code>""</code> (texto vazio), <code>null</code>,
+<code>undefined</code> e <code>NaN</code>. Quando o lado esquerdo é <code>false</code>, <code>null</code> ou
+<code>undefined</code>, o React entende “nada para desenhar” e a tela fica limpa. Mas quando o lado esquerdo
+é o número <code>0</code> ou o texto vazio, o JavaScript devolve <em>esse valor</em>, e o React desenha o
+zero como se fosse conteúdo. É assim que surge um “0” solto no meio da página, que ninguém escreveu e que
+ninguém consegue encontrar no código.</p>
+<p>Rode a caixa abaixo com atenção. Ela tem um estoque zerado e usa <code>&amp;&amp;</code>. O painel mostra
+o HTML que o servidor mandou, e lá está o zero, sozinho, sem etiqueta em volta.</p>
+
+<div class="trynext" data-goal="texto:Esgotado hoje">
+  <p class="try-task">O painel mostra um <code>0</code> solto no lugar do aviso de estoque. Troque o
+  <code>&amp;&amp;</code> por um ternário: quando o estoque for maior que zero, mostre “Restam 0 unidades”;
+  quando for zero, mostre “Esgotado hoje”. Rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const estoque = 0;
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Pão francês&lt;/h1&gt;
+      {estoque &amp;&amp; &lt;p&gt;Restam {estoque} unidades&lt;/p&gt;}
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out"></pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const estoque = 0;
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Pão francês&lt;/h1&gt;
+      {estoque &gt; 0 ? &lt;p&gt;Restam {estoque} unidades&lt;/p&gt; : &lt;p&gt;Esgotado hoje&lt;/p&gt;}
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Depois de ver o painel, a regra fica fácil de lembrar: <strong>nunca use <code>&amp;&amp;</code> com um
+número</strong>. Se a condição é uma quantidade, compare — <code>estoque &gt; 0</code> — e o lado esquerdo
+passa a ser verdadeiro ou falso de verdade. Se o valor é um texto que pode vir vazio, compare com
+<code>!== ""</code> ou use o ternário com <code>null</code>.</p>
+
+<h2>4. Quando não há nada para mostrar</h2>
+<p>Há uma diferença entre “não mostrar nada” e “mostrar que não há nada”. A primeira é silêncio: um espaço
+que simplesmente não existe. A segunda é informação: a sacola vazia precisa dizer que está vazia, senão o
+cliente pensa que a página quebrou. O React aceita os dois caminhos: <code>null</code> é o “nada oficial”
+dele, e um parágrafo explicando também serve.</p>
+<p>O <code>null</code> é útil quando a etiqueta já aparece em outro lugar, ou quando a ausência é
+autoexplicativa. Já o texto de apoio é melhor quando o leitor precisa saber o que fazer depois — “sua sacola
+está vazia, escolha um pão no cardápio”. Note que <code>null</code> devolvido pela função inteira é
+diferente de <code>null</code> dentro de um ternário: devolver <code>null</code> no componente faz o Next
+reclamar que a página não retornou nada, porque toda página precisa de uma tela.</p>
+<p>A caixa abaixo tem uma sacola sem itens. O código usa <code>&amp;&amp;</code> com a contagem, e o
+resultado é o silêncio: nenhuma palavra, nenhum aviso. O cliente vê um título e nada embaixo.</p>
+
+<div class="trynext" data-goal="texto:A sacola está vazia">
+  <p class="try-task">A sacola está vazia e o painel mostra só o título. Faça a página dizer “A sacola está
+  vazia” quando não houver itens, mantendo a lista quando houver. Use o ternário com os dois caminhos.</p>
+<pre class="jsx">// app/page.jsx
+const sacola = [];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Sacola da Ana&lt;/h1&gt;
+      {sacola.length &gt; 0 &amp;&amp; (
+        &lt;ul&gt;
+          {sacola.map((item) =&gt; &lt;li key={item.id}&gt;{item.nome}&lt;/li&gt;)}
+        &lt;/ul&gt;
+      )}
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out"></pre>
+<pre class="solucao">// app/page.jsx
+const sacola = [];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Sacola da Ana&lt;/h1&gt;
+      {sacola.length &gt; 0 ? (
+        &lt;ul&gt;
+          {sacola.map((item) =&gt; &lt;li key={item.id}&gt;{item.nome}&lt;/li&gt;)}
+        &lt;/ul&gt;
+      ) : (
+        &lt;p&gt;A sacola está vazia&lt;/p&gt;
+      )}
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare no formato: quando cada caminho é uma etiqueta grande, vale a pena quebrar a linha e usar
+parênteses em volta de cada lado. O parêntese não muda o resultado; ele só avisa ao leitor (e ao editor, que
+indenta sozinho) que a etiqueta continua na linha seguinte. Ternário espremido em uma linha só fica bom
+quando os dois lados são curtos.</p>
+<p>E se a sacola tiver itens? A caixa não demonstra, mas o caminho é o mesmo: a lista aparece no lugar do
+aviso. Trocar o array por um item de verdade e rodar de novo é a melhor forma de conferir as duas
+pontas.</p>
+
+<h2>5. Três caminhos ou mais</h2>
+<p>O ternário decide entre dois. Quando a regra tem três casos, você tem duas opções honestas: encadear
+ternários ou trocar por um <code>if</code> antes do <code>return</code>. Encadear é aceitável quando cada
+caso é uma frase curta e a ordem é óbvia — é o caso do aviso de estoque da padaria, que tem “esgotado”,
+“últimas unidades” e “disponível”.</p>
+<p>A leitura de um ternário encadeado é de cima para baixo: a primeira condição verdadeira vence, e as
+seguintes nem são avaliadas. Isso significa que a ordem é parte da regra. Se você testar “estoque menor que
+três” antes de “estoque igual a zero”, o pão esgotado vai cair na faixa de “últimas unidades” e a padaria
+vai anunciar pão que não tem.</p>
+
+<div class="trynext" data-goal="texto:Últimas unidades">
+  <p class="try-task">O estoque é 2, mas o painel diz apenas “Disponível”. Acrescente os outros dois casos:
+  zero vira “Esgotado”, de um a três vira “Últimas unidades” e o resto continua “Disponível”. Rode e veja o
+  aviso certo aparecer.</p>
+<pre class="jsx">// app/page.jsx
+const estoque = 2;
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Pão de queijo&lt;/h1&gt;
+      {estoque &gt; 0 &amp;&amp; &lt;p&gt;Disponível&lt;/p&gt;}
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out"></pre>
+<pre class="solucao">// app/page.jsx
+const estoque = 2;
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Pão de queijo&lt;/h1&gt;
+      {estoque === 0 ? (
+        &lt;p&gt;Esgotado&lt;/p&gt;
+      ) : estoque &lt;= 3 ? (
+        &lt;p&gt;Últimas unidades&lt;/p&gt;
+      ) : (
+        &lt;p&gt;Disponível&lt;/p&gt;
+      )}
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Se a lista de casos passar de três, pare: o código já não é mais uma condição, é uma tabela. Nesse
+momento você tem duas saídas melhores. A primeira é um <code>if</code> antes do <code>return</code>, que você
+vê na seção seguinte. A segunda é um objeto que liga cada valor ao seu texto — por exemplo
+<code>const rotulos = { esgotado: "Esgotado", ultimas: "Últimas unidades" }</code> e depois
+<code>{rotulos[situacao]}</code>. A regra prática é: até dois casos, ternário; três casos com frases curtas,
+ternário encadeado; quatro ou mais, tabela ou <code>if</code>.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Forma</th><th>Serve para</th><th>Cuidado</th></tr></thead>
+<tbody>
+<tr><td><code>cond ? a : b</code></td><td>dois caminhos, os dois com conteúdo</td><td>inverter os lados sem perceber</td></tr>
+<tr><td><code>cond &amp;&amp; a</code></td><td>mostrar ou não mostrar nada</td><td>condição numérica: o <code>0</code> aparece na tela</td></tr>
+<tr><td><code>if</code> + <code>return</code></td><td>três ou mais casos, ou saída antecipada</td><td>dois <code>return</code> no mesmo componente confundem quem lê</td></tr>
+<tr><td><code>null</code></td><td>não mostrar nada de propósito</td><td>devolver <code>null</code> no componente inteiro quebra a página</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. O <code>if</code> antes do <code>return</code></h2>
+<p>Dentro das chaves não cabe um <code>if</code>, mas em volta do <code>return</code> cabe tudo. É isso que
+faz o padrão da “saída antecipada”: você testa o caso ruim primeiro, devolve a tela daquele caso e encerra a
+função ali; o resto do componente só é lido quando o caso bom acontece. O código fica em degraus, e cada
+degrau é uma situação possível.</p>
+<p>Esse padrão é o preferido quando a página depende de um dado que pode não existir. Na padaria, o endereço
+<code>/produtos/9</code> promete um produto com o id 9. Se ninguém cadastrou esse id, não há o que mostrar:
+não é um erro do Next, é um endereço que existe e um dado que não. A resposta certa é uma tela dizendo
+“Produto não encontrado”, com o código HTTP apropriado — assunto de outra aula.</p>
+<p>A caixa abaixo abre no endereço <code>/produtos/9</code>, e não existe produto 9. O componente usa um
+ternário curto que devolve a palavra “Produto” e segue em frente. Funciona, mas não avisa nada ao cliente.
+Sua tarefa é trocar por uma saída antecipada que devolva o aviso completo.</p>
+
+<div class="trynext" data-goal="texto:Produto não encontrado;;rota:/produtos/[id]" data-rota="/produtos/9">
+  <p class="try-task">O endereço <code>/produtos/9</code> não tem produto cadastrado, e a página mostra só
+  “Produto”. Antes do <code>return</code> final, teste se o produto existe e devolva
+  <code>&lt;h1&gt;Produto não encontrado&lt;/h1&gt;</code> quando não existir.</p>
+<pre class="jsx">// app/produtos/[id]/page.jsx
+const produtos = [
+  { id: "7", nome: "Pão de queijo" },
+  { id: "8", nome: "Sonho de creme" }
+];
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const produto = produtos.find((p) =&gt; p.id === id);
+  return &lt;h1&gt;{produto ? produto.nome : "Produto"}&lt;/h1&gt;;
+}</pre>
+<pre class="out"></pre>
+<pre class="solucao">// app/produtos/[id]/page.jsx
+const produtos = [
+  { id: "7", nome: "Pão de queijo" },
+  { id: "8", nome: "Sonho de creme" }
+];
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const produto = produtos.find((p) =&gt; p.id === id);
+
+  if (!produto) {
+    return &lt;h1&gt;Produto não encontrado&lt;/h1&gt;;
+  }
+
+  return &lt;h1&gt;{produto.nome}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Leia o painel de cima para baixo: primeiro a tabela de rotas, com <code>/produtos/[id]</code> listado como
+dinâmica, depois o HTML do endereço aberto. O <code>if</code> não aparece no HTML — ele já aconteceu antes.
+O navegador recebe só a etiqueta final. Essa é a mesma mecânica de todas as decisões desta aula: o servidor
+pensa, o navegador recebe o resultado.</p>
+<p>Uma observação sobre o <code>find</code>: ele devolve <code>undefined</code> quando não acha. Por isso o
+teste é <code>if (!produto)</code>, que em JavaScript quer dizer “se não houver produto”. Se você escrever
+<code>if (produto)</code>, o código faz o contrário: mostra “não encontrado” quando o produto existe.</p>
+
+<h2>7. Escolhendo a etiqueta, não só o texto</h2>
+<p>Até agora as decisões trocaram texto. Mas o ternário pode devolver etiquetas diferentes: um
+<code>&lt;p&gt;</code> de um lado, uma <code>&lt;ul&gt;</code> do outro, um <code>&lt;button&gt;</code> de um
+lado e um <code>&lt;span&gt;</code> do outro. Isso abre um mundo: a mesma página pode ter uma tabela para
+quem tem muitos itens e uma lista curta para quem tem poucos.</p>
+<p>Há duas regras de sanidade. A primeira: os dois caminhos devem produzir algo <em>visualmente
+equivalente</em> no mesmo lugar da página; trocar um item de lista por uma seção inteira muda o layout e
+assusta. A segunda: cada etiqueta devolvida precisa da sua <code>key</code> quando vem de um
+<code>map</code> — a decisão não muda a regra das listas.</p>
+<p>Quando o bloco escolhido é grande, o componente fica ilegível com tudo dentro do <code>return</code>. A
+saída é extrair: escreva um componente <code>AvisoDeEstoque</code> que recebe <code>estoque</code> e devolve
+só o parágrafo certo. Aí a página volta a ter uma linha: <code>&lt;AvisoDeEstoque estoque={estoque}
+/&gt;</code>. Componentes pequenos são a forma mais antiga e mais eficaz de manter condicional legível.</p>
+<p>Outro uso comum é a etiqueta vazia. Quando não há nada para mostrar, devolver <code>null</code> é
+melhor do que devolver uma <code>&lt;div&gt;</code> vazia: a div ocupa espaço, aparece no inspetor do
+navegador e, em páginas com muitos itens, cria centenas de nós inúteis. O <code>null</code> desaparece de
+verdade.</p>
+
+<h2>8. Os tropeços de toda semana</h2>
+<p>Os erros desta aula têm uma característica em comum: quase nunca aparecem em vermelho. Eles produzem uma
+tela que abre, responde 200 e mente. Por isso vale conhecer os três mais comuns pelo sintoma, e não pelo
+código.</p>
+<div class="cenario">
+<p class="cen-titulo">“Tem um 0 sozinho na página”</p>
+<p>A Ana viu um zero entre o título e o rodapé e procurou no código a palavra <code>0</code>: não achou nada
+suspeito. O zero não foi escrito por ninguém — ele é o valor devolvido por
+<code>{estoque &amp;&amp; …}</code> quando o estoque vale zero. O conserto é comparar antes:
+<code>{estoque &gt; 0 &amp;&amp; …}</code>, ou trocar por um ternário.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“O aviso saiu trocado”</p>
+<p>A prateleira estava cheia e a página dizia “Esgotado”. Nenhum erro no console, nenhum aviso no terminal:
+o ternário tinha os lados invertidos. Nesse tipo de erro, o código está cumprindo o que foi pedido. A
+conferência é ler a condição com o dado real: “3 &gt; 0 é verdadeiro, então o caminho escolhido é o
+primeiro”. Se o primeiro caminho é o aviso de esgotado, o problema é a ordem.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“A página ficou em branco depois do if”</p>
+<p>O <code>if</code> devolveu <code>null</code> e o Next avisou que a página não retornou nada, ou o
+componente parou no meio sem chegar ao <code>return</code> final. Lembre-se: <code>if</code> sem
+<code>return</code> só executa um bloco; ele não decide o que a função devolve. Se você quer sair da função,
+precisa do <code>return</code> dentro do <code>if</code>.</p>
+</div>
+
+<h2>9. Testando as duas pontas</h2>
+<p>Uma condição tem sempre dois lados, e a maioria dos bugs mora no lado que ninguém abriu. O hábito mais
+barato é este: depois de escrever uma condicional, troque o dado de entrada e olhe a tela de novo. Nas
+caixas desta aula, trocar a constante e apertar <strong>Rodar</strong> faz esse trabalho em um segundo.</p>
+<p>No projeto de verdade, o mesmo teste aparece no terminal. Cada visita à página imprime uma linha com o
+método, o caminho e o código de resposta. O <code>200</code> quer dizer “a página respondeu”; ele não quer
+dizer “a página respondeu a coisa certa”. Quem garante o conteúdo é você, olhando.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Ready in 1.2s
+ GET /produtos/7 200 in 54ms
+ GET /produtos/9 200 in 31ms
+</pre>
+<p>As duas linhas acima são o retrato do problema: os dois endereços respondem <code>200</code>. Um mostra o
+pão de queijo, o outro deveria mostrar “Produto não encontrado”. Se a Ana tivesse testado só o 7 — o caso
+feliz —, teria publicado uma página que parece pronta e quebra na mão do cliente.</p>
+<p>Para os casos que dependem de texto, uma conferência rápida no terminal também resolve. O comando abaixo
+mostra o que cada valor falso devolve quando é o lado esquerdo de um <code>&amp;&amp;</code>; é a tabela da
+seção 3 em forma de prova:</p>
+<pre class="term">$ node -e "console.log(0 &amp;&amp; 'Restam', '|', '' &amp;&amp; 'Restam', '|', null &amp;&amp; 'Restam')"
+0 |  | null
+</pre>
+<p>O primeiro valor impresso é o zero: ele passou adiante, como ameaçava. O segundo é vazio, porque o texto
+vazio não aparece na tela. O terceiro é <code>null</code>, que o React simplesmente ignora. Guarde a
+diferença: <code>0</code> e <code>""</code> desenham; <code>null</code> e <code>undefined</code> não.</p>
+
+<h2>10. Um padrão para o resto do guia</h2>
+<p>Daqui para a frente, toda tela do guia vai ter alguma decisão. Um jeito de não se perder é decidir
+<em>antes de escrever</em>, com três perguntas na ordem: os dois caminhos têm conteúdo? A condição é um
+número que pode valer zero? Existem três ou mais casos? As respostas levam ao ternário, ao
+<code>&amp;&amp;</code> com comparação e ao <code>if</code> ou à tabela.</p>
+<p>Vale também combinar com você mesmo um limite de aninhamento. Um ternário dentro de outro é o máximo que
+a maioria das pessoas lê sem parar. No terceiro nível, extraia um componente ou uma função que devolva o
+texto — o JSX fica raso e o teste fica fácil.</p>
+<p>Por último, uma ligação com a próxima aula. Condição decide o que aparece; interação decide <em>quando</em>
+muda. Até aqui, o valor de <code>estoque</code> era uma constante e a página só mudava se alguém editava o
+arquivo. Na aula de eventos, a Ana vai fazer o cliente clicar e a tela decidir de novo — e aí a condicional
+que ela escreveu hoje passa a valer ouro.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o ternário do aviso</p>
+<div class="ex-code">{"{"}estoque &gt; 0 <input data-answer="?"> &lt;p&gt;Restam {estoque} unidades&lt;/p&gt; <input data-answer=":"> &lt;p&gt;Esgotado hoje&lt;/p&gt;{"}"}</div>
+<p class="ex-dica">Dica: o primeiro sinal pergunta “então”, o segundo separa o “senão”. São dois caracteres,
+um em cada campo, e o segundo é o que mais se esquece.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O estoque vale <code>0</code> e a página mostra um
+<code>0</code> solto. Qual é a causa?</p>
+<label><input type="radio" name="q1"> o React não sabe desenhar o número zero</label>
+<label><input type="radio" name="q1"> <code>{estoque &amp;&amp; …}</code>: o zero é falso, então o
+<code>&amp;&amp;</code> devolve o próprio zero</label>
+<label><input type="radio" name="q1"> falta a prop <code>key</code> na lista</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Quando é melhor usar um <code>if</code> antes do
+<code>return</code>?</p>
+<label><input type="radio" name="q2"> quando há exatamente dois caminhos curtos</label>
+<label><input type="radio" name="q2"> nunca: o JSX não aceita <code>if</code></label>
+<label><input type="radio" name="q2"> quando há três ou mais casos, ou quando falta um dado para desenhar a
+página</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que o React faz com <code>{sacola.length &gt; 0 ?
+&lt;ul&gt;…&lt;/ul&gt; : null}</code> quando a sacola está vazia?</p>
+<label><input type="radio" name="q3"> não desenha nada, e nenhuma etiqueta vazia fica na página</label>
+<label><input type="radio" name="q3"> desenha uma <code>&lt;div&gt;</code> vazia no lugar</label>
+<label><input type="radio" name="q3"> escreve a palavra <code>null</code> na tela</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Condicional no JSX é escolher uma etiqueta antes de o HTML sair, e as três formas cabem entre chaves
+porque são expressões. O ternário <code>condição ? um : outro</code> decide entre dois caminhos e sempre
+devolve alguma coisa — se não houver o que mostrar, use <code>null</code>. O <code>&amp;&amp;</code> serve
+para mostrar ou não mostrar, mas só com condições de verdade: com <code>0</code> ou texto vazio ele devolve
+o valor e a tela ganha um zero órfão. Três casos ou mais pedem <code>if</code> antes do
+<code>return</code> — a saída antecipada — ou uma tabela de rótulos. E, em todas as formas, a conferência é a
+mesma: abrir as duas pontas da condição, no terminal e na tela. Na próxima aula, o valor que hoje é
+constante passa a mudar com um clique.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+<script src="assets/site.js"></script>
+</body>
+</html>

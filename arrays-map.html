@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arrays e map | Guia Next.js</title>
+<meta name="description" content="Arrays e map no Next.js para quem nunca programou: listas, índices, length, map no JSX, a prop key, filter encadeado e os erros comuns na padaria da Ana.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Arrays e <span class="hl">map</span></h1>
+<p class="intro">A Ana já sabe descrever um pão com um objeto: nome, preço, estoque. Mas o catálogo da
+padaria não tem um produto, tem trinta — e uma linha de código por etiqueta não escala. Nesta aula ela
+conhece o <strong>array</strong>, a lista que guarda vários valores numa variável só, e o <code>map</code>,
+o método que transforma cada item da lista numa etiqueta de JSX. No caminho descobre por que a lista de
+textos saía colada na tela, para que serve a prop <code>key</code> e como filtrar a vitrine.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um array, como ler um item por índice e por que a contagem começa em zero.</li>
+  <li>Como contar os itens com <code>length</code> e acrescentar um com <code>push</code>.</li>
+  <li>Como guardar objetos dentro de uma lista — o catálogo da padaria.</li>
+  <li>O que o <code>map</code> faz, o que ele devolve e por que não altera a lista original.</li>
+  <li>Como usar <code>map</code> dentro do JSX e para que serve a prop <code>key</code>.</li>
+  <li>Como encadear <code>filter</code> e <code>map</code>, e onde isso aparece no Next.js.</li>
+</ul>
+</div>
+
+<h2>1. A comanda do balcão é uma lista</h2>
+<p>Na padaria, a comanda do balcão é uma tira de papel com os pedidos na ordem em que chegaram: pão francês,
+pão de queijo, café. A ordem importa — quem pediu primeiro deve ser atendido primeiro —, e cada linha tem um
+lugar. Um <strong>array</strong> (em português, lista) funciona exatamente assim: guarda vários valores dentro
+de uma variável só, na ordem em que você escreveu, e cada valor tem uma posição.</p>
+<p>Até agora a Ana guardava um valor por variável: <code>const produto1 = "Pão francês";</code>,
+<code>const produto2 = "Pão de queijo";</code>. Com dois produtos funciona; com trinta, vira uma parede de
+nomes e trinta linhas quase iguais. A lista junta os trinta valores num lugar só, com um nome só.</p>
+<p>A escrita é curta. Os colchetes abrem e fecham a lista; dentro deles vão os valores, separados por
+vírgula:</p>
+<p><code>const cardapio = ["Pão francês", "Pão de queijo", "Café"];</code></p>
+<p>Leia da esquerda para a direita. <code>const</code> declara uma variável, <code>cardapio</code> é o nome
+dela, o <code>=</code> diz que ela recebe o que vem depois, e os colchetes <code>[ ]</code> são a lista.
+Cada item é um valor: aqui, três textos entre aspas. Se fossem preços, iriam sem aspas:
+<code>const precos = [0.75, 3.5, 2.5];</code>.</p>
+<p>Para pegar um item, você escreve o nome da lista e, entre colchetes, a posição. Só que a posição não é a
+que você conta no dedo. O JavaScript começa a contar do zero: o primeiro item está no índice
+<code>0</code>. Então <code>cardapio[0]</code> devolve <code>"Pão francês"</code>,
+<code>cardapio[1]</code> devolve <code>"Pão de queijo"</code> e <code>cardapio[2]</code> devolve
+<code>"Café"</code>. Vale repetir até virar reflexo: o primeiro é zero, o segundo é um, o terceiro é
+dois.</p>
+<p>Se você pedir uma posição que não existe, o JavaScript não quebra a página: devolve
+<code>undefined</code>. <code>cardapio[3]</code> não é erro, é “não tem nada aqui”. O React, mais adiante,
+simplesmente não desenha o que é <code>undefined</code> — e é por isso que uma lista de três itens às vezes
+aparece com dois na tela.</p>
+
+<h2>2. A anatomia de um array</h2>
+<p>Antes de percorrer a lista, vale olhar as peças separadas. O array abaixo é o mesmo da seção anterior,
+escrito em uma linha só, e cada pedaço tem um nome e uma função.</p>
+<dl class="anatomy">
+<dt>const cardapio</dt>
+<dd>A variável que segura a lista inteira. O nome é escolha sua; <code>cardapio</code> descreve bem o
+conteúdo, e o valor guardado é um array.</dd>
+<dt>[ e ]</dt>
+<dd>Os colchetes delimitam a lista. Tudo que está entre eles são os itens, na ordem em que aparecem.</dd>
+<dt>"Pão francês"</dt>
+<dd>Um item, também chamado de elemento. Texto vai entre aspas; número vai sem aspas; objeto vai entre
+chaves, como você viu na aula passada.</dd>
+<dt>, (vírgula)</dt>
+<dd>Separa um item do próximo. Sem a vírgula, o JavaScript entende que dois itens são um só e reclama de
+sintaxe na linha.</dd>
+<dt>cardapio[0]</dt>
+<dd>O item da posição zero, o primeiro da lista. O número entre colchetes é o índice, e ele começa em
+zero.</dd>
+<dt>cardapio.length</dt>
+<dd>A quantidade de itens. É uma propriedade, não uma função: escreve-se sem parênteses. No exemplo, vale
+<code>3</code>.</dd>
+</dl>
+<p>Repare no último item da anatomia: <code>length</code> não leva parênteses.
+<code>cardapio.length()</code> é erro, porque <code>length</code> é um número guardado na lista, e não uma
+função que você chama. Confunde porque quase todo o resto usa parênteses — <code>map</code>,
+<code>filter</code>, <code>push</code> — e o comprimento não.</p>
+<p>Como <code>length</code> acompanha a lista, ele é o jeito seguro de chegar ao último item:
+<code>cardapio[cardapio.length - 1]</code>. Se a lista tem três itens, os índices são 0, 1 e 2, então o
+último é o comprimento menos um. Escrever <code>cardapio[2]</code> funciona hoje e quebra amanhã, quando a
+Ana acrescentar a broa de milho.</p>
+<p>Uma lista vazia é <code>[]</code>, e o comprimento dela é <code>0</code>. A vitrine de uma padaria
+recém-aberta começa vazia, e um <code>map</code> numa lista vazia devolve outra lista vazia: a tela fica em
+branco, sem erro e sem aviso.</p>
+
+<h2>3. Ler, contar e acrescentar no terminal</h2>
+<p>O terminal com o <code>node</code> aberto é o laboratório mais rápido para array: você digita, ele
+responde, nada é publicado. Digite <code>node</code> sem argumento para entrar no REPL, o ambiente que lê
+uma linha de cada vez.</p>
+<pre class="term">$ node
+Welcome to Node.js v22.11.0.
+Type ".help" for more information.
+> const cardapio = ["Pão francês", "Pão de queijo", "Café"];
+undefined
+> cardapio[0]
+'Pão francês'
+> cardapio[1]
+'Pão de queijo'
+> cardapio.length
+3
+> cardapio[3]
+undefined
+> cardapio.push("Broa de milho")
+4
+> cardapio.join(" | ")
+'Pão francês | Pão de queijo | Café | Broa de milho'
+</pre>
+<p>Leia as respostas com calma, porque cada uma ensina uma regra. A primeira linha depois da declaração,
+<code>undefined</code>, não é erro: o REPL avisa que uma declaração com <code>const</code> não produz valor
+para mostrar. As aspas simples em volta de <code>'Pão francês'</code> aparecem porque o REPL marca assim o
+que é texto; números sairiam sem aspas.</p>
+<p><code>cardapio.length</code> devolveu <code>3</code>, contando os três itens que você escreveu. Já
+<code>cardapio[3]</code> devolveu <code>undefined</code>, e não uma mensagem de erro, porque a posição 3 não
+existe: a lista vai de 0 a 2. Guarde essa diferença, ela explica muita tela vazia. E
+<code>push("Broa de milho")</code> devolveu <code>4</code>: o <code>push</code> acrescenta o item no fim e
+devolve o novo comprimento, não a lista.</p>
+<p>O <code>join(" | ")</code> fez o caminho contrário: pegou os quatro itens e devolveu um texto só, com o
+separador escolhido. É o que aconteceu na aula passada quando a lista de textos apareceu colada — o React
+junta tudo sem separador nenhum. Saber disso é metade do motivo pelo qual o <code>map</code> existe.</p>
+<p>Por último, uma diferença que vai importar daqui a pouco: <code>map</code> e <code>filter</code> devolvem
+uma lista <em>nova</em> e deixam a original intacta; <code>push</code> altera a lista que já existe. No
+React, só a primeira combina com a tela atualizando.</p>
+
+<h2>4. O catálogo: objetos dentro de uma lista</h2>
+<p>Um array de textos resolve o cardápio, mas não resolve o catálogo. O catálogo precisa de nome, preço e
+estoque de cada produto, e você já sabe que isso é um objeto — a ficha com etiquetas da aula anterior. A
+forma natural de juntar as duas ideias é uma lista de objetos: vários produtos, cada um com seus campos.</p>
+<p><code>const produtos = [ { id: 1, nome: "Pão francês", preco: 0.75 }, { id: 2, nome: "Pão de queijo",
+preco: 3.5 }, { id: 3, nome: "Café", preco: 2.5 } ];</code></p>
+<p>A leitura combina os dois acessos que você já conhece. Primeiro o índice, entre colchetes, escolhe o
+produto; depois o ponto escolhe o campo: <code>produtos[1].nome</code> devolve
+<code>"Pão de queijo"</code>, e <code>produtos[2].preco</code> devolve <code>2.5</code>. A ordem importa:
+<code>produtos.nome[1]</code> está errado, porque <code>produtos</code> é uma lista e não tem campo
+<code>nome</code>; quem tem <code>nome</code> é o objeto que está dentro dela.</p>
+<p>Cada objeto da lista é independente: se a Ana mudar o preço do café, os outros dois ficam como estavam.
+Quando o Next busca produtos no banco, o que volta é exatamente isto — uma lista de objetos, só que escrita
+por outra pessoa.</p>
+<p>No projeto da padaria, o array costuma ficar no topo do arquivo, fora do componente, como no exemplo da
+aula passada. Assim ele é montado uma vez, quando o arquivo carrega, e não a cada desenho da tela. Dentro do
+componente também funciona; a diferença é de organização e de custo, e você vai sentir isso quando a lista
+passar de alguns milhares de itens.</p>
+<p>Repare na vírgula entre um objeto e o outro: dentro do objeto ela separa campos, entre os objetos separa
+produtos. Se você esquecer a do meio, o arquivo nem compila, e a mensagem aponta a linha seguinte.</p>
+
+<h2>5. map: a esteira que transforma cada item</h2>
+<p>Agora o método que dá nome à aula. <code>map</code> é uma função que mora dentro de toda lista. Você
+entrega a ele uma função de transformação, e ele percorre a lista item por item, aplicando essa função em
+cada um. O resultado é uma <strong>lista nova</strong>, do mesmo tamanho, com um resultado para cada item.
+A lista original não é tocada.</p>
+<p>Pense numa esteira: passa um pão, alguém cola uma etiqueta; passa o segundo, mais uma; passa o terceiro,
+idem. No fim são três etiquetas na ordem dos pães. O <code>map</code> é a esteira e a colagem: não escolhe
+itens, não muda a ordem, não descarta nada — transforma cada um e devolve a fila transformada.</p>
+<pre class="term">$ node
+Welcome to Node.js v22.11.0.
+Type ".help" for more information.
+> const cardapio = ["Pão francês", "Pão de queijo", "Café"];
+undefined
+> const etiquetas = cardapio.map((nome) => nome.toUpperCase())
+undefined
+> etiquetas
+[ 'PÃO FRANCÊS', 'PÃO DE QUEIJO', 'CAFÉ' ]
+> cardapio
+[ 'Pão francês', 'Pão de queijo', 'Café' ]
+> const precos = [0.75, 3.5, 2.5]
+undefined
+> precos.map((p) => p * 0.9)
+[ 0.675, 3.15, 2.25 ]
+> precos
+[ 0.75, 3.5, 2.5 ]
+> precos.forEach((p) => p * 2)
+undefined
+</pre>
+<p>A função que o <code>map</code> recebe tem um parâmetro, aqui chamado <code>nome</code>: é o item da vez.
+Na primeira passada, <code>nome</code> vale <code>"Pão francês"</code>; na segunda, <code>"Pão de
+queijo"</code>; na terceira, <code>"Café"</code>. O que a função devolve vira o item correspondente da lista
+nova — por isso <code>etiquetas</code> sai com os três nomes em maiúsculas.</p>
+<p>As duas últimas leituras provam que a original continua inteira: <code>cardapio</code> ainda mostra os
+nomes como você escreveu, e <code>precos</code> continua <code>[0.75, 3.5, 2.5]</code>. Essa é a diferença
+entre <code>map</code> e <code>forEach</code>: o <code>forEach</code> percorre, executa e devolve
+<code>undefined</code>; o <code>map</code> devolve a lista nova. Só o <code>map</code> desenha tela.</p>
+<p>A forma curta <code>(nome) =&gt; nome.toUpperCase()</code> é a arrow function da aula de funções com o
+<code>return</code> escondido: sem chaves, o valor da expressão volta sozinho. Com chaves, você precisa
+escrever <code>return</code> — e é aí que mora o erro mais comum desta aula.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A lista ficou vazia e o console não acusou erro</p>
+<p>Você escreveu <code>produtos.map((p) =&gt; { p.nome })</code>, com chaves, e esqueceu o
+<code>return</code>. A função devolve <code>undefined</code> em todas as passadas, e o <code>map</code> monta
+uma lista de três <code>undefined</code>. O React não desenha <code>undefined</code>, então a tela fica em
+branco — sem mensagem vermelha, sem aviso. O conserto é tirar as chaves, <code>(p) =&gt; p.nome</code>, ou
+escrever <code>return p.nome</code> dentro delas. Lista que desaparece sem erro quase sempre é
+<code>return</code> faltando.</p>
+</div>
+
+<h2>6. Do array para a tela: o map no JSX</h2>
+<p>No JSX, as chaves <code>{ }</code> aceitam uma expressão. Se o resultado for texto ou número, aparece o
+valor; se for uma lista de etiquetas, o React desenha cada uma na ordem; se for uma lista de textos, ele
+junta tudo sem separador — foi o <code>PãoCafé</code> da aula passada. O <code>map</code> resolve o problema
+porque transforma uma lista de textos numa lista de etiquetas.</p>
+<p>O padrão é sempre o mesmo:
+<code>{produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}</code>. As chaves externas dizem
+“aqui começa JavaScript”; <code>produtos.map</code> percorre a lista; a arrow function recebe cada produto e
+devolve um <code>&lt;li&gt;</code>; o <code>key</code> identifica o item; e <code>{p.nome}</code> mostra o
+campo. O resultado é uma lista de elementos, que o React desenha como uma lista de verdade.</p>
+<p>Na caixa abaixo, a página desenha só o primeiro item, escrito à mão. Rode e veja: a tela mostra um pão e
+esconde os outros dois. Sua tarefa é trocar a linha escrita à mão por um <code>map</code> que percorra o
+cardápio inteiro.</p>
+
+<div class="trynext" data-goal="texto:Pão de queijo;;texto:Café">
+  <p class="try-task">A vitrine mostra só o pão francês, porque o código pega o item de índice zero. Troque o
+  <code>&lt;li&gt;</code> escrito à mão por um <code>map</code> sobre <code>cardapio</code>, com
+  <code>key</code>, e rode de novo: os três produtos precisam aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const cardapio = ["Pão francês", "Pão de queijo", "Café"];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;{cardapio[0]}&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const cardapio = ["Pão francês", "Pão de queijo", "Café"];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {cardapio.map((nome) =&gt; (
+        &lt;li key={nome}&gt;{nome}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>O painel mostra três <code>&lt;li&gt;</code> dentro do <code>&lt;ul&gt;</code>, na mesma ordem do
+array. A <code>key</code> não aparece no HTML: é informação para o React, não para o navegador. Aqui a chave
+é o próprio nome, e funciona porque os três nomes são diferentes. Quando cada item tem um <code>id</code> —
+como na próxima caixa —, o <code>id</code> é a escolha certa.</p>
+
+<h2>7. A prop key: a etiqueta invisível</h2>
+<p>O React não redesenha a página inteira: ele compara a lista antiga com a nova e tenta reaproveitar o que
+dá. Para isso precisa saber qual item é qual. A prop <code>key</code> é isso: um nome estável que acompanha
+o item enquanto ele existir. Sem ela, o React usa a posição como identidade — e, quando a lista muda de
+ordem, os valores trocam de lugar na tela.</p>
+<p>Duas regras: a chave precisa ser única entre os irmãos e estável durante a vida do item, e o candidato
+natural é o <code>id</code> do banco, que não muda nunca. O índice da posição só serve quando a lista nunca
+é reordenada nem filtrada — ou seja, quase nunca.</p>
+<div class="cenario">
+<p class="cen-titulo">O console avisa: each child in a list should have a unique key prop</p>
+<p>Você esqueceu a <code>key</code> em um dos itens, ou repetiu a mesma chave em dois. O React não quebra a
+página: avisa no console com a frase acima e segue usando a posição como identidade. O estrago aparece
+depois, quando a lista muda: um campo de texto passa a mostrar o valor do vizinho, uma imagem troca de lugar.
+O conserto é dar a cada item uma chave única e estável, de preferência o <code>id</code>.</p>
+</div>
+<p>A caixa seguinte tem o catálogo com as três chaves certas, mas sem preço. Acrescente o preço ao lado do
+nome, com duas casas decimais. <code>toFixed(2)</code> é uma função do número:
+<code>p.preco.toFixed(2)</code> devolve o preço como texto, com dois dígitos depois do ponto —
+<code>2.5</code> vira <code>2.50</code>.</p>
+
+<div class="trynext" data-goal="texto:Café — R$ 2.50">
+  <p class="try-task">A lista percorre os três produtos e mostra só o nome. Mostre o preço ao lado, com duas
+  casas decimais, mantendo a <code>key</code>: o café precisa sair como <code>Café — R$ 2.50</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 0.75 },
+  { id: 2, nome: "Pão de queijo", preco: 3.5 },
+  { id: 3, nome: "Café", preco: 2.5 }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;li&gt;Café&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 0.75 },
+  { id: 2, nome: "Pão de queijo", preco: 3.5 },
+  { id: 3, nome: "Café", preco: 2.5 }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;{p.nome} — R$ {p.preco.toFixed(2)}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Mudou uma linha, e ela mostra a força do <code>map</code>: o mesmo componente serve para um produto, para
+três ou para trezentos.</p>
+
+<h2>8. filter: a vitrine só com o que existe</h2>
+<p>Nem todo produto está disponível: o pão de queijo acabou, o estoque é zero, e ele não pode aparecer na
+vitrine. Você poderia colocar um <code>if</code> dentro do <code>map</code>, devolvendo <code>null</code>
+para os esgotados, e o React aceitaria. Mas é melhor separar: quem escolhe é o <code>filter</code>; quem
+desenha é o <code>map</code>.</p>
+<p><code>filter</code> também mora na lista e recebe uma função. A diferença é o que ela devolve: um teste,
+verdadeiro ou falso, para cada item. O <code>filter</code> monta uma lista nova só com os aprovados,
+mantendo a ordem; a original continua intacta.</p>
+<p><code>const disponiveis = produtos.filter((p) =&gt; p.estoque &gt; 0);</code> cria essa lista. Se a Ana
+repõe o pão de queijo, a mesma linha passa a incluí-lo; se outro esgota, ele sai. E
+<code>disponiveis.length</code> devolve a contagem certa, porque <code>length</code> fala da lista em que
+você o chama.</p>
+<p>Encadear é natural: primeiro filtra, depois mapeia — cada método devolve uma lista nova.</p>
+
+<div class="trynext" data-goal="texto:2 produtos na vitrine">
+  <p class="try-task">O pão de queijo está esgotado, mas continua na vitrine, e a contagem fala em três.
+  Crie uma lista só com os produtos de estoque maior que zero, desenhe essa lista e conte os itens dela. No
+  fim, a linha deve dizer <code>2 produtos na vitrine</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 0.75, estoque: 40 },
+  { id: 2, nome: "Pão de queijo", preco: 3.5, estoque: 0 },
+  { id: 3, nome: "Café", preco: 2.5, estoque: 12 }
+];
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;ul&gt;
+        {produtos.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+      &lt;p&gt;{produtos.length} produtos na vitrine&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;li&gt;Café&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;3 produtos na vitrine&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 0.75, estoque: 40 },
+  { id: 2, nome: "Pão de queijo", preco: 3.5, estoque: 0 },
+  { id: 3, nome: "Café", preco: 2.5, estoque: 12 }
+];
+
+const disponiveis = produtos.filter((p) =&gt; p.estoque &gt; 0);
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;ul&gt;
+        {disponiveis.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}&lt;/li&gt;)}
+      &lt;/ul&gt;
+      &lt;p&gt;{disponiveis.length} produtos na vitrine&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>O painel mostra dois <code>&lt;li&gt;</code> e a frase com o número dois. A lista <code>produtos</code>
+continua com três; quem tem dois é <code>disponiveis</code>. Você não apaga nada, só escolhe o que desenhar:
+outro recorte é uma condição nova no <code>filter</code>, sem tocar no JSX.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Método</th><th>O que devolve</th><th>Exemplo</th><th>Cuidado</th></tr></thead>
+<tbody>
+<tr><td><code>map</code></td><td>lista nova, do mesmo tamanho</td><td><code>produtos.map((p) =&gt; p.nome)</code></td><td>com chaves, precisa de <code>return</code></td></tr>
+<tr><td><code>filter</code></td><td>lista nova só com os aprovados</td><td><code>produtos.filter((p) =&gt; p.estoque &gt; 0)</code></td><td>o teste devolve <code>true</code> ou <code>false</code></td></tr>
+<tr><td><code>find</code></td><td>o primeiro aprovado, ou <code>undefined</code></td><td><code>produtos.find((p) =&gt; p.id === 3)</code></td><td>devolve um item, não uma lista</td></tr>
+<tr><td><code>forEach</code></td><td>nada (<code>undefined</code>)</td><td><code>produtos.forEach((p) =&gt; console.log(p.nome))</code></td><td>não desenha no JSX</td></tr>
+<tr><td><code>length</code></td><td>um número</td><td><code>disponiveis.length</code></td><td>propriedade, sem parênteses</td></tr>
+</tbody>
+</table>
+</div>
+<p>A tabela vale colar no monitor. <code>map</code> e <code>filter</code> nunca mudam a lista original, e
+isso é o que permite ao React perceber a diferença entre uma renderização e a próxima.
+<code>find</code> é para um item só, como o produto da rota <code>/produtos/7</code>; e
+<code>forEach</code> serve para efeito colateral — no JSX, desenha zero.</p>
+
+<h2>9. Onde os arrays aparecem no Next.js</h2>
+<p>Até aqui a lista veio escrita no arquivo. Num projeto de verdade ela costuma vir do banco ou de uma API:
+o componente vira <code>async</code>, usa <code>await</code>, e o JSX não muda nada. Depois de esperar, você
+tem um array de objetos, e o <code>map</code> faz o mesmo trabalho de sempre.</p>
+<p>O Next usa arrays nas próprias convenções. <code>generateStaticParams</code> devolve uma lista de objetos,
+e o build gera uma página por item. Numa rota <code>[id]</code>, <code>params</code> chega como objeto; numa
+rota <code>[...slug]</code>, o <code>slug</code> chega como array de pedaços da URL, que você junta com
+<code>join</code>.</p>
+<p>Se a página só desenha uma lista local, o Next resolve tudo no build e marca a rota como estática
+(<code>○</code>). Se a lista depende de algo que só se sabe no pedido — um banco, um cookie —, a rota vira
+dinâmica (<code>ƒ</code>). O código do <code>map</code> é idêntico; quem decide é a origem do array.</p>
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+
+ ✓ Compiled successfully in 1685ms
+ ✓ Generating static pages (3/3)
+
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>O <code>○</code> na frente da raiz conta que a vitrine foi montada uma vez, porque os dados estavam no
+arquivo: o HTML sai pronto e chega rápido. No dia em que o estoque vier do banco, a mesma página vira
+dinâmica, e nada no JSX precisa ser reescrito.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>No Next.js</th><th>Onde está a lista</th><th>O que você faz com ela</th></tr></thead>
+<tbody>
+<tr><td><code>page.jsx</code> da vitrine</td><td><code>const produtos = […]</code> no topo</td><td><code>filter</code> e <code>map</code> para desenhar</td></tr>
+<tr><td><code>generateStaticParams</code></td><td>uma lista de objetos com os ids</td><td>uma página por item no build</td></tr>
+<tr><td><code>params</code> de <code>[...slug]</code></td><td>os pedaços da URL, em ordem</td><td><code>join("/")</code> para remontar o caminho</td></tr>
+<tr><td>dados do banco</td><td>o retorno de um <code>await</code></td><td>o mesmo <code>map</code>, depois da resposta</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. O catálogo da Ana, linha por linha</h2>
+<p>Vale juntar tudo numa receita, na ordem em que a Ana faria: escrever o catálogo como lista de objetos no
+topo do arquivo, cada produto com um <code>id</code> que nunca muda; escolher o recorte com
+<code>filter</code>; desenhar com <code>map</code>, usando o <code>id</code> como <code>key</code>; mostrar a
+contagem com <code>length</code> na lista desenhada, não na original; e rodar para ler o painel. Se a saída
+tiver menos itens do que você esperava, o problema está no filtro; se tiver itens repetidos, está na
+chave.</p>
+<p>Cada passo tem um sintoma próprio. Lista vazia quase sempre é <code>return</code> faltando. Item a mais é
+filtro que não filtrou. Item trocado de lugar é chave instável. E erro na linha seguinte costuma ser vírgula
+faltando na anterior.</p>
+
+<div class="cenario">
+<p class="cen-titulo">Você deu push e a tela não mudou</p>
+<p>A Ana acrescentou um produto com <code>produtos.push({ id: 4, nome: "Broa de milho", preco: 1.5 })</code> e
+a vitrine continuou com três. O <code>push</code> altera a lista que já existe, e o React compara a lista
+nova com a antiga: como é o mesmo array, para ele nada mudou. O conserto é criar uma lista nova, com
+espalhamento: <code>const comBroa = [...produtos, broa];</code>. <code>map</code> e <code>filter</code> já
+devolvem listas novas, e é por isso que combinam com tela; <code>push</code> e <code>sort</code> alteram a
+original e pedem cuidado.</p>
+</div>
+
+<p>Um último ajuste de leitura: quando ver <code>{itens.map(…)}</code>, traduza para “para cada item desta
+lista, desenhe isto”; <code>.filter(…)</code> antes do <code>map</code>, para “só os que passam no teste”; e
+<code>key={item.id}</code>, para “o React sabe qual é qual”. As três frases explicam quase toda lista que
+você vai encontrar.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o map do cardápio</p>
+<div class="ex-code">const cardapio = ["Pão francês", "Pão de queijo", "Café"];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {cardapio.<input data-answer="map">((nome) =&gt; (
+        &lt;li key={<input data-answer="nome">}&gt;{nome}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: a primeira lacuna é o método que transforma cada item numa etiqueta; a segunda é a
+variável que guarda o item da vez, a mesma que aparece entre as chaves do <code>&lt;li&gt;</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que <code>cardapio.map((nome) =&gt; nome.toUpperCase())</code> devolve?</p>
+<label><input type="radio" name="q1"> o cardápio original, com os nomes em maiúsculas</label>
+<label><input type="radio" name="q1"> uma lista nova com os três nomes em maiúsculas</label>
+<label><input type="radio" name="q1"> só o primeiro nome, em maiúsculas</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. A lista tem três produtos, mas a tela mostra dois. Qual é
+a explicação mais provável?</p>
+<label><input type="radio" name="q2"> o React só desenha listas de até dois itens</label>
+<label><input type="radio" name="q2"> falta a prop <code>key</code> em todos os itens</label>
+<label><input type="radio" name="q2"> o <code>filter</code> tirou um produto, ou falta um <code>return</code> no <code>map</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Qual é a melhor <code>key</code> para os itens de uma
+lista de produtos?</p>
+<label><input type="radio" name="q3"> o <code>id</code> do produto, que é único e não muda</label>
+<label><input type="radio" name="q3"> o índice da posição, porque é sempre único</label>
+<label><input type="radio" name="q3"> o preço, porque muda com frequência</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Um array guarda vários valores numa variável só, na ordem em que você escreveu, e cada valor tem um
+índice que começa em zero. <code>length</code> conta os itens e é propriedade, sem parênteses;
+<code>push</code> acrescenta no fim e devolve o novo comprimento; <code>join</code> transforma a lista em
+texto. O formato que você mais vai ver é a lista de objetos, lida com <code>produtos[1].nome</code>. O
+<code>map</code> percorre a lista, aplica uma função a cada item e devolve uma lista nova do mesmo tamanho,
+sem tocar na original — por isso ele serve para desenhar tela, ao contrário do <code>forEach</code>. No JSX,
+<code>{lista.map((item) =&gt; &lt;li key={item.id}&gt;{item.nome}&lt;/li&gt;)}</code> vira uma lista de
+verdade; a <code>key</code> dá identidade a cada item, precisa ser única e estável, e não aparece no HTML. O
+<code>filter</code> cria uma lista nova só com os aprovados no teste, e encadear <code>filter</code> com
+<code>map</code> desenha a vitrine sem os esgotados. No Next.js, a mesma ideia aparece no catálogo local, nos
+dados de um <code>await</code>, em <code>generateStaticParams</code> e nos parâmetros de uma rota. Na próxima
+aula, a padaria recebe um pedido que demora, e você conhece as promessas.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GET | Guia Next.js</title>
+<meta name="description" content="Route Handler do Next.js: criar app/api/produtos/route.js, exportar GET, devolver JSON com Response.json, escolher status e headers, ler params e testar com curl.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>O método <span class="hl">GET</span></h1>
+<p class="intro">A padaria da Ana já tem páginas: a home, o cardápio, a página de cada produto. Mas o painel
+do caixa, o celular do entregador e o sistema do contador não querem HTML — querem <em>dados</em>, e em
+formato que um programa consiga ler. Nesta aula a Ana escreve a primeira rota de API do projeto, o
+<code>GET</code> de <code>/api/produtos</code>, e descobre que ela mora num arquivo chamado
+<code>route.js</code>, que devolve um <code>Response</code> em vez de uma tela, e que se testa com
+<code>curl</code> antes de qualquer coisa bonita aparecer nela.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Onde mora uma rota de API e por que o arquivo se chama <code>route.js</code>.</li>
+  <li>Por que a função tem nome de método: <code>GET</code>, não <code>pegarProdutos</code>.</li>
+  <li>Como devolver JSON com <code>Response.json</code> e escolher o status.</li>
+  <li>O que são os headers e quais deles você precisa controlar de verdade.</li>
+  <li>Por que um GET não leva corpo — e o que fazer com o que você quer enviar.</li>
+  <li>Como ler o <code>params</code> de uma rota dinâmica como <code>/api/produtos/[id]</code>.</li>
+  <li>Como testar a rota com <code>curl</code> e reconhecer os erros 404, 405 e 500.</li>
+</ul>
+</div>
+
+<h2>1. Toda rota de API é um <code>route.js</code></h2>
+<p>No App Router, a pasta continua mandando: uma pasta dentro de <code>app</code> vira um pedaço de
+endereço, do mesmo jeito que você viu na aula da primeira página. A diferença é o arquivo que fica dentro
+dela. Se o arquivo é <code>page.jsx</code>, aquela pasta desenha uma tela. Se o arquivo é
+<code>route.js</code>, aquela pasta <em>responde</em>: devolve dados, não HTML. É só isso que separa uma
+página de uma rota de API — a mesma convenção de pastas, um nome de arquivo diferente.</p>
+<p>Crie <code>app/api/produtos/route.js</code> e o Next passa a responder no endereço
+<code>/api/produtos</code>. A pasta <code>api</code> não tem nada de especial: ela é só um pedaço do
+caminho, e o guia a usa porque é o costume do mercado (o front da padaria chama <code>/api/…</code> e todo
+mundo entende). Se você quiser <code>app/dados/produtos/route.js</code>, o endereço fica
+<code>/dados/produtos</code> e funciona igual. O nome que importa é o do arquivo, não o da pasta.</p>
+<p>Existe uma regra que confunde no começo: a mesma pasta não pode ter <code>page.jsx</code> e
+<code>route.js</code> ao mesmo tempo. Faz sentido quando você pensa no que cada um faz — a pasta tem de
+escolher entre mostrar uma tela e devolver dados, não as duas coisas no mesmo endereço. Se o Next
+encontrar os dois, ele para e reclama do conflito. Para uma tela que mostra a lista <em>e</em> uma API que
+serve a lista, use duas pastas: <code>app/produtos/page.jsx</code> para a tela e
+<code>app/api/produtos/route.js</code> para os dados.</p>
+
+<dl class="anatomy">
+<dt>app/</dt>
+<dd>A raiz do site. Só o que está aqui dentro entra no ar, página ou API.</dd>
+<dt>app/api/</dt>
+<dd>Só uma pasta. Ela vira o pedaço <code>/api</code> do endereço; o nome é costume, não regra.</dd>
+<dt>produtos/</dt>
+<dd>Mais um pedaço do endereço. Juntas, as pastas dão <code>/api/produtos</code>.</dd>
+<dt>route.js</dt>
+<dd>O arquivo reservado que diz “aqui há uma resposta de API”. Sem ele, a pasta é só um endereço vazio.</dd>
+</dl>
+
+<h2>2. A função tem nome de método: <code>GET</code></h2>
+<p>Dentro de <code>route.js</code> você não exporta <code>default</code> como na página. Você exporta
+funções com o nome do método HTTP que responde: <code>GET</code>, <code>POST</code>,
+<code>PUT</code>, <code>PATCH</code>, <code>DELETE</code>, <code>HEAD</code> e
+<code>OPTIONS</code>. O nome é o contrato: quando alguém pede <code>/api/produtos</code> com o método
+GET, o Next procura a função <code>GET</code> naquele arquivo e executa. Se ela não existe, o Next
+responde <code>405 Method Not Allowed</code> sozinho, sem você escrever nada.</p>
+<p>Repare que isso é diferente de tudo que você viu até agora. A página exporta um componente e o React
+desenha; a rota exporta uma função de método e o Next só devolve o que ela retornar. Não há
+<code>children</code>, não há JSX, não há layout — layout é embrulho de tela, e uma API não tem tela para
+embrulhar.</p>
+<pre class="syntax">// app/api/produtos/route.js
+export async function GET(request) {
+  const produtos = [
+    { id: 1, nome: "Pão francês", preco: 0.9 },
+    { id: 2, nome: "Café", preco: 4 }
+  ];
+  return Response.json({ produtos });
+}</pre>
+<p>Duas palavras do exemplo merecem atenção. <code>async</code> porque quase todo handler de verdade
+espera alguma coisa: um banco, um arquivo, outro serviço. E <code>request</code> porque a função recebe a
+requisição: o endereço completo, os headers, o corpo quando existe. Você pode ignorar o parâmetro e
+escrever <code>export async function GET()</code> — o JavaScript não reclama de parâmetro não usado —, mas
+na prática você vai querer ler dali a query string, um token de autorização ou o corpo de um POST.</p>
+<p>O retorno tem de ser um <code>Response</code>. Não vale devolver um objeto solto, nem uma string, nem
+um array: o Next precisa de um objeto que tenha status, headers e corpo no formato que o navegador
+entende. Se você esquecer e devolver <code>{ produtos }</code>, o Next avisa que o handler não devolveu
+uma resposta. A função que monta esse objeto é a <code>Response.json</code>, e é o assunto do próximo
+trecho.</p>
+
+<h2>3. <code>Response.json</code>: o corpo e o status</h2>
+<p><code>Response.json(dados)</code> é a maneira curta de fazer três coisas ao mesmo tempo: transformar o
+objeto em texto JSON, marcar o status <code>200</code> e escrever o header
+<code>content-type: application/json</code>. O cliente que chamou a rota recebe esse texto e sabe, pelo
+header, que pode interpretar como JSON. Sem ele, o navegador mostraria o mesmo texto como se fosse um
+arquivo de texto qualquer.</p>
+<p>Quando você precisa de outro status, passa um segundo argumento com as opções:
+<code>Response.json(dados, { status: 201 })</code>. O <code>status</code> é o número de três dígitos que
+resume o que aconteceu. A faixa <code>2xx</code> é sucesso, <code>4xx</code> é problema de quem pediu
+(endereço errado, dado inválido, sem permissão) e <code>5xx</code> é problema seu, no servidor. Escolher o
+status certo é parte do trabalho: um cliente bem escrito decide o que fazer olhando esse número antes de
+olhar o corpo.</p>
+<p>O corpo que você entrega precisa ser convertível em JSON. Números, textos, listas, objetos e
+<code>null</code> vão bem. <code>undefined</code> desaparece silenciosamente da resposta, datas viram
+texto e funções não podem ir. Uma boa prática que economiza depuração: devolva sempre um objeto na raiz,
+nunca um array solto. Objeto permite crescer — hoje <code>{ produtos }</code>, amanhã
+<code>{ produtos, total, pagina }</code> — sem quebrar quem já consome.</p>
+<p>Agora a caixa. Ela mostra o mesmo corpo do handler em dois lugares: no arquivo
+<code>app/api/produtos/route.js</code>, que é o handler de verdade e faz a rota existir, e numa função
+dentro de <code>app/page.jsx</code>, que é um painel de teste — o motor desta caixa não abre um servidor
+HTTP, então ele executa a função e imprime a resposta que sairia. É assim que você confere o formato sem
+<code>curl</code> no meio. Conserte os dois lados do mesmo jeito.</p>
+
+<div class="trynext" data-goal="rota:/api/produtos;;texto:status: 200;;texto:Pão francês">
+  <p class="try-task">O painel mostra <code>status: 404</code> e a tabela de rotas não tem a API. Crie
+  <code>app/api/produtos/route.js</code> com o <code>GET</code> que devolve a lista de produtos e faça a
+  função do painel devolver a mesma coisa. Rode e leia: a rota entra na tabela e o status vira 200.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+// o mesmo corpo do handler, aqui só para você ver a resposta sem servidor
+async function GET() {
+  return Response.json({ erro: "a rota ainda não existe" }, { status: 404 });
+}
+
+export default async function Painel() {
+  const res = await GET();
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;pre&gt;{JSON.stringify(dados, null, 2)}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;status: 404&lt;/p&gt;&lt;pre&gt;{
+  &amp;quot;erro&amp;quot;: &amp;quot;a rota ainda não existe&amp;quot;
+}&lt;/pre&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/produtos/route.js
+export async function GET() {
+  const produtos = [
+    { id: 1, nome: "Pão francês", preco: 0.9 },
+    { id: 2, nome: "Café", preco: 4 }
+  ];
+  return Response.json({ produtos });
+}
+
+// app/page.jsx
+async function GET() {
+  const produtos = [
+    { id: 1, nome: "Pão francês", preco: 0.9 },
+    { id: 2, nome: "Café", preco: 4 }
+  ];
+  return Response.json({ produtos });
+}
+
+export default async function Painel() {
+  const res = await GET();
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;pre&gt;{JSON.stringify(dados, null, 2)}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>A tabela que a caixa imprime merece uma explicação, porque ela não é igual à do <code>next build</code>
+de verdade. Aqui o motor monta a árvore de arquivos e desenha a página; por isso <code>/api/produtos</code>
+aparece com o símbolo <code>○</code>. No Next real, uma route handler sai como <code>ƒ</code>, porque
+responde a cada chamada em vez de ser gerada uma vez. O que a caixa confere é o que interessa nesta aula: o
+caminho do arquivo, a rota na tabela e o corpo da resposta.</p>
+
+<h2>4. Testando com <code>curl</code> antes de qualquer tela</h2>
+<p>Antes de ligar o painel do caixa nessa rota, teste no terminal. O <code>curl</code> é um navegador de
+texto: pede um endereço e mostra exatamente o que voltou, sem interpretar nada. Com a flag
+<code>-i</code> ele mostra também os headers e a linha de status — e é essa linha que você quer ver
+primeiro.</p>
+<pre class="term">$ curl -i http://localhost:3000/api/produtos
+
+HTTP/1.1 200 OK
+content-type: application/json
+vary: RSC, Next-Router-State-Tree, Next-Router-Prefetch
+date: Tue, 10 Jun 2025 13:20:41 GMT
+
+{"produtos":[{"id":1,"nome":"Pão francês","preco":0.9},{"id":2,"nome":"Café","preco":4}]}</pre>
+<p>Leia de cima para baixo. <code>HTTP/1.1 200 OK</code> diz que deu tudo certo. As linhas seguintes são
+headers: o <code>content-type</code> confirma que o corpo é JSON, e o <code>vary</code> é o Next avisando
+que a resposta muda conforme o que o cliente pede. Depois da linha em branco vem o corpo, minificado (sem
+espaços nem quebras) porque ninguém precisa ler bonito — programa não se importa com indentação.</p>
+<p>Se o corpo voltar como uma parede de texto, é isso mesmo: no navegador, abrir
+<code>http://localhost:3000/api/produtos</code> também mostra o JSON cru. Não há página, não há CSS, e não
+deve haver. A rota de API não é uma tela; é um cano de dados. Quem dá forma a esses dados é o programa do
+outro lado — o painel do caixa, o celular do entregador, o aplicativo do contador.</p>
+
+<h2>5. Headers: o que viaja junto com o corpo</h2>
+<p>Header é a etiqueta colada na caixa. O corpo é o conteúdo, o header é a informação sobre o conteúdo:
+que tipo de dado é, por quanto tempo pode ser guardado, quem pode ler. O <code>Response.json</code> já
+escreve o <code>content-type</code> por você; os outros você decide. E decidir errado tem consequência
+visível: um dado que muda a cada minuto guardado em cache por uma hora mostra preço velho no celular do
+cliente.</p>
+<p>O caso mais comum na padaria é o <code>cache-control: no-store</code>, que diz “não guarde esta resposta
+em lugar nenhum”. Use quando o dado é do momento: estoque, pedidos abertos, o total do dia. Para dados que
+mudam pouco, como a lista de produtos, o Next moderno deixou de cachear o GET por padrão — desde a versão
+15 uma route handler responde sempre, a menos que você peça o contrário com
+<code>export const dynamic = "force-static"</code> ou com <code>export const revalidate = 60</code>. Saber
+disso evita a confusão clássica de “mudei o código e a resposta continua velha”.</p>
+<p>Você também pode inventar headers com o prefixo <code>x-</code>, como
+<code>x-padaria: ana</code>. Isso é útil para depurar e para acordos internos entre o seu front e a sua
+API, mas não é lugar de segredo: header viaja em texto e qualquer cliente lê.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Header</th><th>Quem escreve</th><th>Para que serve</th></tr></thead>
+<tbody>
+<tr><td><code>content-type</code></td><td><code>Response.json</code></td><td>diz que o corpo é JSON</td></tr>
+<tr><td><code>cache-control</code></td><td>você</td><td><code>no-store</code> impede o cache; <code>max-age=60</code> permite 60 s</td></tr>
+<tr><td><code>location</code></td><td>você</td><td>endereço do recurso que acabou de nascer (com status 201)</td></tr>
+<tr><td><code>x-…</code></td><td>você</td><td>informação própria da padaria, para depurar</td></tr>
+</tbody>
+</table>
+</div>
+<p>Na caixa abaixo só o header muda — e é o suficiente para a resposta mudar de comportamento.</p>
+
+<div class="trynext" data-goal="texto:cache-control: no-store">
+  <p class="try-task">A resposta está com <code>cache-control</code> vazio. Acrescente o header nas duas
+  funções — no handler e no painel — e rode de novo. O painel tem de mostrar
+  <code>cache-control: no-store</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/produtos/route.js
+export async function GET() {
+  return Response.json({ produtos: [{ id: 1, nome: "Pão francês" }] });
+}
+
+// app/page.jsx
+async function GET() {
+  return Response.json({ produtos: [{ id: 1, nome: "Pão francês" }] });
+}
+
+export default async function Painel() {
+  const res = await GET();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;content-type: {res.headers.get("content-type")}&lt;/p&gt;
+      &lt;p&gt;cache-control: {res.headers.get("cache-control")}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;content-type: application/json&lt;/p&gt;&lt;p&gt;cache-control: &lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/produtos/route.js
+export async function GET() {
+  return Response.json(
+    { produtos: [{ id: 1, nome: "Pão francês" }] },
+    { headers: { "cache-control": "no-store" } }
+  );
+}
+
+// app/page.jsx
+async function GET() {
+  return Response.json(
+    { produtos: [{ id: 1, nome: "Pão francês" }] },
+    { headers: { "cache-control": "no-store" } }
+  );
+}
+
+export default async function Painel() {
+  const res = await GET();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;content-type: {res.headers.get("content-type")}&lt;/p&gt;
+      &lt;p&gt;cache-control: {res.headers.get("cache-control")}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. GET não tem corpo — e isso não é limitação</h2>
+<p>Quem vem do formulário HTML estranha: “e se eu precisar mandar o sabor do pão para filtrar?”. A resposta
+é o endereço. GET carrega a informação na própria URL, na parte depois da interrogação, chamada query
+string: <code>/api/produtos?sabor=cafe&amp;limite=10</code>. O corpo fica reservado para POST, PUT e PATCH,
+onde a informação é grande demais ou sensível demais para ficar visível no endereço.</p>
+<p>Isso não é preciosismo. A especificação do HTTP diz que uma requisição GET não pode ter corpo, e as
+ferramentas levam isso a sério: o <code>fetch</code> do navegador recusa, o Node recusa, e um proxy no meio
+do caminho pode jogar o corpo fora sem avisar. Quando alguém tenta, a mensagem é direta:
+<em>Request with GET/HEAD method cannot have body</em>. Se você chegou nela, o conserto não é “achar o
+jeito de mandar o corpo”: é mudar a informação de lugar.</p>
+<div class="cenario">
+<p class="cen-titulo">“Mandei o filtro no corpo do GET e não chega”</p>
+<p>O handler recebe <code>request.json()</code> vazio ou a requisição nem sai do cliente. O filtro é
+pequeno e não é segredo: vá de query string. Leia com
+<code>new URL(request.url).searchParams.get("sabor")</code> — a aula de query string e params mostra isso
+linha por linha. Regra de bolso: <em>GET descreve o que eu quero ver, POST entrega o que eu quero
+criar</em>.</p>
+</div>
+<p>Um detalhe prático que economiza confusão: por causa dessa regra, GET pode ser repetido à vontade sem
+efeito colateral. É o que permite ao navegador recarregar a página, ao celular repetir a chamada numa rede
+ruim e ao CDN guardar a resposta. Você pode pedir a lista de produtos mil vezes: nada muda no banco. Essa
+propriedade tem nome — <em>idempotência</em> — e é o motivo de um GET nunca, jamais, gravar ou apagar
+nada.</p>
+<p>Se o seu GET precisa “marcar como visto”, “baixar o contador” ou “registrar o acesso”, isso não é
+trabalho de GET. Registre no POST que já existe, ou aceite que o número vai ser contado de forma
+aproximada. O guia prefere a segunda opção em quase todo caso: um contador exato não vale quebrar a regra
+mais útil do HTTP.</p>
+
+<h2>7. A tabela de rotas do build</h2>
+<p>Com a rota escrita, o <code>npm run build</code> passa a listar a API junto com as páginas. A tabela é o
+mapa do site inteiro, e agora ela tem duas naturezas convivendo: endereços que devolvem tela e endereços
+que devolvem dados.</p>
+<pre class="term">$ npm run build
+
+ ✓ Compiled successfully in 1685ms
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /produtos
+├ ƒ /api/produtos
+└ ƒ /api/produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand</pre>
+<p>O <code>ƒ</code> na frente das rotas de API não é defeito: é a natureza delas. Uma página estática é
+montada uma vez, no build, e servida igual para todo mundo. Uma route handler é uma função que roda a cada
+chamada, porque a resposta depende do pedido — do id, da query, do banco. Repare também que a rota
+dinâmica aparece com o nome do arquivo entre colchetes, <code>/api/produtos/[id]</code>, e não com um
+número: a tabela mostra o <em>padrão</em> de endereço, não cada valor possível.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo</th><th>Endereço</th><th>Devolve</th><th>Na tabela do build</th></tr></thead>
+<tbody>
+<tr><td><code>app/page.jsx</code></td><td><code>/</code></td><td>HTML da home</td><td><code>○ /</code></td></tr>
+<tr><td><code>app/produtos/page.jsx</code></td><td><code>/produtos</code></td><td>HTML do cardápio</td><td><code>○ /produtos</code></td></tr>
+<tr><td><code>app/api/produtos/route.js</code></td><td><code>/api/produtos</code></td><td>JSON da lista</td><td><code>ƒ /api/produtos</code></td></tr>
+<tr><td><code>app/api/produtos/[id]/route.js</code></td><td><code>/api/produtos/7</code></td><td>JSON de um produto</td><td><code>ƒ /api/produtos/[id]</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Vale conferir a tabela sempre que uma rota “não existe”: se o endereço não está ali, o problema é de
+arquivo ou de pasta, não de código. E se está ali e a resposta é 405, o problema é o nome da função
+exportada — o arquivo foi encontrado, mas o método pedido não.</p>
+
+<h2>8. Rota dinâmica: o <code>params</code> chega como promessa</h2>
+<p>Para responder sobre um produto específico, o endereço precisa de um pedaço variável. No App Router,
+isso é uma pasta com o nome entre colchetes: <code>app/api/produtos/[id]/route.js</code> responde em
+<code>/api/produtos/1</code>, <code>/api/produtos/7</code> e qualquer outro número. O handler recebe esses
+pedaços no <strong>segundo</strong> argumento, dentro de um objeto chamado <code>params</code>.</p>
+<pre class="syntax">// app/api/produtos/[id]/route.js
+export async function GET(request, { params }) {
+  const { id } = await params;
+  const produtos = [
+    { id: 1, nome: "Pão francês", preco: 0.9 },
+    { id: 7, nome: "Pão de queijo", preco: 3.5 }
+  ];
+  const produto = produtos.find((p) =&gt; String(p.id) === id);
+  if (!produto) {
+    return Response.json({ erro: "produto não encontrado" }, { status: 404 });
+  }
+  return Response.json(produto);
+}</pre>
+<p>Duas armadilhas aparecem aqui. A primeira é o <code>await</code>: no Next moderno o
+<code>params</code> chega como uma promessa, e você precisa esperar por ela antes de desestruturar. Sem o
+<code>await</code>, o valor é um objeto estranho e o <code>id</code> vira <code>undefined</code> — o
+sintoma é uma rota que responde 404 para tudo. A segunda é o tipo: o que vem da URL é sempre
+<strong>texto</strong>. <code>"7"</code> não é <code>7</code>, e <code>===</code> distingue os dois. No
+exemplo, o <code>String(p.id)</code> resolve isso de propósito.</p>
+<p>Repare também no <code>404</code> com corpo. Não basta devolver “não achei” com status 200: o cliente
+que checa o status — e todo cliente decente checa — precisa do número certo para saber que aquilo é
+ausência e não um produto chamado “não encontrado”. O corpo continua útil, porque é nele que você explica
+o motivo em português.</p>
+
+<div class="trynext" data-goal="rota:/api/produtos/[id];;texto:produto: Pão de queijo">
+  <p class="try-task">O painel chama a rota do produto <code>7</code> e mostra <code>produto: ?</code>: a
+  função ignora o <code>params</code>. Crie <code>app/api/produtos/[id]/route.js</code>, espere o
+  <code>params</code>, procure o produto pelo id e devolva 404 quando ele não existir. No painel, a
+  resposta do id 7 tem de mostrar <code>produto: Pão de queijo</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/produtos/route.js
+export async function GET() {
+  return Response.json({ produtos: [] });
+}
+
+// app/page.jsx
+async function GET(request, { params }) {
+  return Response.json({ id: "?" });
+}
+
+export default async function Painel() {
+  const res = await GET(null, { params: Promise.resolve({ id: "7" }) });
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;produto: {dados.nome || dados.id}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /api/produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;status: 200&lt;/p&gt;&lt;p&gt;produto: ?&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/api/produtos/route.js
+export async function GET() {
+  return Response.json({ produtos: [] });
+}
+
+// app/api/produtos/[id]/route.js
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 0.9 },
+  { id: 7, nome: "Pão de queijo", preco: 3.5 }
+];
+
+export async function GET(request, { params }) {
+  const { id } = await params;
+  const produto = produtos.find((p) =&gt; String(p.id) === id);
+  if (!produto) {
+    return Response.json({ erro: "produto não encontrado" }, { status: 404 });
+  }
+  return Response.json(produto);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês", preco: 0.9 },
+  { id: 7, nome: "Pão de queijo", preco: 3.5 }
+];
+
+async function GET(request, { params }) {
+  const { id } = await params;
+  const produto = produtos.find((p) =&gt; String(p.id) === id);
+  if (!produto) {
+    return Response.json({ erro: "produto não encontrado" }, { status: 404 });
+  }
+  return Response.json(produto);
+}
+
+export default async function Painel() {
+  const res = await GET(null, { params: Promise.resolve({ id: "7" }) });
+  const dados = await res.json();
+  return (
+    &lt;div&gt;
+      &lt;p&gt;status: {res.status}&lt;/p&gt;
+      &lt;p&gt;produto: {dados.nome || dados.id}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>9. Os três números que você vai ver errado</h2>
+<p>Quando a rota não faz o que você espera, o status conta a história antes de qualquer log. Três deles
+concentram quase todos os problemas de quem está começando com route handlers, e cada um aponta para um
+lugar diferente do projeto.</p>
+<div class="cenario">
+<p class="cen-titulo">404 — a rota não existe</p>
+<p>Você abriu <code>/api/produtos</code> e recebeu o 404 do Next. Antes de mexer no código, olhe o caminho
+do arquivo: <code>app/api/produtos/route.js</code>, com <code>route</code> no singular e minúsculo,
+dentro da pasta <code>produtos</code>. <code>routes.js</code>, <code>Route.js</code>,
+<code>route.jsx</code> fora de convenção ou a pasta criada fora de <code>app</code> produzem exatamente
+isso. Depois de conferir, pare o servidor com <code>Ctrl+C</code> e suba de novo: pasta nova às vezes só
+aparece para o Next depois de reiniciar.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">405 — o arquivo existe, o método não</p>
+<p>O endereço respondeu 405 <em>Method Not Allowed</em>. Isso é boa notícia: o Next achou o arquivo e não
+achou a função do método que você pediu. Você escreveu <code>export async function get()</code> com g maiúsculo,
+ou <code>export default function GET()</code> — o <code>default</code> é coisa de página, não de rota. O
+nome tem de ser exatamente <code>GET</code>, em maiúsculas, e o export tem de ser nomeado.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">500 — o handler quebrou no meio</p>
+<p>O status 500 quer dizer que a função rodou e lançou um erro. O lugar de ler o motivo é o terminal do
+<code>npm run dev</code>, que mostra a mensagem e a linha; o navegador mostra só “Internal Server Error”.
+Erros clássicos: usar <code>await</code> sem <code>async</code>, esquecer de devolver o
+<code>Response</code>, ou chamar <code>request.json()</code> num GET sem corpo. Nunca devolva a mensagem
+crua do erro para o cliente: ela pode conter caminho de arquivo, nome de tabela e até senha.</p>
+</div>
+
+<h2>10. O GET que não dá problema</h2>
+<p>Depois de escrever algumas rotas, o que separa o código que funciona do código que dá dor de cabeça são
+poucas decisões. A primeira: um handler, uma responsabilidade. <code>/api/produtos</code> devolve a lista;
+<code>/api/produtos/7</code> devolve um produto; <code>/api/pedidos</code> devolve pedidos. Quando você
+começa a colocar regra de negócio demais dentro da rota — calcular imposto, mandar e-mail, gerar relatório
+— ela vira um lugar onde ninguém mexe com medo.</p>
+<p>A segunda: sempre responda com objeto e com status explícito. <code>{ produtos }</code>,
+<code>{ produto }</code>, <code>{ erro }</code>. O cliente que consome a padaria aprende o formato uma vez
+e usa em todas as rotas. E status explícito em toda saída, inclusive no caminho feliz: parece redundante
+escrever <code>{ status: 200 }</code>, mas no dia em que você precisar devolver 202 ou 206, o hábito já
+está formado.</p>
+<p>A terceira: pense em quem vai chamar. O painel do caixa roda no mesmo servidor, mas o celular do
+entregador está na rua, com internet ruim. Uma lista com quatro produtos é instantânea; uma lista com
+quatro mil precisa de paginação, e paginação se faz com query string. Um GET que devolve tudo “porque
+enquanto funciona, funciona” é o mesmo GET que um dia derruba o servidor da padaria.</p>
+<p>Por último, uma decisão de projeto que a Ana tomou sem perceber: a API da padaria devolve os mesmos
+dados que a tela usa. Isso parece óbvio, mas muita gente escreve uma consulta para a página e outra,
+diferente, para a API — e os dois números divergem no primeiro mês. Se a página e a rota leem a mesma
+lista, o cardápio e o painel contam a mesma história.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a resposta do GET</p>
+<div class="ex-code">export async function GET() {
+  const produtos = [{ id: 1, nome: "Pão francês" }];
+  return <input data-answer="Response.json">({ produtos }, { <input data-answer="status">: 200 });
+}</div>
+<p class="ex-dica">Dica: a função pronta que transforma um objeto em resposta JSON é
+<code>Response.json</code>, e o segundo argumento é um objeto de opções, onde o número que resume o
+resultado se chama <code>status</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Onde você cria a rota que responde em
+<code>/api/produtos</code>?</p>
+<label><input type="radio" name="q1"> em <code>app/api/produtos/page.jsx</code></label>
+<label><input type="radio" name="q1"> em <code>app/api/produtos/route.js</code></label>
+<label><input type="radio" name="q1"> em <code>api/produtos.js</code>, na raiz do projeto</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O que <code>Response.json({ produtos })</code> faz
+sozinho?</p>
+<label><input type="radio" name="q2"> grava a lista no banco e devolve 201</label>
+<label><input type="radio" name="q2"> desenha a lista numa tabela HTML</label>
+<label><input type="radio" name="q2"> serializa o objeto, marca 200 e escreve o content-type de JSON</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Você abriu <code>/api/produtos</code> e recebeu
+<code>405</code>. O que isso quer dizer?</p>
+<label><input type="radio" name="q3"> o arquivo existe, mas não exporta a função <code>GET</code></label>
+<label><input type="radio" name="q3"> a pasta <code>api</code> está no lugar errado</label>
+<label><input type="radio" name="q3"> o banco de dados está fora do ar</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Uma rota de API é uma pasta dentro de <code>app</code> com um arquivo <code>route.js</code> — e o
+endereço é o caminho das pastas, igual ao das páginas. Dentro do arquivo você exporta funções com nome de
+método: <code>GET</code> responde a pedidos de leitura, e é o nome exato que o Next procura; sem ele, a
+resposta é 405. A função recebe a <code>request</code> e devolve um <code>Response</code>, quase sempre
+criado com <code>Response.json(dados)</code>, que já serializa o corpo, marca 200 e escreve o
+<code>content-type</code>. O segundo argumento traz <code>status</code> e <code>headers</code>: use 404
+quando o recurso não existe, <code>cache-control: no-store</code> quando o dado é do momento, e lembre que
+no Next moderno o GET não é mais cacheado por padrão. GET não tem corpo — o que você quer filtrar vai na
+query string, e a próxima aula de query e params mostra como ler. Em rota dinâmica, o pedaço variável vem
+em <code>params</code>, que é uma promessa e precisa de <code>await</code>, e o valor chega como texto.
+Para conferir tudo isso sem tela, <code>curl -i</code> mostra status, headers e corpo, e a tabela do
+<code>next build</code> mostra se a rota existe com <code>ƒ</code>, que é a marca das respostas montadas a
+cada chamada.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>O matcher do middleware | Guia Next.js</title>
+<meta name="description" content="O config.matcher do middleware no Next.js: para que serve, os formatos de padrão, o que ele vê e não vê, receitas para a padaria, os erros do build e como testar.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>O <span class="hl">matcher</span> do middleware</h1>
+<p class="intro">A Ana terminou o painel de pedidos da padaria e agora quer que ele abra só para quem trabalha
+lá. O primeiro instinto dela foi pôr um <code>if</code> no topo da página, mas a página já é tarde demais: os
+dados já foram buscados, o HTML já foi montado. Quem decide antes de tudo é o <strong>middleware</strong>, um
+arquivo único que roda em toda requisição — e que, sem uma lista de endereços, roda até na imagem do pão. Essa
+lista tem nome: <code>config.matcher</code>. Nesta aula a Ana aprende a escrevê-la, a ler o que ela cobre e a
+não cair nos três tropeços que fazem o middleware nunca rodar.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é o middleware e por que ele fica na raiz do projeto, fora da pasta <code>app</code>.</li>
+  <li>Para que serve o <code>config.matcher</code> e o que acontece quando ele não existe.</li>
+  <li>Os quatro formatos de padrão: <code>:path</code>, <code>:path*</code>, <code>:path+</code> e <code>:path?</code>.</li>
+  <li>O que o matcher não vê: a query string, o nome do grupo entre parênteses e o domínio.</li>
+  <li>Como escrever uma lista de portas em vez de uma fórmula mágica.</li>
+  <li>Os erros de matcher que o build denuncia e os que passam calados.</li>
+</ul>
+</div>
+
+<h2>1. O porteiro que fica antes da página</h2>
+<p>Todo site feito com Next.js tem um momento em que a requisição ainda não é de ninguém. O navegador pediu
+<code>/painel/pedidos</code>, o servidor recebeu esse texto e ainda não escolheu qual arquivo vai responder.
+É exatamente nesse instante que o <strong>middleware</strong> roda. Ele é uma função sua, escrita uma vez, que
+recebe a requisição e devolve uma das três respostas: deixa passar, manda para outro endereço ou reescreve o
+endereço por dentro sem o visitante perceber.</p>
+<p>Repare no que isso significa na prática. O middleware não é uma página, não é um componente e não é uma
+rota: ele não aparece na tabela de rotas do build e não tem endereço próprio. É um arquivo que fica na
+<em>raiz</em> do projeto — no mesmo nível de <code>package.json</code> e da pasta <code>app</code> — e cujo
+nome é <code>middleware.js</code>. Se você criar <code>app/middleware.js</code>, nada acontece: o Next procura
+o arquivo fora de <code>app</code>, e a página continua abrindo para todo mundo, sem erro nenhum na tela. É o
+primeiro silêncio traiçoeiro desta aula.</p>
+<p>O segundo detalhe é o lugar onde ele roda. Por padrão, o middleware executa no <em>Edge Runtime</em>: um
+ambiente leve, feito para responder rápido e espalhado por vários servidores. Ele tem <code>fetch</code>,
+<code>URL</code>, <code>Request</code> e <code>Response</code>, mas não tem <code>fs</code>, não abre conexão
+com banco e não importa qualquer biblioteca de Node. Quem precisa consultar o banco é a página; o middleware
+só decide se aquela requisição pode chegar até ela.</p>
+
+<dl class="anatomy">
+<dt>middleware.js</dt>
+<dd>O arquivo. Fica na raiz do projeto (ou em <code>src/</code>, se você usa <code>src/app</code>). Um por
+projeto, com esse nome exato.</dd>
+<dt>export function middleware(request)</dt>
+<dd>A função que roda a cada requisição que o matcher deixar passar. Recebe um <code>request</code> com
+<code>nextUrl</code>, <code>cookies</code> e <code>headers</code>.</dd>
+<dt>NextResponse.next()</dt>
+<dd>A resposta de “pode seguir”. É o que você devolve quando a requisição está liberada.</dd>
+<dt>export const config</dt>
+<dd>Um segundo export, separado da função, onde ficam as opções. Hoje ele serve para uma coisa: o
+<code>matcher</code>.</dd>
+<dt>config.matcher</dt>
+<dd>A lista de padrões de URL em que o middleware roda. Sem ela, roda em tudo. Com ela, roda só onde você
+mandar.</dd>
+</dl>
+
+<h2>2. Por que o middleware precisa de um matcher</h2>
+<p>Quando o <code>config.matcher</code> não existe, o middleware roda em <strong>todas</strong> as requisições
+que chegam ao servidor. Isso inclui o HTML das páginas, os arquivos de JavaScript, as imagens da pasta
+<code>public</code>, as chamadas de API e até o favicon. Para um site de brinquedo, não há problema. Para o
+site da padaria, há três: o porteiro passa a ser chamado para servir uma foto de pão, o log do terminal fica
+ilegível e qualquer regra escrita com pressa começa a valer em lugares onde ela não devia valer.</p>
+<p>O terceiro problema é o mais grave e o menos óbvio. Imagine que a Ana escreva “se não tem sessão, manda
+para <code>/login</code>” sem restringir nada. A primeira visita sem sessão vai para <code>/login</code>. Só
+que <code>/login</code> também é uma requisição, também não tem sessão — e o middleware manda para
+<code>/login</code> de novo. O navegador desiste depois de algumas voltas e mostra
+<code>ERR_TOO_MANY_REDIRECTS</code>. O matcher é o que impede esse laço, porque ele decide onde o porteiro
+trabalha e onde ele nem aparece.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.3s
+ GET /painel/pedidos 200 in 312ms
+ GET /_next/static/css/app.css 200 in 4ms
+ GET /_next/static/chunks/main-app.js 200 in 6ms
+ GET /pao-frances.png 200 in 3ms
+ GET /favicon.ico 200 in 2ms
+ GET /api/estoque 200 in 18ms</pre>
+<p>Leia as linhas com atenção: uma página, dois arquivos internos do Next, uma imagem, um ícone e uma API.
+Sem matcher, o seu código rodou seis vezes para atender uma visita. Com matcher, ele roda uma vez — na linha
+do <code>/painel/pedidos</code> — e as outras cinco vão direto para o servidor de arquivos. É a diferença
+entre um porteiro que confere o crachá de quem entra no prédio e um porteiro que confere o crachá de cada
+pacote que passa na calçada.</p>
+
+<h2>3. A anatomia do <code>config.matcher</code></h2>
+<p>O arquivo tem duas partes que não se misturam: a função e o <code>config</code>. A função diz <em>o que
+fazer</em>; o <code>config</code> diz <em>onde fazer</em>. Quem separa as duas é o próprio Next: ele lê o
+<code>config</code> no momento do build, antes de qualquer requisição existir. Por isso o matcher tem de ser
+escrito com valores literais — strings fixas, sem <code>if</code>, sem variável, sem
+<code>process.env</code>. O build precisa saber a lista sem executar o seu código.</p>
+<pre class="term">// middleware.js — na raiz do projeto, fora de app/
+import { NextResponse } from "next/server";
+
+export function middleware(request) {
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ["/painel/:path*", "/conta/:path*"]
+};</pre>
+<p>Quatro observações sobre esse bloco, e todas importam. Primeira: o <code>import</code> vem de
+<code>next/server</code>, não de <code>next/navigation</code> — são pacotes diferentes e trocar um pelo outro
+dá erro de importação. Segunda: o nome da função é <code>middleware</code>; se você escrever
+<code>export function proxy</code> ou <code>export function Middleware</code>, o Next não encontra nada para
+rodar. Terceira: o <code>config</code> é um <code>export const</code>, declarado fora da função. Quarta: cada
+item da lista começa com barra e descreve um caminho, sem domínio e sem <code>http://</code>.</p>
+<p>Agora olhe a lista com olhos de quem vai usá-la: <code>/painel/:path*</code> cobre o painel inteiro,
+incluindo as páginas internas; <code>/conta/:path*</code> cobre a área da conta. O que não está na lista não
+passa pelo middleware — nem para ser liberado, nem para ser barrado. Essa é a parte que confunde: o matcher
+não é uma lista de exceções, é uma lista de <em>endereços vigiados</em>.</p>
+
+<div class="trynext" data-goal="texto:/admin/pedidos → o middleware roda">
+  <p class="try-task">Este laboratório tem a mesma função de casamento do matcher e uma lista de caminhos para
+  testar. Hoje o padrão é <code>/admin</code>, que só casa com o endereço exato. Faça o middleware rodar também
+  em <code>/admin/pedidos</code> e <code>/admin/pedidos/7</code> — sem perder <code>/admin</code> — e rode de
+  novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const matcher = ["/admin"];
+const caminhos = ["/", "/admin", "/admin/pedidos", "/admin/pedidos/7", "/loja"];
+
+// este laboratório entende duas formas: o caminho exato e .../:path*
+function casa(padrao, caminho) {
+  if (padrao.indexOf(":path*") === -1) return padrao === caminho;
+  const base = padrao.replace(":path*", "").replace(/\/$/, "");
+  return caminho === base || caminho.indexOf(base + "/") === 0;
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Matcher do painel&lt;/h1&gt;
+      &lt;ul&gt;
+        {caminhos.map((c) =&gt; (
+          &lt;li key={c}&gt;{c} → {matcher.some((m) =&gt; casa(m, c)) ? "o middleware roda" : "passa direto"}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Matcher do painel&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;/ → passa direto&lt;/li&gt;&lt;li&gt;/admin → o middleware roda&lt;/li&gt;&lt;li&gt;/admin/pedidos → passa direto&lt;/li&gt;&lt;li&gt;/admin/pedidos/7 → passa direto&lt;/li&gt;&lt;li&gt;/loja → passa direto&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const matcher = ["/admin/:path*"];
+const caminhos = ["/", "/admin", "/admin/pedidos", "/admin/pedidos/7", "/loja"];
+
+// este laboratório entende duas formas: o caminho exato e .../:path*
+function casa(padrao, caminho) {
+  if (padrao.indexOf(":path*") === -1) return padrao === caminho;
+  const base = padrao.replace(":path*", "").replace(/\/$/, "");
+  return caminho === base || caminho.indexOf(base + "/") === 0;
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Matcher do painel&lt;/h1&gt;
+      &lt;ul&gt;
+        {caminhos.map((c) =&gt; (
+          &lt;li key={c}&gt;{c} → {matcher.some((m) =&gt; casa(m, c)) ? "o middleware roda" : "passa direto"}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>4. Os quatro formatos de um padrão</h2>
+<p>O matcher não usa expressão regular na maior parte do tempo: ele usa um formato de dois-pontos, herdado
+das rotas dinâmicas. O trecho depois dos dois-pontos é o <em>nome</em> de um pedaço da URL, e o sinal que vem
+depois do nome diz quantos pedaços ele aceita. O nome é livre — <code>:path</code>, <code>:resto</code>,
+<code>:qualquer</code> —, mas o sinal, não. Ele decide o alcance, e é aí que quase todo mundo erra.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Padrão</th><th>Casa com</th><th>Não casa com</th></tr></thead>
+<tbody>
+<tr><td><code>/admin</code></td><td><code>/admin</code></td><td><code>/admin/pedidos</code></td></tr>
+<tr><td><code>/admin/:path</code></td><td><code>/admin/pedidos</code></td><td><code>/admin</code>, <code>/admin/pedidos/7</code></td></tr>
+<tr><td><code>/admin/:path*</code></td><td><code>/admin</code>, <code>/admin/pedidos</code>, <code>/admin/pedidos/7</code></td><td><code>/adminx</code></td></tr>
+<tr><td><code>/admin/:path+</code></td><td><code>/admin/pedidos</code>, <code>/admin/pedidos/7</code></td><td><code>/admin</code></td></tr>
+<tr><td><code>/admin/:path?</code></td><td><code>/admin</code>, <code>/admin/pedidos</code></td><td><code>/admin/pedidos/7</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Leia o asterisco como “zero ou mais pedaços”. É por isso que <code>/admin/:path*</code> casa com
+<code>/admin</code> — zero pedaços depois da barra — e também com <code>/admin/pedidos/7</code> — dois
+pedaços. O <code>+</code> é “um ou mais”: exige pelo menos um pedaço, então <code>/admin</code> fica de fora.
+O <code>?</code> é “zero ou um”: aceita <code>/admin</code> e <code>/admin/pedidos</code>, mas para no segundo
+nível. E o <code>:path</code> sozinho, sem sinal nenhum, é exatamente um pedaço: um endereço só, nem o pai nem
+o neto.</p>
+<p>Para o painel da padaria, o bom senso é <code>/admin/:path*</code>: cobre a porta de entrada e todos os
+andares. Se você quer proteger só a página de listagem e deixar as demais abertas, o formato certo é
+<code>/admin</code> — e aí você precisa de outro item na lista para cada página interna. Isso quase nunca é o
+que se quer, mas é o que se escreve por engano.</p>
+
+<h2>5. O matcher é uma lista, não uma fórmula</h2>
+<p>Uma confusão comum é achar que o matcher precisa de um padrão que resolva tudo. Não precisa: ele é um
+<em>array</em>, e cada item é uma porta independente. Se a padaria tem duas áreas fechadas, o painel e a
+conta do cliente, a lista tem dois itens. Não existe ordem de importância, não existe “o primeiro que casar
+vence” e não existe necessidade de juntar tudo em uma expressão gigante. O Next testa cada item contra o
+caminho; se qualquer um casar, o middleware roda.</p>
+<p>Isso deixa o arquivo legível, que é o verdadeiro ganho. Um matcher com quatro linhas curtas pode ser lido
+em voz alta: “painel inteiro, conta inteira, api inteira, checkout”. Um matcher com uma expressão de oitenta
+caracteres só pode ser lido por quem a escreveu — e, três meses depois, nem essa pessoa. A regra prática:
+quanto mais áreas, mais itens; quanto mais itens, mais claro o arquivo.</p>
+<p>Existe também a forma de objeto, para quando a decisão não é só o caminho. Em vez de uma string, o item
+tem <code>source</code> com o padrão e condições <code>has</code> ou <code>missing</code>: “só rode em
+<code>/api/:path*</code> quando o cabeçalho <code>x-assinatura</code> estiver presente”. A sintaxe do
+<code>source</code> é a mesma dos quatro formatos acima; o que muda é que agora o matcher também olha
+cabeçalho, cookie ou query. Para começar, use a lista de strings — ela resolve noventa por cento dos casos da
+padaria.</p>
+
+<div class="trynext" data-goal="texto:/conta/pedidos → o middleware roda">
+  <p class="try-task">A Ana abriu a área da conta dos clientes e esqueceu de vigiá-la: o painel está na lista,
+  a conta não. Acrescente <code>/conta</code> — inteira, com as páginas internas — e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const matcher = ["/admin/:path*"];
+const caminhos = ["/admin", "/admin/pedidos", "/conta", "/conta/pedidos", "/loja"];
+
+// este laboratório entende duas formas: o caminho exato e .../:path*
+function casa(padrao, caminho) {
+  if (padrao.indexOf(":path*") === -1) return padrao === caminho;
+  const base = padrao.replace(":path*", "").replace(/\/$/, "");
+  return caminho === base || caminho.indexOf(base + "/") === 0;
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Portas vigiadas&lt;/h1&gt;
+      &lt;ul&gt;
+        {caminhos.map((c) =&gt; (
+          &lt;li key={c}&gt;{c} → {matcher.some((m) =&gt; casa(m, c)) ? "o middleware roda" : "passa direto"}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Portas vigiadas&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;/admin → o middleware roda&lt;/li&gt;&lt;li&gt;/admin/pedidos → o middleware roda&lt;/li&gt;&lt;li&gt;/conta → passa direto&lt;/li&gt;&lt;li&gt;/conta/pedidos → passa direto&lt;/li&gt;&lt;li&gt;/loja → passa direto&lt;/li&gt;&lt;/ul&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const matcher = ["/admin/:path*", "/conta/:path*"];
+const caminhos = ["/admin", "/admin/pedidos", "/conta", "/conta/pedidos", "/loja"];
+
+// este laboratório entende duas formas: o caminho exato e .../:path*
+function casa(padrao, caminho) {
+  if (padrao.indexOf(":path*") === -1) return padrao === caminho;
+  const base = padrao.replace(":path*", "").replace(/\/$/, "");
+  return caminho === base || caminho.indexOf(base + "/") === 0;
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Portas vigiadas&lt;/h1&gt;
+      &lt;ul&gt;
+        {caminhos.map((c) =&gt; (
+          &lt;li key={c}&gt;{c} → {matcher.some((m) =&gt; casa(m, c)) ? "o middleware roda" : "passa direto"}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>6. O que o matcher não vê</h2>
+<p>O matcher compara o padrão com o <strong>caminho</strong> da URL: só o pedaço que começa na primeira barra
+depois do domínio. Tudo o mais fica de fora, e isso produz quatro surpresas que valem uma seção inteira.</p>
+<p>A primeira é a query string. Quando alguém abre <code>/admin?aba=pedidos</code>, o caminho é
+<code>/admin</code>; o <code>?aba=pedidos</code> não entra na comparação. Você não precisa escrever
+<code>/admin?aba=pedidos</code> no matcher — e, se escrever, ele não casa com nada. Para olhar a query, use
+<code>request.nextUrl.searchParams</code> dentro da função.</p>
+<p>A segunda é o domínio. O matcher não sabe se a requisição veio de <code>loja.test</code> ou de
+<code>painel.loja.test</code>: ele recebe apenas o caminho. Se a regra depende do subdomínio, ela vive no
+corpo do middleware, olhando <code>request.nextUrl.hostname</code>, e não no matcher.</p>
+<p>A terceira é o <strong>grupo de rotas</strong>, aquela pasta entre parênteses que serve para organizar
+arquivos sem mexer na URL. Na aula de estrutura de pastas você viu que <code>app/(loja)/produtos/page.jsx</code>
+responde em <code>/produtos</code>. Pois o matcher trabalha com a URL final, não com a pasta: um padrão escrito
+com <code>(loja)</code> dentro nunca casa com nada. É o erro mais silencioso do assunto, porque não há erro
+nenhum — o middleware simplesmente não roda e a página abre normalmente.</p>
+<p>A quarta é o arquivo interno. O Next serve JavaScript, CSS e imagens otimizadas em caminhos que começam com
+<code>/_next/</code>. Eles não precisam do seu porteiro e, na prática, você os exclui do matcher com uma
+expressão negativa. A recomendação oficial usa <code>/((?!api|_next/static|_next/image|favicon.ico).*)</code>:
+os parênteses com <code>?!</code> querem dizer “qualquer caminho que não comece com estas palavras”.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O padrão com o nome do grupo</p>
+<p>A pasta é <code>app/(painel)/admin/pedidos/page.jsx</code> e o matcher foi escrito como
+<code>"/(painel)/admin/:path*"</code>. O endereço real é <code>/admin/pedidos</code>, então o padrão nunca
+casa: o middleware não roda, o painel abre para qualquer visitante e não aparece um único aviso no terminal.
+Conserto: tire o grupo do padrão. O matcher fala URL, não fala pasta.</p>
+</div>
+
+<div class="trynext" data-goal="texto:/admin/pedidos → o middleware roda;;rota:/admin/pedidos" data-rota="/admin/pedidos">
+  <p class="try-task">A página de pedidos mora dentro do grupo <code>(painel)</code> e o matcher foi escrito
+  com o nome do grupo. A caixa abre em <code>/admin/pedidos</code>. Olhe a tabela de rotas: o grupo não
+  aparece no endereço. Corrija o padrão para o middleware rodar nesse caminho.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/(painel)/admin/pedidos/page.jsx
+const matcher = ["/(painel)/admin/:path*"];
+const caminhos = ["/admin", "/admin/pedidos", "/admin/pedidos/7"];
+
+// este laboratório entende duas formas: o caminho exato e .../:path*
+function casa(padrao, caminho) {
+  if (padrao.indexOf(":path*") === -1) return padrao === caminho;
+  const base = padrao.replace(":path*", "").replace(/\/$/, "");
+  return caminho === base || caminho.indexOf(base + "/") === 0;
+}
+
+export default function Pedidos() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Pedidos do dia&lt;/h1&gt;
+      &lt;ul&gt;
+        {caminhos.map((c) =&gt; (
+          &lt;li key={c}&gt;{c} → {matcher.some((m) =&gt; casa(m, c)) ? "o middleware roda" : "passa direto"}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /admin/pedidos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /admin/pedidos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;section&gt;&lt;h1&gt;Pedidos do dia&lt;/h1&gt;&lt;ul&gt;&lt;li&gt;/admin → passa direto&lt;/li&gt;&lt;li&gt;/admin/pedidos → passa direto&lt;/li&gt;&lt;li&gt;/admin/pedidos/7 → passa direto&lt;/li&gt;&lt;/ul&gt;&lt;/section&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/(painel)/admin/pedidos/page.jsx
+const matcher = ["/admin/:path*"];
+const caminhos = ["/admin", "/admin/pedidos", "/admin/pedidos/7"];
+
+// este laboratório entende duas formas: o caminho exato e .../:path*
+function casa(padrao, caminho) {
+  if (padrao.indexOf(":path*") === -1) return padrao === caminho;
+  const base = padrao.replace(":path*", "").replace(/\/$/, "");
+  return caminho === base || caminho.indexOf(base + "/") === 0;
+}
+
+export default function Pedidos() {
+  return (
+    &lt;section&gt;
+      &lt;h1&gt;Pedidos do dia&lt;/h1&gt;
+      &lt;ul&gt;
+        {caminhos.map((c) =&gt; (
+          &lt;li key={c}&gt;{c} → {matcher.some((m) =&gt; casa(m, c)) ? "o middleware roda" : "passa direto"}&lt;/li&gt;
+        ))}
+      &lt;/ul&gt;
+    &lt;/section&gt;
+  );
+}</pre>
+</div>
+
+<h2>7. Três cenários de matcher mal escrito</h2>
+<p>Os erros de matcher quase nunca aparecem como erro. Eles aparecem como comportamento: uma página que abre
+para quem não devia, um laço de redirecionamento, um pedido que some. Vale conhecer os três cenários clássicos
+antes de escrever o seu.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O matcher que protege tudo e derruba o login</p>
+<p>Alguém escreve <code>matcher: ["/:path*"]</code> querendo dizer “todas as páginas”. O middleware então roda
+também em <code>/login</code>, na página de erro, nos arquivos de estilo e na API que busca o CEP. Se a regra
+manda para o login quem não tem sessão, a própria tela de login entra no laço. Conserto: liste as áreas
+fechadas ou use a expressão negativa que exclui <code>api</code> e <code>_next</code>.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O <code>:path</code> sem asterisco</p>
+<p>A lista tem <code>"/admin/:path"</code> e o painel tem três níveis: <code>/admin</code>,
+<code>/admin/pedidos</code> e <code>/admin/pedidos/7</code>. Só o nível do meio é vigiado. O endereço
+<code>/admin</code> não é: falta um pedaço. O detalhe mais perigoso é o terceiro nível, que também é uma página
+interna e passa direto. Conserto: com <code>:path*</code>, os três ficam cobertos.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O arquivo no lugar errado</p>
+<p>O código está perfeito, o matcher está perfeito, e nada acontece. O arquivo foi salvo em
+<code>app/middleware.js</code> — dentro da pasta <code>app</code>. O Next procura o middleware na raiz do
+projeto, ao lado de <code>package.json</code>. Conserto: mover o arquivo para fora de <code>app</code> e
+reiniciar o servidor de desenvolvimento, porque o Next só monta o middleware ao subir.</p>
+</div>
+
+<h2>8. Receitas prontas para a padaria</h2>
+<p>Com os quatro formatos na cabeça, escrever o matcher vira escolher a receita mais próxima. As cinco abaixo
+cobrem quase tudo o que um site pequeno precisa. Repare que nenhuma delas é uma fórmula: são listas curtas, do
+jeito que o arquivo deve ficar.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Objetivo</th><th>Matcher</th><th>Leitura em voz alta</th></tr></thead>
+<tbody>
+<tr><td>Vigiar o painel inteiro</td><td><code>["/painel/:path*"]</code></td><td>o painel e tudo abaixo dele</td></tr>
+<tr><td>Vigiar duas áreas</td><td><code>["/painel/:path*", "/conta/:path*"]</code></td><td>duas portas, sem truque</td></tr>
+<tr><td>Vigiar tudo, menos o que é público</td><td><code>["/((?!api|_next/static|_next/image|favicon.ico).*)"]</code></td><td>o site inteiro, com a lista de exceções</td></tr>
+<tr><td>Vigiar só a API</td><td><code>["/api/:path*"]</code></td><td>as chamadas de dados</td></tr>
+<tr><td>Vigiar só o nível de cima</td><td><code>["/painel"]</code></td><td>uma página, uma porta</td></tr>
+</tbody>
+</table>
+</div>
+<p>Duas dessas receitas merecem um comentário. A terceira é a única que usa expressão regular: os parênteses
+com <code>?!</code> significam “não comece com”; tudo o que vem depois do <code>|</code> é a lista de caminhos
+que ficam de fora. Ela é ótima quando o site é novo e as áreas fechadas ainda não têm nome — e péssima quando
+alguém adiciona uma área pública nova e esquece de incluí-la na lista. A quinta é a mais perigosa das cinco:
+protege uma página só e dá a sensação de que o resto do painel está protegido.</p>
+<p>Se a padaria tem um webhook do fornecedor de farinha, ele também entra na conversa, mas do lado oposto: o
+webhook <em>precisa</em> ficar fora do matcher. Um middleware que exige sessão em <code>/api/:path*</code>
+derruba a chamada da máquina do fornecedor, que não tem navegador nem cookie. Nesse caso, a lista ganha uma
+exceção explícita: <code>["/api/((?!revalidar).*)"]</code> — e a página de revalidação segue aberta, protegida
+por outro mecanismo, que é o assunto de uma aula mais adiante.</p>
+
+<h2>9. Os erros de matcher que o build denuncia</h2>
+<p>Nem tudo é silêncio. Alguns erros de matcher param o build na hora, e reconhecê-los economiza um bom tempo.
+O primeiro é o padrão sem barra inicial: <code>"admin"</code> em vez de <code>"/admin"</code>. O Next exige que
+todo item comece com <code>/</code> e avisa no build; a mensagem fala em valor inválido para o matcher. O
+segundo é o matcher que não é literal: uma string montada com variável, um <code>map</code> sobre um array
+importado, um <code>process.env</code>. O build precisa da lista antes de executar qualquer coisa, então ele
+recusa.</p>
+<p>O terceiro é a expressão regular malformada — um parêntese sem fechar, um <code>?</code> solto, uma barra
+não escapada. Aqui o erro aparece como exceção ao compilar o padrão, e a mensagem costuma apontar a posição do
+problema. O quarto é o nome da função: se o arquivo exporta <code>default</code> de uma função chamada
+<code>middleware</code>, funciona; se exporta só um objeto, não. O quinto não é erro de build, é erro de
+expectativa: achar que o matcher protege. Ele não protege. Ele escolhe onde a sua função roda.</p>
+<pre class="term">$ npx next build
+
+ ⨯ Invalid middleware matcher configuration
+   The matcher must be an array of strings starting with "/".
+
+   matcher: ["admin/:path*"]
+
+$ npx next build
+
+ ✓ Compiled successfully in 1904ms
+ ✓ Generating static pages (5/5)</pre>
+<p>A comparação entre os dois builds é a lição: o primeiro foi recusado antes de gerar qualquer página; o
+segundo passou porque a lista estava correta. Note que o build não diz se a sua regra está <em>certa</em> — só
+se ela é <em>válida</em>. Um matcher válido e errado é o caso mais comum, e é por isso que a próxima seção
+existe.</p>
+
+<h2>10. Como testar o matcher sem adivinhar</h2>
+<p>Existe uma forma barata de conferir um matcher: escrever o caminho no terminal e olhar a resposta. O
+middleware de verdade responde antes da página, então um <code>curl -I</code> mostra o código de status e o
+cabeçalho <code>location</code> quando há redirecionamento. Se o status é <code>200</code> e o HTML veio, o
+middleware ou deixou passar ou não rodou — e essa diferença só aparece no log do servidor.</p>
+<pre class="term">$ curl -I http://localhost:3000/painel/pedidos
+
+HTTP/1.1 307 Temporary Redirect
+location: /login?proximo=/painel/pedidos
+
+$ curl -I http://localhost:3000/painel/pedidos/7
+
+HTTP/1.1 307 Temporary Redirect
+location: /login?proximo=/painel/pedidos/7
+
+$ curl -I http://localhost:3000/produtos
+
+HTTP/1.1 200 OK</pre>
+<p>Repare no que os três comandos provam. Os dois primeiros endereços foram barrados, e o terceiro passou —
+logo, o padrão cobre o painel em dois níveis e não cobre a loja. Se o terceiro também devolvesse
+<code>307</code>, o padrão estaria largo demais. Se o segundo devolvesse <code>200</code>, estaria estreito
+demais. Um teste com três endereços vale mais do que reler a lista dez vezes.</p>
+<p>O outro teste é o do log. Coloque <code>console.log(request.nextUrl.pathname)</code> na primeira linha da
+função e observe o terminal enquanto navega. Cada caminho que aparece ali é um caminho que o matcher deixou
+passar. Se um endereço que você esperava vigiar não aparece, o problema está no padrão — não na função. Se
+aparece um endereço que você não esperava, o padrão está largo. Depois de conferir, apague o
+<code>console.log</code>: em produção ele escreve no log de cada requisição e ninguém merece isso.</p>
+<p>Por fim, o laboratório desta página serve para o mesmo fim, com uma vantagem: você muda o padrão e vê a
+decisão de todos os caminhos de uma vez, sem reiniciar servidor. Ele não substitui o <code>curl</code> — o
+laboratório testa o padrão, o <code>curl</code> testa o arquivo —, mas resolve a dúvida mais comum (“meu padrão
+cobre essa subpasta?”) em dois segundos.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o matcher do painel</p>
+<div class="ex-code">export const config = {
+  matcher: ["/painel/<input data-answer=":path*">", "/conta/<input data-answer=":path*">"]
+};</div>
+<p class="ex-dica">Dica: o sinal que aceita zero ou mais pedaços é o mesmo nos dois itens. Sem ele, só a porta
+de entrada de cada área fica vigiada, e as páginas internas passam direto.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Onde o arquivo <code>middleware.js</code> precisa
+ficar?</p>
+<label><input type="radio" name="q1"> dentro de <code>app/</code>, ao lado do <code>layout.jsx</code></label>
+<label><input type="radio" name="q1"> na raiz do projeto, ao lado de <code>package.json</code></label>
+<label><input type="radio" name="q1"> em <code>public/</code>, junto dos arquivos estáticos</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Qual padrão vigia <code>/admin</code>,
+<code>/admin/pedidos</code> e <code>/admin/pedidos/7</code>?</p>
+<label><input type="radio" name="q2"> <code>/admin</code></label>
+<label><input type="radio" name="q2"> <code>/admin/:path</code></label>
+<label><input type="radio" name="q2"> <code>/admin/:path*</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que o <code>config.matcher</code> decide?</p>
+<label><input type="radio" name="q3"> em quais caminhos o middleware roda</label>
+<label><input type="radio" name="q3"> quem tem permissão para entrar no painel</label>
+<label><input type="radio" name="q3"> quais páginas entram na tabela de rotas</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O middleware é um arquivo único na raiz do projeto — fora de <code>app</code> — que roda antes da página e
+pode deixar passar, redirecionar ou reescrever. Quem decide onde ele roda é o <code>export const config</code>,
+e dentro dele o <code>matcher</code>: uma lista de padrões de caminho, com valores literais, cada item
+começando com barra. Sem matcher, ele roda em tudo — imagens, CSS, API, login — e é aí que nascem o laço de
+redirecionamento e o log ilegível. Os formatos são quatro: <code>:path</code> para um pedaço,
+<code>:path*</code> para zero ou mais, <code>:path+</code> para um ou mais e <code>:path?</code> para zero ou
+um. O matcher olha só o caminho: query string, domínio e nome de grupo entre parênteses ficam de fora, e um
+padrão escrito com o nome do grupo nunca casa. Matcher válido não é matcher certo — por isso se testa com
+<code>curl</code> em três endereços e se olha o log. Ele também não protege nada: escolhe onde a sua função
+roda. Proteger é o assunto da próxima aula, em que o middleware finalmente vai responder com um
+redirecionamento de verdade.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

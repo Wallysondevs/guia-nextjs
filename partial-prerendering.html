@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Partial Prerendering | Guia Next.js</title>
+<meta name="description" content="Partial Prerendering no Next.js 16: o shell estático, o buraco que chega em streaming, o Suspense, o cacheComponents e os erros que derrubam o shell da padaria da Ana.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Partial <span class="hl">Prerendering</span></h1>
+<p class="intro">A Ana quer uma home que abra no mesmo instante em que o cliente toca no link, e mesmo assim
+mostre o pão do dia, que muda a cada fornada. Até aqui ela teve de escolher: página estática, rapidíssima,
+mas com o preço de ontem; ou página dinâmica, sempre fresca, mas que fica em branco enquanto o servidor
+conversa com o banco. Nesta aula ela conhece o <strong>Partial Prerendering</strong> (PPR), a ideia de
+entregar na hora o HTML que não depende de nada e deixar um <em>buraco</em> na página para o pedaço que
+precisa de dados, que chega logo depois. No caminho ela aprende onde ficam as fronteiras desse buraco, por
+que um <code>await</code> no lugar errado apaga o shell inteiro e como ler o build que mostra
+<code>◐</code> em vez de <code>○</code>.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é o <em>shell</em> estático e o que é o <em>buraco</em> de uma página.</li>
+  <li>Como o PPR se encaixa nos Cache Components do Next.js 16.</li>
+  <li>Onde colocar o <code>&lt;Suspense&gt;</code> para marcar o buraco.</li>
+  <li>Por que o <code>await</code> no topo do componente derruba o shell.</li>
+  <li>Como ler a tabela de rotas de um projeto com PPR ligado.</li>
+  <li>O que fazer quando a página fica lenta, vazia ou com preço velho.</li>
+</ul>
+</div>
+
+<h2>1. O dilema de sempre: estática ou dinâmica</h2>
+<p>Toda página do Next cai em um de dois mundos. No primeiro, o HTML é montado uma vez, no build, e fica
+guardado. Quem pede recebe aquele HTML pronto em poucos milissegundos, sem o servidor pensar em nada. É o
+mundo das páginas <strong>estáticas</strong>. No segundo, o HTML é montado a cada pedido, porque depende de
+algo que só se sabe na hora: quem está logado, qual produto veio na URL, quanto custa hoje. É o mundo das
+páginas <strong>dinâmicas</strong>.</p>
+<p>O problema é que a vida real não se divide assim. A home da padaria tem um cabeçalho, um menu, um
+título e uma lista de categorias que nunca mudam. E tem, no meio, o pão do dia e o aviso de fornada, que
+mudam a cada hora. Se a página inteira for estática, o pão do dia fica velho. Se a página inteira for
+dinâmica, o cabeçalho e o menu — que são iguais para todo mundo — passam a esperar o banco responder. É
+como jogar fora o pão de ontem e assar tudo de novo cada vez que alguém entra na loja.</p>
+<p>Durante anos a saída foi escolher um dos dois e conviver com o preço. Depois veio o
+<strong>Partial Prerendering</strong>: em vez de escolher, a mesma página entrega o pedaço estático na hora
+e deixa o pedaço dinâmico chegar em seguida, dentro do mesmo HTML. A parte estática é chamada de
+<em>shell</em>; a parte dinâmica, de <em>buraco</em>. O navegador recebe o shell primeiro, já desenhado, e o
+buraco é preenchido quando o servidor termina de buscar o dado.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A home que espera o banco</p>
+<p>Na padaria da Ana, a home levava 900 ms para aparecer. O motivo não era o banco lento: era que o banco
+era consultado <em>antes</em> de o primeiro byte sair, e o cabeçalho, o menu e o título esperavam junto.
+Com o PPR, o cabeçalho e o título saem em 20 ms, o navegador desenha a página quase instantaneamente e o
+preço do pão chega meio segundo depois, no lugar marcado. O cliente vê a loja aberta enquanto o pão
+assenta.</p>
+</div>
+
+<h2>2. O que é, na prática, o Partial Prerendering</h2>
+<p>PPR não é um tipo novo de arquivo nem uma função que você chama. É uma <em>forma de montar</em> a página
+que você já escreve. O Next pré-renderiza tudo o que é possível pré-renderizar — layout, textos, imagens,
+listas fixas — e guarda esse HTML. Quando alguém pede a página, esse HTML sai imediatamente. Só as partes
+que dependem de dados de requisição ficam pendentes, e cada uma delas é preenchida assim que fica pronta,
+sem recarregar a página e sem apagar o que já está na tela.</p>
+<p>Para isso funcionar, o Next precisa saber onde estão os buracos. Ele não adivinha: quem marca o buraco é
+você, com um <code>&lt;Suspense&gt;</code>. Tudo o que está dentro do <code>&lt;Suspense&gt;</code> pode
+esperar; tudo o que está fora precisa estar pronto no build. Essa é a regra toda. Se você não colocar
+fronteira nenhuma e a página buscar dados, não existe shell: a página inteira espera. É o comportamento
+antigo, com outro nome.</p>
+
+<dl class="anatomy">
+<dt>shell</dt>
+<dd>O HTML que o Next consegue montar sem consultar nada. Sai no primeiro instante, igual para todo mundo,
+e é o que faz a página parecer instantânea.</dd>
+<dt>buraco</dt>
+<dd>O pedaço que depende de dado da requisição (o preço de hoje, o carrinho, o nome do cliente). É
+renderizado no servidor e chega depois, em streaming.</dd>
+<dt>&lt;Suspense&gt;</dt>
+<dd>A etiqueta do React que marca a fronteira. O que está dentro é buraco; o que está fora é shell.
+O <code>fallback</code> é o que aparece no lugar do buraco enquanto ele não chega.</dd>
+<dt>streaming</dt>
+<dd>A entrega em pedaços: o servidor manda o shell, mantém a conexão aberta e vai mandando cada buraco
+assim que ele fica pronto. Não é uma segunda requisição.</dd>
+</dl>
+
+<h2>3. Ligando o PPR no Next.js 16: <code>cacheComponents</code></h2>
+<p>Aqui muda uma coisa em relação aos tutoriais antigos. Nas versões 15, o PPR era uma opção experimental
+chamada <code>experimental.ppr</code>. No Next.js 16 essa opção <strong>foi removida</strong>: o PPR virou
+parte de um pacote maior, os <strong>Cache Components</strong>, ligados por uma chave só no
+<code>next.config.ts</code>. Você não liga “o PPR”; você liga os Cache Components, e o PPR vem junto como
+consequência de como você escreve as páginas.</p>
+<pre class="term">// next.config.ts
+import type { NextConfig } from "next";
+
+const nextConfig: NextConfig = {
+  cacheComponents: true,
+  partialPrefetching: true,
+};
+
+export default nextConfig;
+</pre>
+<p>Com essa chave ligada, o padrão do Next se inverte: buscar dados passa a ser <em>dinâmico por
+padrão</em>, e nada é cacheado sem você pedir. Isso assusta no começo e é justamente o que torna o PPR
+possível: como o Next sabe exatamente o que é dinâmico, ele consegue separar o shell do buraco sem
+adivinhar. A outra consequência é que algumas opções por rota somem — <code>export const dynamic</code>,
+<code>export const revalidate</code>, <code>export const fetchCache</code> e
+<code>export const dynamicParams</code> não são mais o jeito de fazer as coisas nesse modelo. Quem tenta
+usar recebe erro de build.</p>
+<p>Não ligue tudo de uma vez num projeto grande. A recomendação oficial é migrar rota por rota: ligue a
+chave, veja o que o build reclama, conserte uma página, siga para a próxima. A partir do Next 16.4 existe
+até um ajuste por rota para deixar uma página “bloquear” de propósito enquanto você migra. Nesta aula vamos
+supor que a padaria já ligou a chave e está ajustando as páginas.</p>
+
+<h2>4. O <code>&lt;Suspense&gt;</code> marca o buraco</h2>
+<p>O <code>&lt;Suspense&gt;</code> vem do React e você já o viu na aula de streaming. A diferença é que,
+com PPR, ele deixa de ser um detalhe de carregamento e passa a ser <em>a</em> ferramenta de arquitetura: é
+ele que autoriza o Next a entregar o resto da página antes. Um <code>&lt;Suspense&gt;</code> sem
+<code>fallback</code> é aceito, mas o buraco fica invisível — a página “salta” quando o conteúdo chega. Um
+<code>fallback</code> com a mesma altura e o mesmo formato do conteúdo final evita esse salto.</p>
+<p>Repare que o buraco não é “a página”: é o menor pedaço possível. Se você envolver a página inteira num
+<code>&lt;Suspense&gt;</code>, o shell fica vazio e você perdeu o PPR sem perceber. A fronteira deve ficar
+o mais <em>fundo</em> possível, em volta do componente que realmente espera dados.</p>
+
+<div class="trynext" data-goal="texto:Produto 7;;rota:/produtos/[id]" data-rota="/produtos/7">
+  <p class="try-task">Esta é a página de um produto, aberta no endereço <code>/produtos/7</code>. O
+  componente recebe <code>params</code>, mas no Next atual ele chega como uma promessa: sem
+  <code>await</code>, o buraco não sabe qual produto mostrar. Desembrulhe o <code>params</code> e faça o
+  título dizer o número.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+export default function Produto({ params }) {
+  return &lt;h1&gt;Produto&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+(saída do motor — o --fix grava aqui)
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Produto {id}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>O número <code>ƒ</code> na tabela de rotas é a pista de que essa página tem um buraco garantido: o
+endereço só se conhece no pedido, então nada que dependa dele pode entrar no shell. É por isso que, em
+rotas dinâmicas, o costume é ter um <code>loading.jsx</code> ou um <code>&lt;Suspense&gt;</code> logo no
+começo: o Next precisa de um lugar para colocar o shell enquanto o <code>params</code> não resolve.</p>
+
+<h2>5. O shell nasce no layout</h2>
+<p>Se o shell é “tudo o que não depende de dados”, então o melhor lugar para o cabeçalho, o menu e o rodapé
+é o <code>layout.jsx</code>. O layout não recebe <code>params</code>, não lê cookie, não sabe quem chegou:
+ele é a moldura. Tudo o que você escreve nele é pré-renderizado uma vez e reaproveitado em todas as páginas
+— e continua na tela quando o buraco da página chega.</p>
+<p>Há um detalhe de iniciante que vale ouro: se o cabeçalho estiver <em>dentro</em> da página, ele é
+renderizado junto com o buraco, e a página pisca (o cabeçalho “nasce” depois). Se ele estiver no layout,
+ele já está lá no primeiro byte. O exercício abaixo é pequeno de propósito, mas é a diferença entre uma
+loja que abre instantânea e uma loja que abre em branco.</p>
+
+<div class="trynext" data-goal="texto:&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;main&gt;;;texto:Bem-vindo à padaria">
+  <p class="try-task">O cabeçalho está desenhado dentro da página, então ele entra no buraco e pisca a cada
+  visita. Mova o <code>&lt;header&gt;</code> para o layout, <em>antes</em> do <code>&lt;main&gt;</code>, e
+  rode de novo: o shell passa a começar pelo cabeçalho.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;main&gt;{children}&lt;/main&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;header&gt;Padaria da Ana&lt;/header&gt;
+      &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;
+    &lt;/&gt;
+  );
+}</pre>
+<pre class="out">
+(saída do motor — o --fix grava aqui)
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        &lt;main&gt;{children}&lt;/main&gt;
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>A meta confere a <em>posição</em> do cabeçalho no HTML, não só a presença dele. Isso não é manha do
+testador: é a única forma de provar que o cabeçalho saiu da parte que espera dados. Quando ele está no
+layout, aparece antes do <code>&lt;main&gt;</code>; quando está na página, aparece depois.</p>
+
+<h2>6. O <code>await</code> que derruba o shell</h2>
+<p>Existe um jeito muito fácil de perder o PPR inteiro: escrever <code>await</code> no topo do componente
+da página. Quando você faz isso, nada pode ser renderizado antes da resposta do banco, porque a função
+inteira fica pendurada naquela promessa. O Next não tem onde cortar a página e o resultado é uma página
+dinâmica comum — lenta como antes, com um nome novo no build.</p>
+<p>O conserto tem sempre o mesmo formato: <em>empurre o <code>await</code> para dentro de um componente
+filho</em>. A página vira uma função síncrona que devolve o título, o menu e o
+<code>&lt;Suspense&gt;</code>; o filho é <code>async</code>, espera o dado e desenha só o pedaço dele. É
+uma mudança de três linhas que muda o tempo de resposta de 900 ms para 20 ms.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O layout também pode matar o shell</p>
+<p>A Ana colocou o preço do pão no rodapé do <code>layout.jsx</code>, com <code>await</code>. Resultado:
+o shell deixou de existir, porque o layout embrulha <em>todas</em> as páginas e agora todas dependem do
+banco. Se um dado precisa aparecer em todas as telas, ele não vai no layout direto: vai em um componente
+próprio, dentro de um <code>&lt;Suspense&gt;</code> do layout. O layout continua síncrono; só o pedacinho
+espera.</p>
+</div>
+
+<h2>7. Como ler o build com PPR ligado</h2>
+<p>Com os Cache Components ligados, a tabela do <code>npm run build</code> ganha um símbolo novo. Vale
+decorar os quatro, porque é neles que você descobre o que está acontecendo sem abrir o navegador.</p>
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+
+ ✓ Compiled successfully in 2.1s
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ◐ /
+├ ○ /categorias
+├ ƒ /produtos/[id]
+└ ○ /_not-found
+
+○  (Static)             prerendered as static content
+◐  (Partial Prerender)  prerendered as static HTML with dynamic server-streamed content
+ƒ  (Dynamic)            server-rendered on demand
+</pre>
+<p>O <code>◐</code> quer dizer exatamente o que esta aula inteira descreve: aquela rota tem um shell
+pré-renderizado <em>e</em> conteúdo dinâmico chegando por streaming. Se a home da padaria aparece com
+<code>○</code> e você esperava <code>◐</code>, o buraco desapareceu — provavelmente alguém colocou o dado
+para dentro do shell. Se aparece com <code>ƒ</code> e você esperava <code>◐</code>, o shell desapareceu —
+provavelmente falta fronteira, ou sobrou um <code>await</code> no topo.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Símbolo</th><th>Nome no build</th><th>O que o visitante recebe</th><th>Onde você errou se não era isso</th></tr></thead>
+<tbody>
+<tr><td><code>○</code></td><td>Static</td><td>HTML pronto, idêntico para todos</td><td>faltou um dado dinâmico entrar na página</td></tr>
+<tr><td><code>◐</code></td><td>Partial Prerender</td><td>shell na hora + buracos em streaming</td><td>é o alvo desta aula; se não veio, procure o <code>await</code></td></tr>
+<tr><td><code>ƒ</code></td><td>Dynamic</td><td>HTML montado a cada pedido</td><td>falta <code>&lt;Suspense&gt;</code> em volta do dado</td></tr>
+<tr><td><code>●</code></td><td>SSG com dados</td><td>HTML do build com dados do build</td><td>o dado mudou depois do build e ficou velho</td></tr>
+</tbody>
+</table>
+</div>
+<p>Uma leitura útil: uma rota <code>◐</code> mal feita responde como <code>ƒ</code> e você não percebe,
+porque as duas funcionam. Só o tempo de resposta e a tabela contam a verdade. Compare o
+<code>curl -w "%{time_starttransfer}"</code> de uma e de outra antes de comemorar.</p>
+
+<h2>8. O que vai para o shell e o que vai para o buraco</h2>
+<p>A decisão não é sobre tags, é sobre origem do dado. Pergunte de onde vem a informação: se vem do código
+(um texto, uma lista fixa, uma imagem da pasta <code>public</code>), é shell. Se vem de fora, no momento do
+pedido (banco, API, arquivo que muda, cookie, cabeçalho, <code>params</code>,
+<code>searchParams</code>), é buraco. Existe uma terceira categoria, a dos dados que mudam devagar — o
+catálogo de pães, por exemplo — que pode ser cacheada com <code>use cache</code> e então <em>entra</em> no
+shell, porque o Next tem o valor no build. Esse é o assunto da próxima aula.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Peça da página</th><th>Destino</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td>título, textos fixos, menu</td><td>shell</td><td>não dependem de nada e são iguais para todos</td></tr>
+<tr><td><code>params</code> e <code>searchParams</code></td><td>buraco</td><td>só se conhecem no pedido</td></tr>
+<tr><td><code>cookies()</code> e <code>headers()</code></td><td>buraco</td><td>são a identidade de quem pediu</td></tr>
+<tr><td>carrinho, saldo, nome do cliente</td><td>buraco</td><td>mudam de pessoa para pessoa</td></tr>
+<tr><td>catálogo com <code>use cache</code></td><td>shell</td><td>o valor é o mesmo para todos e o Next o tem guardado</td></tr>
+<tr><td><code>new Date()</code> no corpo do componente</td><td>erro de build</td><td>muda a cada execução; o Next não consegue pré-renderizar</td></tr>
+</tbody>
+</table>
+</div>
+<p>E tem a repetição, que é o erro silencioso: dois componentes do mesmo buraco chamando a mesma consulta.
+Cada um espera a sua, o banco recebe duas visitas e a página demora o dobro. No Next real, a mesma função
+cacheada com <code>use cache</code> (ou deduplicada com <code>React.cache</code>) responde uma vez só. Na
+caixa abaixo a consulta é contada por uma variável de módulo, para você ver o desperdício acontecer.</p>
+
+<div class="trynext" data-goal="texto:leituras no estoque: 1;;texto:Pão francês">
+  <p class="try-task">A lista e o rodapé consultam o estoque cada um por si: o rodapé mostra duas leituras.
+  Guarde o resultado da primeira consulta e devolva o mesmo objeto na segunda, para o buraco fazer uma
+  leitura só.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const estoque = [
+  { id: 1, nome: "Pão francês", preco: 1.2 },
+  { id: 2, nome: "Café", preco: 3 }
+];
+
+let leituras = 0;
+
+async function lerEstoque() {
+  leituras = leituras + 1;
+  return estoque;
+}
+
+async function Lista() {
+  const itens = await lerEstoque();
+  return (
+    &lt;ul&gt;
+      {itens.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}: R$ {p.preco.toFixed(2)}&lt;/li&gt;)}
+    &lt;/ul&gt;
+  );
+}
+
+async function Rodape() {
+  const itens = await lerEstoque();
+  return &lt;p&gt;{itens.length} produtos no buraco · leituras no estoque: {leituras}&lt;/p&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;Lista /&gt;
+      &lt;Rodape /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+(saída do motor — o --fix grava aqui)
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const estoque = [
+  { id: 1, nome: "Pão francês", preco: 1.2 },
+  { id: 2, nome: "Café", preco: 3 }
+];
+
+let leituras = 0;
+let guardado = null;
+
+async function lerEstoque() {
+  if (guardado) return guardado;
+  leituras = leituras + 1;
+  guardado = estoque;
+  return guardado;
+}
+
+async function Lista() {
+  const itens = await lerEstoque();
+  return (
+    &lt;ul&gt;
+      {itens.map((p) =&gt; &lt;li key={p.id}&gt;{p.nome}: R$ {p.preco.toFixed(2)}&lt;/li&gt;)}
+    &lt;/ul&gt;
+  );
+}
+
+async function Rodape() {
+  const itens = await lerEstoque();
+  return &lt;p&gt;{itens.length} produtos no buraco · leituras no estoque: {leituras}&lt;/p&gt;;
+}
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;Lista /&gt;
+      &lt;Rodape /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>9. Os erros comuns de quem começa com PPR</h2>
+<p>Quase todo problema com PPR é um destes quatro: o shell não existe, o buraco engoliu a página, o buraco
+quebrou sozinho ou o dado ficou velho. Todos deixam rastro no terminal, e todos têm conserto pequeno.</p>
+<p>O primeiro é a mensagem que mais aparece quando você liga <code>cacheComponents</code>: o build para e
+diz que encontrou dado não cacheado fora de um <code>&lt;Suspense&gt;</code>. Nas versões 16.0 a 16.2 o
+texto era <em>“Uncached data was accessed outside of &lt;Suspense&gt;”</em>; da 16.3 em diante ele virou
+três variantes, uma para dado de execução, uma para dado não cacheado e uma para quando o build não
+consegue distinguir. O conserto é sempre o mesmo: achar quem acessa o dado e envolvê-lo, ou mover o acesso
+para dentro de uma função com <code>use cache</code>.</p>
+<p>O segundo é o buraco que engoliu a página. Acontece quando o <code>&lt;Suspense&gt;</code> fica em volta
+de tudo, ou quando a página é <code>async</code> e espera antes de devolver o primeiro
+<code>&lt;h1&gt;</code>. O sintoma no build é <code>ƒ</code> onde você queria <code>◐</code>. O terceiro é
+o buraco que quebra sozinho: o dado não existe (produto apagado, id inválido) e o componente estoura no
+meio do streaming, deixando a página pela metade.</p>
+
+<div class="trynext" data-goal="texto:Produto não encontrado" data-rota="/produtos/99">
+  <p class="try-task">A caixa abre <code>/produtos/99</code>, que não existe no catálogo. Hoje o título sai
+  pela metade, sem nome. Trate o caso antes de desenhar: quando o produto não existe, o buraco deve dizer
+  <em>“Produto não encontrado”</em>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+const catalogo = [
+  { id: "1", nome: "Pão francês", preco: 1.2 },
+  { id: "7", nome: "Café", preco: 3 }
+];
+
+async function acharProduto(id) {
+  return catalogo.find((p) =&gt; p.id === id);
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const p = await acharProduto(id);
+  return &lt;h1&gt;Produto: {p ? p.nome : ""}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+(saída do motor — o --fix grava aqui)
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+const catalogo = [
+  { id: "1", nome: "Pão francês", preco: 1.2 },
+  { id: "7", nome: "Café", preco: 3 }
+];
+
+async function acharProduto(id) {
+  return catalogo.find((p) =&gt; p.id === id);
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const p = await acharProduto(id);
+  if (!p) return &lt;h1&gt;Produto não encontrado&lt;/h1&gt;;
+  return &lt;h1&gt;Produto: {p.nome}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O 404 que aparece tarde</p>
+<p>Numa página com buraco, o “não encontrado” só é descoberto quando o buraco renderiza — depois de o shell
+já ter ido para o navegador. Não dá para trocar o status da resposta nesse momento. Por isso o padrão é:
+decida o que fazer <em>dentro</em> do buraco (mostrar “Produto não encontrado”, um aviso, um link de volta)
+em vez de tentar derrubar a página inteira.</p>
+</div>
+
+<h2>10. Quando o PPR não vale a pena</h2>
+<p>PPR é uma ferramenta, não um selo de qualidade. Em três situações ele custa mais do que entrega. A
+primeira é a página que já é toda estática: um “sobre a padaria”, uma lista de horários. Ligar fronteiras
+ali só adiciona complexidade — <code>○</code> já é o melhor resultado possível. A segunda é a página que é
+toda personalizada: o painel do cliente, o extrato de pedidos. Não existe shell útil quando cada pedaço
+depende de quem entrou; o resultado honesto é <code>ƒ</code>.</p>
+<p>A terceira é a equipe ainda estar aprendendo. PPR exige disciplina: cada componente novo é uma decisão de
+“isto é shell ou buraco?”. Em um time de uma pessoa, no meio de uma migração, pode ser melhor terminar a
+migração e ligar o PPR depois, rota por rota, do que travar tudo. O ganho real aparece nas páginas de
+conteúdo — produto, notícia, listagem — em que a moldura é fixa e o miolo é fresco. É exatamente o perfil da
+padaria da Ana.</p>
+<p>Vale medir antes de comemorar. Abra a aba Network, olhe o tempo até o primeiro byte e o tempo até o
+conteúdo principal aparecer. Se a diferença entre o shell e o buraco for de 50 ms, o PPR não vai mudar a
+vida de ninguém. Se for de 800 ms — o caso da home da Ana —, é a diferença entre uma loja que abre e uma
+loja que faz o cliente esperar olhando para o vazio.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Amarre as duas pontas</p>
+<div class="ex-code">import { <input data-answer="Suspense|suspense"> } from "react";
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;<input data-answer="Suspense|suspense"> fallback={&lt;p&gt;Carregando o pão do dia…&lt;/p&gt;}&gt;
+        &lt;PaoDoDia /&gt;
+      &lt;/<input data-answer="Suspense|suspense">&gt;
+    &lt;/main&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: é o componente do React que marca a fronteira entre o shell e o buraco. Sem ele, o
+Next não tem onde cortar a página e a rota inteira vira <code>ƒ</code>.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o build mostra quando uma rota tem shell estático e
+conteúdo em streaming?</p>
+<label><input type="radio" name="q1"> <code>○</code>, porque ela é estática</label>
+<label><input type="radio" name="q1"> <code>◐</code>, porque é parcialmente pré-renderizada</label>
+<label><input type="radio" name="q1"> <code>ƒ</code>, porque ela é renderizada a cada pedido</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Você escreveu <code>await</code> no topo do
+<code>page.jsx</code> e a rota deixou de ter shell. Qual é o conserto?</p>
+<label><input type="radio" name="q2"> trocar <code>await</code> por <code>.then()</code></label>
+<label><input type="radio" name="q2"> colocar o <code>&lt;Suspense&gt;</code> em volta do
+<code>&lt;html&gt;</code></label>
+<label><input type="radio" name="q2"> mover o <code>await</code> para um componente filho, dentro do
+<code>&lt;Suspense&gt;</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. No Next.js 16, como se liga o PPR?</p>
+<label><input type="radio" name="q3"> com <code>cacheComponents: true</code> no
+<code>next.config.ts</code></label>
+<label><input type="radio" name="q3"> com <code>experimental.ppr: true</code> no
+<code>next.config.ts</code></label>
+<label><input type="radio" name="q3"> com <code>export const ppr = true</code> em cada página</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Partial Prerendering é a mesma página entregando duas coisas: um shell estático, pronto no primeiro
+instante, e buracos dinâmicos que chegam por streaming. No Next.js 16 ele não é uma opção isolada — liga-se
+com <code>cacheComponents: true</code> no <code>next.config.ts</code>, e a tabela do build passa a mostrar
+<code>◐</code>. Quem marca o buraco é o <code>&lt;Suspense&gt;</code>, e a fronteira deve ficar o mais fundo
+possível, em volta do componente que espera dados. O cabeçalho e o menu moram no layout, que é shell puro;
+o <code>await</code> mora no filho, nunca no topo da página. Dado que vem do código é shell; dado que vem do
+pedido — <code>params</code>, <code>searchParams</code>, <code>cookies()</code>, banco — é buraco; e dado
+que muda devagar pode ser cacheado com <code>use cache</code> e voltar para o shell. Se o build reclamar de
+dado fora do <code>&lt;Suspense&gt;</code>, o conserto é envolver ou cachear. E o buraco precisa saber se
+virar sozinho quando o dado não existe. Na próxima aula você conhece o recurso que sustenta tudo isso: os
+Cache Components.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

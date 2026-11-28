@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>useRouter | Guia Next.js</title>
+<meta name="description" content="O useRouter do App Router na padaria da Ana: use client, importar de next/navigation, push, replace, back e refresh, o destino que precisa existir e os erros do primeiro dia.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>O <span class="hl">useRouter</span></h1>
+<p class="intro">A Ana quer que o cliente clique em “Fechar pedido” e vá para o carrinho — mas esse
+clique só pode existir no navegador, e toda página do Next nasce no servidor. Nesta aula ela conhece o
+<code>useRouter</code>, o gancho que dá ao componente o direito de mandar o navegador para outro
+endereço: de onde ele vem, por que exige <code>"use client"</code>, o que <code>push</code>,
+<code>replace</code>, <code>back</code> e <code>refresh</code> fazem de diferente, e por que o destino
+do clique precisa existir antes de o cliente clicar.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que um clique não pode ser tratado em um Server Component.</li>
+  <li>Onde colocar <code>"use client"</code> e o que ele muda no arquivo.</li>
+  <li>De onde vem o <code>useRouter</code> no App Router — e o import que não se usa mais.</li>
+  <li>A diferença entre <code>push</code>, <code>replace</code>, <code>back</code> e <code>refresh</code>.</li>
+  <li>Por que o endereço de destino tem de existir no projeto.</li>
+  <li>Como ler os erros de hook e de importação errada.</li>
+</ul>
+</div>
+
+<h2>1. Um clique que precisa fazer duas coisas</h2>
+<p>Até agora a navegação da padaria foi feita com <code>Link</code>: o cliente vê a âncora, clica, o Next
+troca o miolo da página. Simples porque o destino já está escrito no HTML. A vida complica quando o
+destino depende de algo que só se sabe no clique. No caixa da padaria, o botão “Fechar pedido” precisa
+primeiro conferir o carrinho e só então levar o cliente para <code>/carrinho</code>. Não há
+<code>href</code> que expresse “se der certo, vá para cá”.</p>
+<p>Quem trata clique é JavaScript no navegador. E aí está o primeiro choque com o Next: por padrão, todo
+componente do App Router roda no servidor. No servidor não existe clique, não existe histórico do
+navegador e não existe <code>window</code>. Um componente de servidor que tenta usar evento ou gancho de
+estado quebra com uma mensagem sobre “Client Component”.</p>
+<p>A solução é uma fronteira explícita: o arquivo que trata o clique é marcado como componente de
+cliente, e a partir dali ele roda no navegador. O <code>useRouter</code> mora desse lado da fronteira —
+é ele que dá ao componente o direito de mandar o navegador para outro endereço.</p>
+
+<h2>2. <code>"use client"</code>: a fronteira onde o clique existe</h2>
+<p>A marca é uma linha de texto na primeira posição do arquivo: <code>"use client"</code>, com as aspas.
+Não é um comentário e não é configuração; é uma diretiva que o compilador lê. Com ela, o componente e
+tudo o que ele importa viram código de navegador. Sem ela, o arquivo continua sendo servidor — mesmo que
+o código pareça React de sempre.</p>
+<p>Duas armadilhas comuns. A primeira é a posição: se houver qualquer <code>import</code> acima da
+diretiva, ela deixa de valer, e o erro volta como se você não tivesse escrito nada. A segunda é o
+exagero: marcar a página inteira como cliente joga fora a vantagem do servidor. O padrão recomendado é
+marcar o menor pedaço possível — o botão, o formulário, o menu que precisa de interação — e deixar o
+resto no servidor.</p>
+<p>Na padaria, o botão “Fechar pedido” é um arquivo pequeno, marcado como cliente, importado pela página
+que continua sendo de servidor. Esse arquivo pode usar <code>useState</code>, <code>useEffect</code> e
+<code>useRouter</code>. A página que o importa não pode usar nada disso — e nem precisa.</p>
+
+<h2>3. A anatomia do <code>useRouter</code></h2>
+<p>O gancho vem de <code>next/navigation</code>, que é o módulo de navegação do App Router. Quem vem do
+Pages Router costuma importar de <code>next/router</code> por memória muscular: é outro módulo, de outra
+época, e no App Router a mensagem de erro fala em “NextRouter was not mounted”. Guarde o caminho novo.</p>
+<pre class="term">"use client";
+
+import { useRouter } from "next/navigation";
+
+export default function FecharPedido() {
+  const router = useRouter();
+
+  function aoClicar() {
+    router.push("/carrinho");
+  }
+
+  return &lt;button onClick={aoClicar}&gt;Fechar pedido&lt;/button&gt;;
+}
+</pre>
+<p>Leia de cima para baixo. A primeira linha marca o arquivo como cliente. A segunda importa o gancho com
+chaves — <code>useRouter</code> é export nomeado, ao contrário do <code>Link</code>. Dentro do
+componente, a chamada <code>useRouter()</code> devolve um objeto que representa o roteador do navegador.
+O <code>onClick</code> recebe uma função que, no clique, chama um método desse objeto. Nada de
+<code>window.location</code>: quem troca a página é o Next, mantendo o layout em volta.</p>
+
+<dl class="anatomy">
+<dt>"use client"</dt>
+<dd>A diretiva que transforma o arquivo em componente de cliente. Tem de ser a primeira linha do
+arquivo, antes de qualquer <code>import</code>.</dd>
+<dt>useRouter()</dt>
+<dd>O gancho. Devolve o objeto <code>router</code>, com os métodos de navegação. Só pode ser chamado
+dentro de um componente de cliente.</dd>
+<dt>router.push(destino)</dt>
+<dd>Vai para o endereço e empilha uma entrada nova no histórico. O botão “voltar” do navegador retorna à
+página anterior.</dd>
+<dt>router.replace(destino)</dt>
+<dd>Vai para o endereço trocando a entrada atual. O “voltar” não retorna a esta página.</dd>
+<dt>router.refresh()</dt>
+<dd>Pede ao servidor os dados da rota atual de novo, sem perder o estado do navegador nem o scroll.</dd>
+</dl>
+
+<h2>4. <code>router.push</code>: empilhando uma página</h2>
+<p><code>push</code> é o método do dia a dia. Ele navega e registra a saída no histórico, do mesmo jeito
+que um clique em link comum. Se o cliente estava na vitrine e foi para o carrinho, o “voltar” do
+navegador o devolve à vitrine — comportamento esperado por qualquer pessoa.</p>
+<p>O detalhe que morde é o destino. <code>router.push("/carrinho")</code> não cria a página
+<code>/carrinho</code>; ele apenas manda o navegador para lá. Se a pasta não existir, o Next entrega o
+<code>not-found</code> e o cliente vê o 404 do mesmo jeito que veria com um link quebrado. Por isso a
+primeira coisa a conferir quando um <code>push</code> “não funciona” é a tabela de rotas.</p>
+
+<div class="trynext" data-goal="texto:○ /carrinho">
+  <p class="try-task">A vitrine manda o cliente para <code>/carrinho</code>, mas essa pasta não existe: a
+  tabela só lista <code>/</code> e <code>/_not-found</code>. Crie o arquivo da página de destino, com um
+  <code>h1</code>, e rode até a rota aparecer na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+"use client";
+
+// No seu projeto: const router = useRouter();
+// e o clique chama router.push("/carrinho").
+export default function Vitrine() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Seu pedido: 6 pães e 1 café.&lt;/p&gt;
+      &lt;a href="/carrinho"&gt;Fechar pedido&lt;/a&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Seu pedido: 6 pães e 1 café.&lt;/p&gt;&lt;a href="/carrinho"&gt;Fechar pedido&lt;/a&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+"use client";
+
+// No seu projeto: const router = useRouter();
+// e o clique chama router.push("/carrinho").
+export default function Vitrine() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Seu pedido: 6 pães e 1 café.&lt;/p&gt;
+      &lt;a href="/carrinho"&gt;Fechar pedido&lt;/a&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/carrinho/page.jsx
+export default function Carrinho() {
+  return &lt;h1&gt;Carrinho da Ana&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Um aviso honesto sobre as caixas desta aula: o motor que roda o código chama cada componente como
+função pura, sem o runtime do React por trás. Um gancho como <code>useRouter()</code> derruba o render
+com “Invalid hook call”. Por isso as caixas mostram o endereço final em um <code>&lt;a href&gt;</code> —
+o mesmo endereço que o <code>push</code> usaria — e a missão é sobre o que o Next precisa ter do outro
+lado. Nos seus arquivos, em <code>/home/ana/padaria</code>, use o gancho.</p>
+
+<h2>5. <code>router.replace</code>: trocando a página no histórico</h2>
+<p><code>replace</code> faz a mesma navegação e não empilha: ele substitui a entrada atual do histórico.
+A diferença parece acadêmica até você lembrar do fluxo de login. O cliente entra em
+<code>/entrar</code>, digita a senha, e o sistema manda para <code>/painel</code>. Com
+<code>push</code>, o botão “voltar” do navegador leva de volta ao formulário de login — que já foi
+preenchido e enviado, e agora mostra uma tela sem sentido. Com <code>replace</code>, o formulário sai do
+histórico e o “voltar” leva ao lugar de onde o cliente veio antes de logar.</p>
+<p>A regra de bolso: use <code>push</code> quando o cliente deve poder desfazer a navegação; use
+<code>replace</code> quando a página de origem não faz mais sentido como destino de “voltar” — login,
+confirmação de pedido, redirecionamento automático.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Método</th><th>O que faz</th><th>Quando usar na padaria</th></tr></thead>
+<tbody>
+<tr><td><code>push(destino)</code></td><td>navega e empilha no histórico</td><td>vitrine → carrinho</td></tr>
+<tr><td><code>replace(destino)</code></td><td>navega trocando a entrada atual</td><td>login → painel</td></tr>
+<tr><td><code>back()</code></td><td>volta uma entrada</td><td>o botão “voltar” do pedido</td></tr>
+<tr><td><code>forward()</code></td><td>avança uma entrada</td><td>refazer o caminho desfeito</td></tr>
+<tr><td><code>refresh()</code></td><td>busca os dados da rota atual de novo</td><td>atualizar os pedidos do painel</td></tr>
+<tr><td><code>prefetch(destino)</code></td><td>baixa a rota antes do clique</td><td>destino provável na tela</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>6. <code>back</code>, <code>forward</code> e o botão de voltar</h2>
+<p>O navegador já tem o botão de voltar, e o <code>Link</code> já cuida dos casos comuns. Ainda assim,
+às vezes você precisa de um “voltar” dentro da página: um botão no canto do pedido, um “continuar de
+onde parei”. Para isso existem <code>router.back()</code> e <code>router.forward()</code>, que andam no
+histórico como os botões do navegador.</p>
+<p>Cuidado com a diferença entre “voltar” e “ir para”. <code>back()</code> depende do histórico: se o
+cliente chegou ao carrinho por um link direto do WhatsApp, não há para onde voltar e o clique não faz
+nada. Se a intenção é “ir para a vitrine”, escreva o destino — <code>push("/")</code> ou um
+<code>Link</code> — em vez de confiar no histórico.</p>
+<p>Na prática, quem usa <code>back()</code> costuma envolver a chamada em uma função de evento, nunca no
+corpo do componente: navegar durante a renderização é uma das receitas de tela piscando sem parar.</p>
+
+<h2>7. <code>refresh</code> e <code>prefetch</code>: dados novos sem perder a tela</h2>
+<p><code>router.refresh()</code> é o método menos conhecido e um dos mais úteis. Ele pede ao servidor que
+monte a rota atual outra vez — dados atualizados, decisões novas — e mescla o resultado sem jogar fora o
+estado do navegador nem o scroll. O caso clássico é o painel de pedidos: depois de registrar uma
+encomenda, o contador ao lado do nome muda, e você quer o número novo sem perder o filtro que o
+funcionário acabou de escolher.</p>
+<p><code>router.prefetch(destino)</code> faz na mão o que o <code>Link</code> faz sozinho: baixar antes o
+que a rota de destino precisa. Serve para o destino que não está escrito em lugar nenhum, mas é provável
+— o passo seguinte de um formulário, por exemplo. Use com parcimônia: prefetch é download, e download em
+rede de padaria custa.</p>
+<p>Existe ainda um parâmetro pouco usado mas direto: <code>router.push(destino, &#123; scroll: false
+&#125;)</code> navega sem jogar a página para o topo. É o que você quer quando a navegação é só uma troca
+de aba dentro da mesma tela.</p>
+
+<h2>8. O botão que não navega</h2>
+<p>Aqui vale um teste de honestidade. Um <code>&lt;button&gt;</code> com <code>onClick</code> no HTML é
+só um botão: não tem <code>href</code>, não abre em nova aba, não é anunciado como link pelo leitor de
+tela e não funciona se o JavaScript falhar. A navegação que ele faz existe apenas enquanto o componente
+de cliente está hidratado.</p>
+<p>Por isso o Next recomenda <code>Link</code> para navegação e <code>useRouter</code> para o resto. Um
+link continua sendo link: funciona no primeiro segundo, antes de o JavaScript carregar, e o
+<code>Link</code> só melhora o clique depois. Um botão que navega precisa de JavaScript — e é uma
+escolha legítima apenas quando o clique faz mais do que navegar.</p>
+
+<div class="trynext" data-goal="texto:href=&quot;/pao&quot;">
+  <p class="try-task">O botão “Ver o pão” não leva a lugar nenhum no HTML: um <code>button</code> não tem
+  endereço. Troque-o por um link para <code>/pao</code> e rode até o painel mostrar o
+  <code>href</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+"use client";
+
+// No seu projeto, o botão existe para chamar router.push("/pao").
+export default function Vitrine() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;button&gt;Ver o pão&lt;/button&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/pao/page.jsx
+export default function Pao() {
+  return &lt;h1&gt;Pão francês saindo do forno&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /pao
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;button&gt;Ver o pão&lt;/button&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+"use client";
+
+// O botão que navega virou link: funciona antes do JavaScript.
+export default function Vitrine() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;a href="/pao"&gt;Ver o pão&lt;/a&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/pao/page.jsx
+export default function Pao() {
+  return &lt;h1&gt;Pão francês saindo do forno&lt;/h1&gt;;
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O botão funciona no computador da Ana e não no celular antigo</p>
+<p>O JavaScript não carregou — rede fraca, cache velho, extensão bloqueando. Um <code>button</code> com
+<code>onClick</code> fica inerte; um <code>Link</code> continua navegando, porque é uma âncora de
+verdade. Se o clique só muda de página, use link. Se ele faz mais do que isso, aceite que ele depende de
+JavaScript e teste com a rede lenta do navegador antes de culpar o Next.</p>
+</div>
+
+<h2>9. Passando dados no endereço: query e params</h2>
+<p>O <code>push</code> recebe uma string, e a string pode ter query string. Cupom, filtro, página da
+lista: tudo o que precisa viajar junto com a navegação vai no endereço, depois do ponto de interrogação.
+<code>router.push("/carrinho?cupom=PAO10")</code> leva o cliente ao carrinho com o cupom no bolso, e
+quem lê esse valor do outro lado é o <code>useSearchParams</code>.</p>
+<p>Para um item específico, o caminho fica na própria URL: <code>/produtos/7</code>. A rota dinâmica
+<code>app/produtos/[id]/page.jsx</code> responde por todos os números, e o <code>push</code> só precisa
+montar a string com o id que está no estado do carrinho. É a mesma ideia do <code>href</code> montado que
+você viu na aula de <code>Link</code>, aplicada a um clique.</p>
+<p>O erro típico é mandar objeto: <code>router.push(&#123; id: 7 &#125;)</code> não é endereço e o Next
+reclama de <code>href</code> inválido. Endereço é texto. Se o dado é complicado, guarde no estado e passe
+só o identificador.</p>
+
+<div class="trynext" data-goal="texto:cupom=PAO10">
+  <p class="try-task">O cliente digitou o cupom e o botão abre o carrinho sem ele. Ponha o cupom no
+  endereço do link, como o <code>push</code> faria, e rode até o painel mostrar a query string.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+"use client";
+
+// No seu projeto: router.push("/carrinho?cupom=PAO10").
+export default function Carrinho() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Carrinho da Ana&lt;/h1&gt;
+      &lt;p&gt;Cupom PAO10 aplicado.&lt;/p&gt;
+      &lt;a href="/carrinho"&gt;Conferir o carrinho&lt;/a&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Carrinho da Ana&lt;/h1&gt;&lt;p&gt;Cupom PAO10 aplicado.&lt;/p&gt;&lt;a href="/carrinho"&gt;Conferir o carrinho&lt;/a&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+"use client";
+
+// No seu projeto: router.push("/carrinho?cupom=PAO10").
+export default function Carrinho() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Carrinho da Ana&lt;/h1&gt;
+      &lt;p&gt;Cupom PAO10 aplicado.&lt;/p&gt;
+      &lt;a href="/carrinho?cupom=PAO10"&gt;Conferir o carrinho&lt;/a&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<h2>10. Os erros do primeiro dia</h2>
+<p>São três famílias, e todas aparecem no terminal com uma frase comprida em inglês. A primeira é o
+gancho no lugar errado: <code>useRouter only works in Client Components</code>. O Next está dizendo que o
+arquivo não está marcado como cliente. Falta a diretiva, ou ela está depois de um
+<code>import</code>.</p>
+<p>A segunda é o import antigo: <code>import &#123; useRouter &#125; from "next/router"</code> no App
+Router. O módulo existe, mas pertence ao Pages Router, e o erro fala em “NextRouter was not mounted”. A
+troca é de uma palavra: <code>next/navigation</code>.</p>
+<p>A terceira não é erro de código: é o 404 depois do clique. O <code>push</code> foi executado, o
+navegador foi para <code>/carrinho</code> e não havia página. Antes de mexer no componente, olhe a tabela
+de rotas — sempre ela.</p>
+<pre class="term">$ npm run dev
+
+⨯ Error: useRouter only works in Client Components.
+  Add the "use client" directive at the top of the file to use it.
+
+  Import trace:
+    app/page.jsx:3  const router = useRouter();
+</pre>
+<p>O texto é literal: “adicione a diretiva <code>"use client"</code> no topo do arquivo”. O Next não está
+pedindo para reescrever o clique; está pedindo a marca. Ponha a linha na primeira posição, salve e o
+servidor recompila sozinho.</p>
+<div class="cenario">
+<p class="cen-titulo">A diretiva está lá e o erro continua</p>
+<p>Olhe as primeiras linhas do arquivo. Um <code>import</code> acima de <code>"use client"</code> anula
+a diretiva, e o compilador trata o arquivo como servidor. Outro caso é a marca estar no arquivo da
+página, mas o botão morar em outro componente, sem a marca. Cada arquivo que usa gancho precisa da
+própria diretiva.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O push navega, mas a tela não muda</p>
+<p>Você está na página <code>/carrinho</code> e chama <code>push("/carrinho")</code>. O endereço é o
+mesmo, então a navegação é um no-op: nada a trocar. Se o que falta é dado novo — o cupom acabou de ser
+aplicado — quem resolve é <code>router.refresh()</code> ou uma query diferente, não outro
+<code>push</code>.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O clique dispara duas vezes</p>
+<p>Acontece quando o <code>router.push</code> é chamado no corpo do componente em vez de dentro de um
+manipulador. Cada renderização executa a navegação, que provoca nova renderização: um laço. Mova a
+chamada para dentro do <code>onClick</code> e o problema desaparece.</p>
+</div>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Mensagem ou sintoma</th><th>Causa provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>useRouter only works in Client Components</td><td>falta <code>"use client"</code></td><td>diretiva na primeira linha</td></tr>
+<tr><td>NextRouter was not mounted</td><td>import de <code>next/router</code></td><td>usar <code>next/navigation</code></td></tr>
+<tr><td>Invalid hook call</td><td>gancho fora de componente ou runtime errado</td><td>chamar dentro do componente</td></tr>
+<tr><td>404 depois do clique</td><td>destino sem <code>page.jsx</code></td><td>criar a pasta da rota</td></tr>
+<tr><td>página pisca sem parar</td><td><code>push</code> no corpo do componente</td><td>mover para o evento</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o botão de fechar pedido</p>
+<div class="ex-code">"<input data-answer="use client">";
+
+import { useRouter } from "next/navigation";
+
+export default function FecharPedido() {
+  const router = <input data-answer="useRouter">();
+  return (
+    &lt;button onClick={() =&gt; router.<input data-answer="push">("/carrinho")}&gt;
+      Fechar pedido
+    &lt;/button&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: a diretiva é a frase entre aspas que marca o arquivo como cliente, o gancho tem o
+mesmo nome do módulo de onde vem e o método que empilha a navegação no histórico é o mais usado dos
+quatro.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. De onde vem o <code>useRouter</code> no App
+Router?</p>
+<label><input type="radio" name="q1"> de <code>next/router</code></label>
+<label><input type="radio" name="q1"> de <code>react</code></label>
+<label><input type="radio" name="q1"> de <code>next/navigation</code></label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. O cliente faz login e vai para o painel. Qual método
+evita que o “voltar” retorne ao formulário de login?</p>
+<label><input type="radio" name="q2"> <code>router.back()</code></label>
+<label><input type="radio" name="q2"> <code>router.replace("/painel")</code></label>
+<label><input type="radio" name="q2"> <code>router.push("/painel")</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que o <code>router.refresh()</code> faz?</p>
+<label><input type="radio" name="q3"> busca os dados da rota atual de novo, sem perder o estado do navegador</label>
+<label><input type="radio" name="q3"> recarrega a página inteira, como o F5</label>
+<label><input type="radio" name="q3"> limpa o histórico de navegação</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Clique só existe no navegador, e por isso o componente que navega por evento precisa de
+<code>"use client"</code> na primeira linha do próprio arquivo. O gancho vem de
+<code>next/navigation</code> e devolve o objeto <code>router</code>: <code>push</code> navega e empilha,
+<code>replace</code> navega trocando a entrada atual, <code>back</code> e <code>forward</code> andam no
+histórico, <code>refresh</code> busca os dados da rota atual sem perder o estado e
+<code>prefetch</code> baixa antes. Nenhum desses métodos cria página: o destino tem de existir em
+<code>app/</code>, e a tabela de rotas prova. Para navegação comum, prefira <code>Link</code> — ele
+funciona antes do JavaScript e preserva o comportamento de âncora. Na próxima aula, o
+<code>usePathname</code>, que responde “onde eu estou agora”.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

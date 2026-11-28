@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Funções e arrow functions | Guia Next.js</title>
+<meta name="description" content="Funções e arrow functions no Next.js: parâmetros, return, valores padrão e funções que devolvem JSX na padaria da Ana, explicado para quem nunca programou.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Funções e <span class="hl">arrow functions</span></h1>
+<p class="intro">A Ana já viu que o <code>page.jsx</code> exporta uma função e que a pasta <code>app</code>
+decide o endereço. Agora ela encara a palavra que apareceu em todas as aulas: <strong>função</strong>. Na
+padaria, função é a receita que transforma farinha em pão; no código, é a mesma ideia — um nome, valores de
+entrada, alguns passos e um resultado que volta para quem pediu. Nesta aula ela escreve a primeira receita de
+preço, aprende a chamá-la sem se confundir com parênteses, conhece a forma curta que o Next.js usa o tempo
+todo, a <em>arrow function</em>, e descobre por que uma etiqueta às vezes sai vazia, sem erro na tela.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é uma função e por que ela evita repetir a mesma conta dez vezes.</li>
+  <li>O que são parâmetros, argumentos, corpo e <code>return</code>, peça por peça.</li>
+  <li>A diferença entre a função devolver um valor e apenas mostrar algo no terminal.</li>
+  <li>Como escrever a mesma receita como <code>function</code> e como arrow function.</li>
+  <li>Como usar valores padrão quando o cliente esquece de dizer a quantidade.</li>
+  <li>Como ler os erros mais comuns e consertar cada um deles.</li>
+</ul>
+</div>
+
+<h2>1. A receita que rende dez pães</h2>
+<p>Toda vez que alguém pede uma dúzia de pães, a Ana repete a mesma conta: doze vezes um e vinte. A conta é
+curta, mas ela já errou no meio do movimento, com o cliente esperando no balcão. O que ela queria era escrever a conta uma
+vez, dar um nome a ela e só pedir o resultado — é o que uma função faz.</p>
+<p>Uma função é um trecho de código com <strong>nome</strong>, que recebe <strong>valores de entrada</strong>,
+executa passos e devolve um <strong>resultado</strong>. Em vez de espalhar a multiplicação por vinte lugares
+do site, você escreve a conta uma vez e chama aquele nome. Se o pão passar a custar um e trinta, muda uma
+linha — e não vinte.</p>
+<p>O primeiro exemplo é pequeno de propósito:</p>
+<p><code>function precoDoPao(quantidade) { return quantidade * 1.2; }</code></p>
+<p>Leia em voz alta: “função preço do pão, que recebe a quantidade e devolve a quantidade vezes um e vinte”.
+Não tem nada de mágico: o JavaScript guarda a receita com o nome <code>precoDoPao</code> e espera alguém
+pedir. A receita <em>não</em> sabe quantos pães o cliente vai levar — é por isso que existe o parâmetro
+<code>quantidade</code>, um espaço em branco preenchido na hora da chamada.</p>
+<p>Escrever a função não assa pão nenhum. Enquanto ninguém chamar, ela fica parada, como a receita no
+caderno da Ana. Quem acende o forno são os parênteses: <code>precoDoPao(5)</code> quer dizer “faça a receita
+com cinco pães e me entregue o resultado”. Essa separação entre <em>escrever</em> e <em>chamar</em> é a
+primeira coisa que precisa ficar clara, porque metade dos erros de quem começa mora aí.</p>
+<p>E você vai conviver com funções o dia inteiro, mesmo sem perceber: o componente <code>Home</code> é uma
+função, o <code>RootLayout</code> também, o ajudante que formata preço é uma função, e as setinhas do
+<code>map</code> e do <code>onClick</code> são funções na forma curta. Aprender a ler uma função é aprender
+a ler o guia inteiro.</p>
+
+<h2>2. Anatomia de uma função</h2>
+<p>Vamos abrir a receita e olhar peça por peça. Desta vez a conta ganha uma variável no meio, para você ver
+que o corpo pode ter mais de uma linha:</p>
+<p><code>function precoDoPao(quantidade) {<br>
+&nbsp;&nbsp;const total = quantidade * 1.2;<br>
+&nbsp;&nbsp;return total;<br>
+}</code></p>
+<p><code>function</code> é o rótulo da gaveta: avisa que o que vem agora não é um número nem um texto, e sim
+uma receita. O nome vem colado na palavra, sem espaço. Depois vêm os parênteses, que guardam os
+ingredientes, e as chaves, que guardam os passos. O <code>return</code> é a porta de saída: por ele o
+resultado volta para quem chamou.</p>
+
+<dl class="anatomy">
+<dt>function</dt>
+<dd>A palavra que abre a receita. Sem ela, o JavaScript nem entende a linha: reclama de erro de sintaxe
+antes de rodar qualquer coisa.</dd>
+<dt>precoDoPao</dt>
+<dd>O nome da função, sem espaços, acentos ou hífen. A convenção é começar com minúscula e usar maiúscula
+no meio das palavras: o <em>camelCase</em>.</dd>
+<dt>(quantidade)</dt>
+<dd>O parâmetro: o espaço em branco preenchido na chamada. Pode haver zero, um ou vários, separados por
+vírgula, e o corpo se refere a eles por esse nome.</dd>
+<dt>{ … }</dt>
+<dd>O corpo: os passos da receita, um por linha. Tudo entre as chaves só acontece quando alguém chama a
+função.</dd>
+<dt>return</dt>
+<dd>A palavra que devolve o resultado e encerra a função na mesma hora. O que estiver depois de um
+<code>return</code> nunca roda.</dd>
+<dt>precoDoPao(5)</dt>
+<dd>A chamada: nome, parênteses e o valor que preenche o parâmetro. Sem os parênteses, você aponta para a
+receita, não pede o pão.</dd>
+</dl>
+
+<p>O <code>return</code> entrega o valor e fecha a porta: se a Ana escrever <code>return total;</code> e, na
+linha de baixo, um <code>console.log("pronto")</code>, esse aviso nunca aparece. Por isso é comum ver
+<code>return</code> no meio de um <code>if</code>: é o jeito de dizer “neste caso o resultado é este, e não
+preciso continuar”.</p>
+<p>E se a função não tiver <code>return</code> nenhum? Ela devolve <code>undefined</code>, o “nada” do
+JavaScript. É como uma receita que a Ana leu, executou e esqueceu de tirar o pão do forno: o trabalho
+aconteceu, mas ninguém recebeu nada. Guarde essa palavra, porque ela reaparece na seção 6.</p>
+<p>E cuidado com maiúsculas: <code>precoDoPao</code> e <code>precoDopao</code> são duas funções distintas.
+Se você chamar uma e tiver escrito a outra, o erro dirá que a função não existe — mesmo você “jurando” que
+escreveu.</p>
+
+<h2>3. Chamar é acender o forno</h2>
+<p>Chamar uma função é escrever o nome e abrir parênteses. O que vai dentro deles se chama
+<strong>argumento</strong>: o valor concreto que preenche o parâmetro. Na receita, o parâmetro é
+<code>quantidade</code>; na chamada, o argumento pode ser <code>5</code>, <code>12</code> ou
+<code>quantidadeDoPedido</code>. A ordem importa: o primeiro argumento cai no primeiro parâmetro, o segundo
+no segundo.</p>
+<p>Sem parênteses, nada acontece. <code>precoDoPao</code> sozinho é a receita pendurada na parede;
+<code>precoDoPao(5)</code> é o pão saindo do forno. Em JSX, se você escrever <code>{precoDoPao}</code>
+dentro de um elemento, o React recebe uma função onde esperava um texto e avisa que “functions are not
+valid as a React child”. O erro é fácil de ler: falta chamar.</p>
+<p>A caixa abaixo tem a função pronta e a chamada incompleta. Rode e veja o que aparece no lugar do preço;
+depois conserte.</p>
+
+<div class="trynext" data-goal="texto:Cinco pães: R$ 6">
+  <p class="try-task">O painel mostra “R$ NaN” no lugar do preço. A função está certa; a chamada é que
+  esqueceu o argumento. Passe a quantidade de pães (são cinco) e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function precoDoPao(quantidade) {
+  return quantidade * 1.2;
+}
+
+export default function Home() {
+  return &lt;h1&gt;Cinco pães: R$ {precoDoPao()}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Cinco pães: R$ NaN&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function precoDoPao(quantidade) {
+  return quantidade * 1.2;
+}
+
+export default function Home() {
+  return &lt;h1&gt;Cinco pães: R$ {precoDoPao(5)}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>O tal do <code>NaN</code> quer dizer <em>not a number</em>, “não é um número”. Não é um defeito da conta:
+é o aviso de que ela recebeu algo que não era número. Sem argumento, <code>quantidade</code> vale
+<code>undefined</code>, e <code>undefined * 1.2</code> não tem resultado. O caminho de volta é sempre o
+mesmo: olhe a chamada e veja se falta algum argumento.</p>
+<p>Repare no que o painel mostrou além do preço: a tabela de rotas e o HTML, com o <code>&lt;h1&gt;</code>
+por dentro. O navegador não vê a função nem o <code>return</code> — ele recebe o HTML que saiu do outro
+lado, e é esse HTML que a Ana entrega ao cliente.</p>
+
+<h2>4. O que a função devolve e o que ela só mostra</h2>
+<p>Existe uma diferença que derruba muita gente na primeira semana: <code>return</code> devolve um valor
+para quem chamou; <code>console.log</code> apenas escreve uma linha no terminal. Os dois parecem iguais
+quando você olha o terminal, e é aí que mora a confusão. O valor devolvido pode ser guardado numa variável e
+usado no JSX; a linha impressa não volta para lugar nenhum.</p>
+<p>Veja a diferença em um arquivo pequeno, rodado com o Node no terminal da Ana:</p>
+<pre class="term">$ cat etiqueta.js
+function precoDoPao(quantidade) {
+  console.log(quantidade * 1.2);
+}
+
+const preco = precoDoPao(5);
+console.log("O que veio: " + preco);
+$ node etiqueta.js
+6
+O que veio: undefined
+</pre>
+<p>A primeira linha da saída, <code>6</code>, é o <code>console.log</code> de dentro da função fazendo o
+trabalho dele: mostrando. A segunda, <code>O que veio: undefined</code>, é a prova de que a função não
+devolveu nada. A variável <code>preco</code> ficou com o “nada” do JavaScript, porque não havia
+<code>return</code>. Numa conta, ela daria <code>NaN</code> de novo.</p>
+<p>Na página do Next.js acontece o mesmo com o componente. A tela mostra o que ele <strong>devolve</strong>.
+Se o componente só imprime e não devolve JSX, a tela fica em branco — e sem erro vermelho, o que torna o
+problema mais confuso.</p>
+<div class="cenario">
+<p class="cen-titulo">“Coloquei console.log e não apareceu nada na página”</p>
+<p>A Ana colocou <code>console.log(precoDoPao(5))</code> dentro do componente e abriu o navegador: nada. O
+seis estava no terminal do <code>npm run dev</code>, não na tela. <code>console.log</code> é ferramenta de
+quem está construindo, não de quem está comprando pão. Para aparecer na página, o valor precisa voltar pelo
+<code>return</code> e ser usado dentro do JSX, entre chaves.</p>
+</div>
+
+<h2>5. Arrow function: a receita em uma linha</h2>
+<p>O JavaScript tem uma segunda forma de escrever a mesma receita, mais curta, que o React adotou como
+padrão: a <strong>arrow function</strong>, ou “função seta”, por causa do <code>=&gt;</code> no meio. Em vez
+de <code>function nome(parametros) { … }</code>, você guarda a função em uma constante e usa a seta:</p>
+<p><code>const precoDoPao = (quantidade) =&gt; quantidade * 1.2;</code></p>
+<p>As duas versões fazem a mesma conta; muda a roupa. À esquerda da seta ficam os parâmetros; à direita, o
+que a função devolve. Quando o corpo é uma única expressão, não precisa de chaves nem de
+<code>return</code>: o valor volta sozinho. Isso se chama <strong>retorno implícito</strong> — implícito
+porque está subentendido, não porque é secreto.</p>
+<p>Três detalhes que aparecem em todo código React: com um único parâmetro, os parênteses podem sumir
+(<code>quantidade =&gt; quantidade * 1.2</code>); sem parâmetro, os parênteses vazios continuam
+(<code>() =&gt; "Padaria aberta"</code>); e, se você abrir chaves, o <code>return</code> volta a ser
+obrigatório (<code>(quantidade) =&gt; { return quantidade * 1.2; }</code>). Essa última regra é a campeã de
+erros, e a seção 6 é só sobre ela.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pergunta</th><th><code>function</code></th><th>arrow function</th></tr></thead>
+<tbody>
+<tr><td>Como se escreve</td><td><code>function precoDoPao(q) { return q * 1.2; }</code></td><td><code>const precoDoPao = (q) =&gt; q * 1.2;</code></td></tr>
+<tr><td>Devolve sozinha</td><td>não: precisa de <code>return</code></td><td>sim, quando não há chaves</td></tr>
+<tr><td>Existe antes da linha em que foi escrita</td><td>sim</td><td>não: só depois da linha do <code>const</code></td></tr>
+<tr><td>Onde a Ana vai encontrar</td><td>no <code>page.jsx</code>, no componente da página</td><td>em ajudantes curtos, no <code>map</code> e nos eventos</td></tr>
+</tbody>
+</table>
+</div>
+<p>A diferença da terceira linha não é capricho: o JavaScript lê as declarações <code>function</code> antes
+de executar o arquivo, então elas já existem algumas linhas acima. Já o <code>const</code> só passa a valer
+depois da linha em que aparece — e isso vira o erro <code>Cannot access 'precoDoPao' before
+initialization</code>, que a seção 8 mostra em letras grandes.</p>
+<p>Nenhuma das duas é “a certa”: o guia usa <code>function</code> nos componentes das páginas, porque o nome
+aparece no erro, e arrow nas receitas de uma linha. Saber as duas é obrigatório; escolher uma é gosto.</p>
+
+<h2>6. O <code>return</code> implícito e a armadilha das chaves</h2>
+<p>Aqui está o erro que quase todo mundo comete uma vez. A seta devolve o valor sozinha
+<em>quando o corpo é uma expressão solta</em>. Se você abre chaves, o corpo vira um bloco de passos, e um
+bloco não devolve nada por conta própria: executa e sai. A conta é feita, o resultado é jogado fora e a
+função devolve <code>undefined</code>.</p>
+<p>A caixa abaixo faz exatamente isso: o total dos dois cafés é calculado, mas não volta, e o
+<code>&lt;h2&gt;</code> fica só com o “R$” e um espaço. Rode, leia o HTML no painel e conserte de uma das
+duas maneiras: tirando as chaves ou escrevendo <code>return</code> dentro delas.</p>
+
+<div class="trynext" data-goal="texto:Dois cafés: R$ 9">
+  <p class="try-task">A etiqueta dos dois cafés aparece sem o preço. A arrow function tem chaves, então
+  precisa devolver o valor com <code>return</code> — ou perder as chaves e deixar o retorno implícito.
+  Faça de um dos dois jeitos e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const precoDoCafe = (quantidade) =&gt; {
+  quantidade * 4.5;
+};
+
+export default function Home() {
+  return &lt;h2&gt;Dois cafés: R$ {precoDoCafe(2)}&lt;/h2&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h2&gt;Dois cafés: R$ &lt;/h2&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const precoDoCafe = (quantidade) =&gt; quantidade * 4.5;
+
+export default function Home() {
+  return &lt;h2&gt;Dois cafés: R$ {precoDoCafe(2)}&lt;/h2&gt;;
+}</pre>
+</div>
+
+<p>O painel mostra <code>&lt;h2&gt;Dois cafés: R$ &lt;/h2&gt;</code> — nenhum erro, nenhum aviso, só a
+falta. O React ignora <code>undefined</code> quando ele aparece como filho de um elemento: não há o que
+desenhar, então não desenha. Esse silêncio é o pior inimigo de quem começa, e uma pista para quem já
+conhece: se um pedaço do JSX sumiu, o valor voltou <code>undefined</code>.</p>
+<div class="cenario">
+<p class="cen-titulo">A etiqueta saiu sem preço e o console está limpo</p>
+<p>A Ana rodou a página, viu “Dois cafés: R$” e foi procurar erro no terminal. Não havia nenhum: o problema
+estava na função, com chaves abertas e nenhum <code>return</code>. O conserto é de uma linha, mas o sintoma
+não aponta para lá — a tela só mostra o buraco. Quando um valor não aparece, desconfie do retorno antes de
+desconfiar do React.</p>
+</div>
+<p>Com um passo só, a seta com retorno implícito é a mais legível: <code>(q) =&gt; q * 4.5</code> cabe no
+olho. Com vários passos — uma variável no meio, um <code>if</code> — as chaves e o <code>return</code>
+deixam tudo mais claro. O que não pode é esquecer o <code>return</code>.</p>
+
+<h2>7. Valores padrão nos parâmetros</h2>
+<p>Nem todo cliente diz quantos pães quer: às vezes ele só pergunta “quanto está o pão?” e a Ana responde o
+preço de uma unidade. No código, isso vira um valor padrão, escrito com um sinal de igual dentro dos
+parênteses:</p>
+<p><code>function precoComDesconto(preco, desconto = 0.2) {<br>
+&nbsp;&nbsp;return preco - preco * desconto;<br>
+}</code></p>
+<p><code>desconto = 0.2</code> quer dizer: “se ninguém disser o desconto, use vinte por cento”. A chamada
+<code>precoComDesconto(10)</code> devolve <code>8</code>; <code>precoComDesconto(10, 0.5)</code> devolve
+<code>5</code>. O valor passado sempre manda; o padrão só entra quando o argumento é
+<code>undefined</code> — ou seja, quando ele não foi passado.</p>
+<p>Isso tem uma consequência que pega muita gente: passar <code>0</code> <strong>não</strong> aciona o
+padrão. Zero é um valor de verdade, e a função usa zero. É o comportamento certo para a padaria: desconto
+de zero por cento é uma decisão do gerente, não um esquecimento do cliente.</p>
+<div class="cenario">
+<p class="cen-titulo">O padrão não vale para zero</p>
+<p>A Ana quis dar preço cheio em uma promoção e chamou <code>precoComDesconto(10, 0)</code>. O resultado foi
+<code>10</code>, como ela queria — o padrão de vinte por cento não entrou. Se tivesse chamado
+<code>precoComDesconto(10)</code>, o desconto padrão apareceria e o preço cairia para oito. Valor padrão é
+para argumento ausente, não para argumento “vazio”.</p>
+</div>
+<p>Uma convenção que evita confusão: parâmetros com padrão ficam por último, os obrigatórios primeiro. E não
+abuse — padrão serve para o caso comum (“quase sempre vinte por cento”), não para esconder uma decisão que
+muda todo dia.</p>
+
+<div class="trynext" data-goal="texto:Pão de queijo: R$ 8">
+  <p class="try-task">O pão de queijo custa dez reais e hoje está com vinte por cento de desconto, mas a
+  etiqueta mostra “R$ -190”. O desconto foi passado como <code>20</code> em vez de <code>0,2</code>. Deixe
+  o valor padrão fazer o trabalho: chame a função só com o preço.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function precoComDesconto(preco, desconto = 0.2) {
+  return preco - preco * desconto;
+}
+
+export default function Home() {
+  return &lt;h1&gt;Pão de queijo: R$ {precoComDesconto(10, 20)}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Pão de queijo: R$ -190&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function precoComDesconto(preco, desconto = 0.2) {
+  return preco - preco * desconto;
+}
+
+export default function Home() {
+  return &lt;h1&gt;Pão de queijo: R$ {precoComDesconto(10)}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>O número negativo ensina mais do que o acerto. Com <code>20</code>, a conta virou
+<code>10 - 10 * 20</code>: menos cento e noventa. A função não tem culpa — fez o que foi pedido. Quando o
+resultado sai absurdo, o problema quase sempre está na unidade do argumento: vinte por cento é
+<code>0.2</code>, não <code>20</code>.</p>
+
+<h2>8. Os erros que a função devolve</h2>
+<p>Quatro tropeços concentram quase tudo o que dá errado com funções. O primeiro é chamar sem parênteses:
+<code>precoDoPao</code> em vez de <code>precoDoPao(5)</code>. O segundo é chamar sem argumento, o que
+transforma o parâmetro em <code>undefined</code> e o resultado em <code>NaN</code>. O terceiro é esquecer o
+<code>return</code> dentro de um bloco. O quarto é usar a função antes da linha do <code>const</code>.</p>
+<p>Este último tem uma mensagem comprida, mas clara. A Ana escreveu a chamada no topo do arquivo e a arrow
+function no fim; o Node apontou o arquivo, a linha e o motivo:</p>
+<pre class="term">$ node preco.js
+/home/ana/padaria/preco.js:7
+console.log(precoDoPao(5));
+            ^
+
+ReferenceError: Cannot access 'precoDoPao' before initialization
+</pre>
+<p>Traduzindo: “não é possível acessar <code>precoDoPao</code> antes da inicialização”. O JavaScript leu o
+arquivo de cima para baixo, chegou na chamada antes de chegar no <code>const</code> que cria a função, e
+parou. Com <code>function precoDoPao(…)</code> isso não aconteceria, porque esse tipo de declaração é
+içado (levantado) para o topo do arquivo. O conserto é mudar a ordem ou trocar para <code>function</code>: os dois
+funcionam.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que você escreveu</th><th>O que o JavaScript faz</th><th>Como consertar</th></tr></thead>
+<tbody>
+<tr><td><code>{precoDoPao}</code> dentro do JSX</td><td>entrega a receita, não o pão; o React avisa que função não é filho válido</td><td>chame: <code>{precoDoPao(5)}</code></td></tr>
+<tr><td><code>precoDoPao()</code> sem argumento</td><td><code>quantidade</code> vira <code>undefined</code> e a conta vira <code>NaN</code></td><td>passe o valor ou dê um padrão ao parâmetro</td></tr>
+<tr><td><code>(q) =&gt; { q * 1.2 }</code></td><td>faz a conta, joga o resultado fora e devolve <code>undefined</code></td><td>tire as chaves ou escreva <code>return</code></td></tr>
+<tr><td><code>precoDoPao(5)</code> antes do <code>const</code></td><td><code>ReferenceError: Cannot access … before initialization</code></td><td>declare a função antes de chamar</td></tr>
+</tbody>
+</table>
+</div>
+<p>Há ainda os erros de digitação: <code>precoDopao is not defined</code> aparece quando o nome chamado não
+existe em lugar nenhum, e <code>precoDoPao is not a function</code> quando o nome existe, mas guarda outra
+coisa. Nos dois casos, compare letra por letra o nome da chamada com o nome da declaração.</p>
+
+
+<h2>9. Funções que devolvem JSX</h2>
+<p>Até aqui as funções devolveram números e textos, mas uma função pode devolver qualquer coisa — inclusive
+JSX. É aí que a “receita” encontra o Next.js: a Ana escreve uma vez o formato da etiqueta e chama quantas
+vezes quiser; cada chamada devolve um pedaço de tela pronto.</p>
+<p><code>function etiqueta(nome, valor) {<br>
+&nbsp;&nbsp;return &lt;li&gt;{nome}: R$ {valor}&lt;/li&gt;;<br>
+}</code></p>
+<p>Dentro do JSX da página, <code>{etiqueta("Pão francês", "1,20")}</code> coloca o <code>&lt;li&gt;</code>
+devolvido no lugar da chamada. Se a Ana quiser mudar o separador ou a ordem — nome antes, preço depois —,
+muda em um lugar e todas as etiquetas mudam junto. É o mesmo ganho da receita: escrever uma vez, usar
+muitas.</p>
+<p>Agora o pulo do gato: o componente da página <strong>também é uma função</strong>. Ao escrever
+<code>export default function Home() { return &lt;h1&gt;…&lt;/h1&gt;; }</code>, você diz ao Next: “aqui está
+a receita da tela inicial; chame quando alguém pedir <code>/</code>”. O <code>export default</code> é só a
+forma de entregar essa função — componente e função são a mesma coisa, com um nome mais bonito.</p>
+<p>Por isso a versão arrow também funciona como componente:
+<code>const Home = () =&gt; &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;</code> seguida de
+<code>export default Home;</code>. O guia prefere a declarada, porque o nome aparece no erro e no inspetor
+do navegador. E há uma regra de maiúscula que confunde: usada como etiqueta, a função precisa começar com
+maiúscula — <code>&lt;Home /&gt;</code> é componente, <code>&lt;home /&gt;</code> é tratado como tag de HTML
+desconhecida.</p>
+
+<div class="trynext" data-goal="texto:Dois cafés: R$ 9,00">
+  <p class="try-task">A etiqueta mostra “R$ 9”, sem centavos. A função <code>emReais</code> já está
+  pronta, mas ninguém a chama. Use <code>emReais(valor)</code> dentro da etiqueta para o preço sair
+  formatado como na padaria.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function emReais(valor) {
+  return "R$ " + valor.toFixed(2).replace(".", ",");
+}
+
+function etiqueta(nome, valor) {
+  return &lt;li&gt;{nome}: R$ {valor}&lt;/li&gt;;
+}
+
+export default function Home() {
+  const total = 2 * 4.5;
+  return &lt;ul&gt;{etiqueta("Dois cafés", total)}&lt;/ul&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Dois cafés: R$ 9&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function emReais(valor) {
+  return "R$ " + valor.toFixed(2).replace(".", ",");
+}
+
+function etiqueta(nome, valor) {
+  return &lt;li&gt;{nome}: {emReais(valor)}&lt;/li&gt;;
+}
+
+export default function Home() {
+  const total = 2 * 4.5;
+  return &lt;ul&gt;{etiqueta("Dois cafés", total)}&lt;/ul&gt;;
+}</pre>
+</div>
+
+<p><code>emReais</code> tem duas chamadas dentro de uma: <code>toFixed(2)</code> transforma o número
+<code>9</code> no texto <code>"9.00"</code>, e <code>replace(".", ",")</code> troca o ponto por vírgula,
+porque a etiqueta da padaria é em português. O resultado, <code>"R$ 9,00"</code>, é um texto como outro
+qualquer, e é isso que o <code>&lt;li&gt;</code> mostra.</p>
+<p>O importante não é decorar <code>toFixed</code>: é notar a composição. <code>etiqueta</code> chama
+<code>emReais</code>, que devolve um texto, que entra no JSX. Funções chamam funções.</p>
+
+<h2>10. O caderno de receitas da Ana</h2>
+<p>Com o tempo, a Ana junta muitas receitas: preço do pão, preço do café, desconto, etiqueta, formatação.
+Elas precisam de um lugar e de um critério. O primeiro é o nome: comece com um verbo ou com o que a função
+devolve. Um nome bom responde “o que sai daqui?” sem abrir o corpo.</p>
+<p>O segundo é o tamanho: uma função, um trabalho. Se a receita calcula o preço, aplica o desconto, formata
+e ainda desenha a etiqueta, ela vira um monstro que ninguém consegue testar. Quebre em pedaços: uma calcula,
+outra formata, uma terceira monta o JSX. Cada pedaço pode ser chamado e conferido sozinho.</p>
+<p>O terceiro é o lugar. Funções que só a página usa ficam no topo do próprio <code>app/page.jsx</code>,
+fora do componente. Funções que várias páginas usam — como <code>emReais</code> — merecem um arquivo
+próprio, algo como <code>app/lib/precos.js</code>, trazido com <code>import</code>. Essa é a próxima aula;
+por enquanto, saiba que o arquivo separado evita copiar a mesma função em cinco páginas.</p>
+<p>O quarto critério é o mais valioso: prefira funções que só dependem do que recebem. Se
+<code>precoDoPao(5)</code> devolve sempre <code>6</code>, você pode testar e confiar; se depende de uma
+variável que muda em outro lugar, o resultado muda sem aviso. Receita boa é previsível: mesmos ingredientes,
+mesmo pão.</p>
+<p>E é assim que as peças se encaixam no Next.js: o componente é uma função que devolve JSX, as props são os
+parâmetros dessa função, e o <code>map</code> e o <code>onClick</code> recebem arrow functions que dizem o
+que fazer em cada item e em cada clique.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a arrow function do pão</p>
+<div class="ex-code">const precoDoPao = (<input data-answer="quantidade">) =&gt;
+  <input data-answer="quantidade * 1.2|quantidade*1.2">;
+
+console.log(precoDoPao(5));   // 6</div>
+<p class="ex-dica">Dica: o parâmetro é o ingrediente que muda de cliente para cliente; o corpo é a conta
+que não muda. A seta já está no lugar — falta dizer o que entra e o que sai. Sem chaves, o valor da
+expressão volta sozinho.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que <code>dobro(5)</code> devolve, com
+<code>const dobro = (n) =&gt; { n * 2 };</code>?</p>
+<label><input type="radio" name="q1"> o número 10, porque a conta foi feita</label>
+<label><input type="radio" name="q1"> <code>undefined</code>, porque falta o <code>return</code></label>
+<label><input type="radio" name="q1"> um erro de sintaxe na seta</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Com <code>function precoDoPao(q) { return q * 1.2; }</code>,
+qual chamada produz <code>R$ 6</code>?</p>
+<label><input type="radio" name="q2"> <code>precoDoPao</code>, sem parênteses</label>
+<label><input type="radio" name="q2"> <code>precoDoPao()</code>, sem argumento</label>
+<label><input type="radio" name="q2"> <code>precoDoPao(5)</code>, com o argumento</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. Para que serve o <code>return</code> dentro de uma
+função?</p>
+<label><input type="radio" name="q3"> para escrever o valor no terminal do <code>npm run dev</code></label>
+<label><input type="radio" name="q3"> para devolver o resultado a quem chamou a função</label>
+<label><input type="radio" name="q3"> para apagar as variáveis criadas no corpo</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Função é uma receita com nome: recebe valores nos parâmetros, executa o corpo e devolve um resultado pelo
+<code>return</code>. Escrever a função não executa nada; quem executa são os parênteses da chamada, com os
+argumentos na ordem certa. <code>return</code> entrega o valor e encerra a função; <code>console.log</code>
+só mostra no terminal, e por isso um componente que apenas imprime deixa a página vazia. A arrow function é
+a mesma receita em forma curta: <code>(q) =&gt; q * 1.2</code> devolve sozinha porque não tem chaves; com
+chaves, o <code>return</code> volta a ser obrigatório. Valores padrão cobrem o argumento ausente — e só o
+ausente, porque zero é um valor de verdade. Os tropeços têm conserto previsível: faltou parênteses, faltou
+argumento, faltou <code>return</code>, ou a função foi usada antes do <code>const</code>. Uma função pode
+devolver qualquer coisa, inclusive JSX, e o próprio componente da página é uma função que devolve a tela. Na
+próxima aula, essas receitas ganham endereço fixo: <code>import</code> e <code>export</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

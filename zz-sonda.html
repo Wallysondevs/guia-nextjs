@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Probe Estilos | Guia Next.js</title>
+<meta name="description" content="Página de sonda temporária, só para conferir o motor das caixas no navegador antes de escrever as aulas do lote.">
+<link rel="icon" href="data:,"><link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head><body><div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main"><div class="content">
+<div class="pager"></div>
+<h1>Sonda <span class="hl">Estilos</span></h1>
+<p class="intro">A Ana está testando o motor.</p>
+
+<div class="trynext" data-goal="texto:data-nimg=&quot;1&quot;">
+  <p class="try-task">Sonda 1: next/image.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+import Image from "next/image";
+
+export default function Home() {
+  return &lt;Image src="/pao.jpg" alt="Pão" width={320} height={200} /&gt;;
+}</pre>
+<pre class="out">
+(na sonda)
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;img src="/pao.jpg" alt="Pão" width="320" height="200" /&gt;;
+}</pre>
+</div>
+
+<div class="trynext" data-goal="texto:srcset=&quot;/pao-320.jpg 320w&quot;">
+  <p class="try-task">Sonda 2: srcset escrito à mão.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;img src="/pao-320.jpg" alt="Pão" width="320" height="200" /&gt;;
+}</pre>
+<pre class="out">
+(na sonda)
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;img src="/pao-320.jpg" alt="Pão" width="320" height="200" srcSet="/pao-320.jpg 320w, /pao-640.jpg 640w" /&gt;;
+}</pre>
+</div>
+
+<div class="pager"></div>
+</div></main></div>
+<script src="assets/site.js"></script></body></html>

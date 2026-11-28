@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>O que é o Next.js | Guia Next.js</title>
+<meta name="description" content="O que é o Next.js explicado para quem nunca programou: o problema da padaria da Ana, rotas por pasta, layout compartilhado, servidor e a tabela de rotas.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>O que é o <span class="hl">Next.js</span></h1>
+<p class="intro">A Ana tem uma padaria de bairro, um caderno de receitas e uma vitrine que muda toda semana.
+Ela quer um site com o cardápio, os preços e o horário, e quer que o cliente encontre a padaria quando
+procura “padaria perto de mim”. Nesta primeira aula você não instala nada: vai entender o que é o Next.js,
+que problema ele resolve na vida da Ana e por que ele é o caminho escolhido para este projeto. No fim, já
+terá rodado três páginas de verdade e aprendido a ler a tabela de rotas que o Next imprime.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é o Next.js e o que ele acrescenta ao React.</li>
+  <li>Por que uma pasta vira endereço e um arquivo vira tela.</li>
+  <li>O que é um layout e por que o cabeçalho se escreve uma vez só.</li>
+  <li>Quem monta o HTML que chega ao cliente: o servidor ou o navegador.</li>
+  <li>O que significam os símbolos <code>○</code> e <code>ƒ</code> na tabela de rotas.</li>
+  <li>Como ler o terminal do <code>npm run dev</code> e do <code>npm run build</code>.</li>
+</ul>
+</div>
+
+<h2>1. A padaria da Ana quer existir na internet</h2>
+<p>Antes de existir um framework existe um problema. A Ana vende pão francês, café e bolo de fubá; ela
+atende vizinhos que passam antes do trabalho e clientes que encomendam bolo para o fim de semana. O site
+dela precisa de pouca coisa: uma página de entrada com nome, endereço e horário, uma página com o cardápio
+e os preços, e — mais para frente — uma página por produto e um carrinho. Parece simples, e é. Mas o
+caminho mais antigo, o de arquivos HTML soltos, começa a doer na segunda semana.</p>
+<p>Um arquivo HTML é um arquivo de texto com etiquetas. As etiquetas dizem ao navegador o que é cada
+pedaço: <code>&lt;h1&gt;</code> é o título, <code>&lt;p&gt;</code> é um parágrafo, <code>&lt;ul&gt;</code>
+é uma lista. Você abre o arquivo, escreve, salva e abre no navegador. Funciona. O problema não é o HTML: é
+a repetição. O cabeçalho com o nome da padaria e o menu precisa aparecer em todas as páginas, e em arquivos
+separados isso significa copiar o mesmo bloco dez vezes.</p>
+<p>Dez cópias geram dez oportunidades de erro. A Ana muda o telefone, edita oito arquivos e esquece dois.
+Cria a página do bolo, copia o menu de outra página e o link do café aponta para o lugar errado. Quer
+mostrar o preço do dia, e o preço está escrito à mão dentro do HTML: alguém precisa lembrar de abrir o
+arquivo toda manhã. Nada disso é falta de talento; é o formato do trabalho. O Next.js existe para mudar
+esse formato.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O cabeçalho copiado em dez arquivos</p>
+<p>A Ana abriu dez arquivos e colou o mesmo cabeçalho em todos. No dia em que o bairro ganhou uma linha de
+ônibus nova, ela mudou o endereço em nove. O décimo ficou com o endereço velho por três meses, e é justamente
+a página que o cliente abre quando clica em “Contato”. Se o cabeçalho morasse em um lugar só, o conserto
+teria sido uma linha.</p>
+</div>
+
+<h2>2. O que é o Next.js, em uma frase</h2>
+<p>Next.js é uma estrutura pronta para construir sites e aplicações com React. O nome técnico dessa
+estrutura é <em>framework</em>: um conjunto de peças e convenções que já vem montado, para você não começar
+no terreno vazio. O React é a parte que desenha telas: você escreve pequenos blocos chamados
+<strong>componentes</strong> e o React os transforma em elementos na tela. O Next pega esses componentes e
+coloca uma padaria inteira em volta deles.</p>
+<p>A comparação ajuda. O React é o forno: sem ele não há pão. O Next é a padaria montada em volta do forno —
+o balcão, a vitrine, a etiqueta de preço, a porta que abre para a rua. Na prática, o Next entrega quatro
+coisas que você teria de montar à mão: as <strong>rotas</strong> (cada endereço do site), o
+<strong>layout</strong> (o que se repete em todas as páginas), a <strong>renderização no servidor</strong>
+(o HTML pronto antes de chegar ao navegador) e um <strong>build</strong> (o processo que prepara a versão
+final). Tudo isso seguindo convenções simples, sem arquivo de configuração para cada página.</p>
+<p>Três avisos para não confundir. Primeiro: Next.js não é uma linguagem nova; você continua escrevendo
+JavaScript, com uma sintaxe de etiquetas chamada JSX. Segundo: Next.js não é um banco de dados nem um
+serviço de hospedagem; ele é a estrutura do site. Terceiro: Next.js é open source, criado e mantido pela
+Vercel com uma comunidade grande, e este guia usa a versão 16, a atual.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Tarefa da Ana</th><th>Com arquivos HTML soltos</th><th>Com Next.js</th></tr></thead>
+<tbody>
+<tr><td>criar o endereço <code>/produtos</code></td><td>salvar <code>produtos.html</code> e lembrar de copiar o menu</td><td>criar <code>app/produtos/page.jsx</code>; o menu vem do layout</td></tr>
+<tr><td>mudar o telefone no rodapé</td><td>editar todos os arquivos, um por um</td><td>editar uma vez o <code>app/layout.jsx</code></td></tr>
+<tr><td>mostrar o preço de hoje</td><td>abrir o HTML e digitar o preço novo</td><td>ler o dado e deixar o servidor montar o HTML</td></tr>
+<tr><td>conferir se todas as páginas têm menu</td><td>conferência manual, página por página</td><td>garantido pelo layout, que embrulha todas</td></tr>
+<tr><td>descobrir por que a tela ficou branca</td><td>navegador não avisa nada</td><td>o terminal aponta o arquivo e a linha</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>3. Uma página é uma função que devolve a tela</h2>
+<p>No Next, a página do endereço <code>/</code> mora em um arquivo chamado <code>app/page.jsx</code>. O
+conteúdo é curto: uma função que devolve uma etiqueta. A palavra <code>export default</code> quer dizer
+“esta é a peça principal deste arquivo, use esta”. O nome <code>Home</code> é escolha sua; o que importa é
+que a função devolva o que deve aparecer. E <code>return</code> é o verbo entregar: o que vem depois dele é
+o que o cliente vê.</p>
+<p>A etiqueta devolvida parece HTML, mas é JSX: JavaScript com roupa de HTML. Duas coisas desde já. Toda
+etiqueta aberta precisa fechar, inclusive as que no HTML antigo viviam sozinhas, como
+<code>&lt;br /&gt;</code>. E o que a função devolve é uma tela, não um texto solto: se você devolver apenas
+uma frase, o navegador mostra a frase, mas sem título, sem estrutura e sem nada que diga à máquina o que
+aquilo significa.</p>
+<p>Essa diferença entre “aparece na tela” e “está marcado como título” é o que separa um site amador de um
+site que funciona para todo mundo. Um leitor de tela anuncia um <code>&lt;h1&gt;</code> como título e um
+<code>&lt;p&gt;</code> como parágrafo. O Google usa a mesma informação. O visual pode até ficar parecido com
+um pouco de estilo, mas o significado não se improvisa.</p>
+
+<div class="trynext" data-goal="texto:&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;">
+  <p class="try-task">A página tem o texto certo, mas com a etiqueta errada: um parágrafo onde devia haver um
+  título. Troque <code>&lt;p&gt;</code> por <code>&lt;h1&gt;</code> no arquivo <code>app/page.jsx</code>,
+  clique em <strong>Rodar</strong> e depois em <strong>Verificar</strong>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;p&gt;Bem-vindo à padaria&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Bem-vindo à padaria&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao" hidden>// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Cada caixa deste guia funciona igual, e vale entender os botões antes de continuar. O bloco escuro é o
+editor: você pode digitar nele, como em um caderno. <strong>Rodar</strong> compila o código e mostra duas
+coisas no painel: a tabela de rotas e o HTML gerado. <strong>Verificar</strong> confere se a missão foi
+cumprida. <strong>Solução</strong> escreve a resposta no editor, e <strong>Restaurar</strong> volta ao texto
+de partida. A prévia mostra a página como o navegador a desenharia — ela nasce vazia e se desenha quando você
+clica em Rodar.</p>
+<p>Repare no painel depois de rodar: o HTML tem exatamente a etiqueta que você escreveu. Se está
+<code>&lt;p&gt;</code>, o texto é um parágrafo; se está <code>&lt;h1&gt;</code>, é um título. O painel é a
+prova de que a tela nasce do que a função devolve.</p>
+
+<h2>4. Pasta vira endereço</h2>
+<p>Aqui está a regra que governa o Next.js inteiro: dentro da pasta <code>app</code>, cada pasta vira um
+pedaço do endereço e cada arquivo com nome reservado vira uma parte da tela. A pasta <code>app</code>
+sozinha é a raiz, o endereço <code>/</code>. Uma pasta <code>app/produtos</code> vira
+<code>/produtos</code>. Uma pasta <code>app/produtos/pao</code> vira <code>/produtos/pao</code>. Não há
+arquivo de rotas para editar: o sistema de arquivos é o mapa do site.</p>
+<p>Mas pasta sozinha não desenha nada. Quem desenha é o arquivo <code>page.jsx</code>. Uma pasta
+<code>app/produtos</code> sem <code>page.jsx</code> abre um endereço que não existe — e o Next responde com
+a página de “não encontrado”. Existem outros nomes reservados, que você vai conhecer aos poucos:
+<code>layout.jsx</code> embrulha, <code>loading.jsx</code> aparece enquanto carrega,
+<code>error.jsx</code> aparece quando algo quebra e <code>not-found.jsx</code> aparece quando o endereço
+não existe.</p>
+<p>Na caixa abaixo, só a página inicial existe. Sua missão é criar o catálogo, e o teste não olha a tela:
+olha a tabela de rotas. É ali que o Next conta quais endereços o site tem. Depois de rodar, leia a primeira
+linha do painel: ela é a mesma que o comando de build imprime em um projeto de verdade.</p>
+
+<div class="trynext" data-goal="rota:/produtos">
+  <p class="try-task">Crie o endereço <code>/produtos</code>: uma pasta chamada <code>produtos</code> dentro
+  de <code>app</code> e, dentro dela, um <code>page.jsx</code> com um título. Rode e confira a tabela de
+  rotas.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao" hidden>// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Padaria da Ana&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Depois de rodar a solução, a tabela ganha uma linha: <code>/produtos</code>. A linha
+<code>/_not-found</code>, que você não escreveu, é o 404 do Next — ele já vem pronto em todo projeto. E
+repare que o HTML mostrado continua sendo o de <code>/</code>: a caixa abre um endereço por vez, e a página
+inicial é a que está aberta. A tabela, porém, lista o site inteiro. É por isso que ela é o melhor documento
+para saber o que existe.</p>
+
+<dl class="anatomy">
+<dt>app/</dt>
+<dd>A raiz do site. Só o que está aqui dentro vira página. O nome é fixo e não se escolhe outro.</dd>
+<dt>app/page.jsx</dt>
+<dd>A tela do endereço <code>/</code>. Precisa exportar por padrão uma função que devolve a tela.</dd>
+<dt>app/produtos/page.jsx</dt>
+<dd>A tela do endereço <code>/produtos</code>. A pasta deu o endereço, o arquivo deu a tela.</dd>
+<dt>app/layout.jsx</dt>
+<dd>O embrulho que aparece em todas as páginas. É obrigatório na raiz e devolve o documento inteiro.</dd>
+<dt>public/</dt>
+<dd>Fica fora de <code>app</code>: guarda imagens e arquivos que o navegador baixa, como o logo da padaria.</dd>
+</dl>
+
+<h2>5. O layout embrulha todas as páginas</h2>
+<p>Se você criar uma página e não criar o layout raiz, o Next para e reclama. A exigência assusta, mas é
+simples: toda página da web precisa de um documento com <code>&lt;html&gt;</code>, <code>&lt;head&gt;</code>
+e <code>&lt;body&gt;</code>. No Next, quem escreve esse documento é você, uma vez só, no
+<code>app/layout.jsx</code>. As páginas escrevem apenas o miolo.</p>
+<p>O layout recebe um presente pronto: a prop <code>children</code>. Ela é a página da vez. O layout não
+sabe — nem precisa saber — qual página está sendo mostrada; ele apenas reserva um lugar para ela. Onde você
+escreve <code>{children}</code>, o Next encaixa o conteúdo da página. É por isso que o cabeçalho, o rodapé e
+o menu ficam no layout: escreve uma vez, aparece em todas as páginas, e a troca de página não recarrega o
+que está em volta.</p>
+<p>A caixa abaixo abre direto em <code>/produtos</code> e mostra o catálogo. O nome da padaria não aparece
+em lugar nenhum, porque o layout está sem cabeçalho. Coloque o cabeçalho no layout — e não na página — para
+que ele valha também para o endereço inicial e para as páginas que a Ana criar depois.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana;;texto:Pão francês" data-rota="/produtos">
+  <p class="try-task">O catálogo abre em <code>/produtos</code>, mas o nome da padaria não aparece. Acrescente
+  um <code>&lt;header&gt;</code> com o nome dentro do layout raiz, antes de <code>{children}</code>, e rode
+  de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;Pão francês&lt;/li&gt;
+      &lt;li&gt;Café&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Café&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao" hidden>// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;Pão francês&lt;/li&gt;
+      &lt;li&gt;Café&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>O HTML da solução mostra a ordem: o cabeçalho vem antes da lista, dentro do mesmo
+<code>&lt;body&gt;</code>. A lista continua sendo a página; o cabeçalho é o embrulho. Se a Ana criar amanhã
+<code>app/bolos/page.jsx</code>, o nome da padaria aparece lá sem uma linha a mais — porque está no layout,
+não na página. Guarde essa divisão: <em>layout é o que não muda entre páginas; page é o que muda</em>.</p>
+
+<h2>6. Quem monta o HTML: o servidor ou o navegador</h2>
+<p>Existem dois computadores em toda visita a um site. O <strong>servidor</strong> é a máquina que mantém o
+site ligado e responde aos pedidos; o <strong>navegador</strong> é o computador do cliente, que pede a
+página e desenha o que recebe. Em um site feito só com React no navegador, o servidor manda um HTML quase
+vazio e um pacote de JavaScript; o navegador baixa, executa e só então monta a tela. Isso funciona, mas
+custa tempo e deixa o conteúdo invisível para quem lê o HTML antes de o JavaScript rodar.</p>
+<p>No Next, o padrão é o contrário. Os componentes rodam no servidor — são os <strong>Server
+Components</strong> — e o cliente recebe o HTML já montado, com o texto e as etiquetas no lugar. Depois, o
+navegador baixa apenas o JavaScript necessário para o que é interativo. O ganho aparece em três lugares: a
+primeira tela chega mais rápido, o conteúdo é legível por buscadores e leitores de tela, e celulares fracos
+não precisam fazer o trabalho pesado. O preço é que o servidor trabalha mais — e é por isso que existe uma
+tabela para mostrar o que ele decidiu fazer.</p>
+<p>Interatividade continua existindo, mas é uma escolha explícita. Quando o componente precisa reagir a um
+clique, guardar estado ou usar um gancho como <code>useState</code>, o arquivo começa com
+<code>"use client"</code>. Aí você tem o React de sempre, rodando no navegador. Por padrão, não: o
+componente é servidor. Essa única linha explica metade dos erros de quem chega do React puro, e você vai
+ver o assunto em detalhe nas aulas de Server e Client Components.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O cliente procura “padaria perto de mim”</p>
+<p>O site da Ana é bonito, mas o HTML que chega ao buscador tem só um título vazio e um monte de JavaScript.
+O robô que indexa páginas não espera a tela ser montada, e a padaria não aparece na busca. Com o HTML montado
+no servidor, o nome, o endereço e o cardápio já estão lá na primeira resposta. Não é mágica de marketing: é
+consequência de quem monta a página.</p>
+</div>
+
+<h2>7. Estático ou dinâmico: a tabela de rotas</h2>
+<p>Quando você roda o build, o Next compila tudo e imprime um quadro. Esse quadro é o melhor documento do
+seu site: lista todos os endereços que existem e, na frente de cada um, um símbolo que diz como a página é
+entregue. Aprender a ler essas quatro linhas economiza muitas horas.</p>
+<pre class="term">$ npm run build
+
+   ▲ Next.js 16.4.6
+
+ ✓ Compiled successfully in 2.3s
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /produtos
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>O círculo <code>○</code> quer dizer <em>estática</em>: o HTML foi montado no momento do build e vai ser
+servido igual para todo mundo, rapidíssimo, sem o servidor pensar a cada visita. O símbolo <code>ƒ</code>
+quer dizer <em>dinâmica</em>: aquela página é montada a cada pedido, porque depende de algo que só se sabe na
+hora — um pedaço variável do endereço, um cookie, um preço que muda. A linha <code>/produtos/[id]</code> é
+um exemplo de endereço com pedaço variável: os colchetes marcam o lugar que será preenchido com o número do
+produto.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Símbolo</th><th>Nome</th><th>Quando o HTML é montado</th><th>Bom para</th><th>Custo</th></tr></thead>
+<tbody>
+<tr><td><code>○</code></td><td>Static</td><td>uma vez, no build</td><td>cardápio, endereço, “sobre a padaria”</td><td>precisa de um build novo para mudar</td></tr>
+<tr><td><code>ƒ</code></td><td>Dynamic</td><td>a cada pedido</td><td>preço do dia, estoque, pedido do cliente</td><td>o servidor trabalha em cada visita</td></tr>
+<tr><td><code>●</code></td><td>SSG com dados</td><td>no build, buscando dados antes</td><td>catálogo que muda pouco</td><td>dados atualizados só no próximo build</td></tr>
+</tbody>
+</table>
+</div>
+<p>Duas páginas podem parecer idênticas no navegador e serem entregues de formas completamente diferentes.
+A tabela é o único lugar onde essa diferença aparece com clareza. E ela não é uma escolha que você faz no
+escuro: na maioria dos casos o Next decide sozinho, olhando o que a página usa, e mostra a decisão ali. Nas
+aulas seguintes você aprende a forçar um ou outro quando precisar.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A promoção de terça que ninguém viu</p>
+<p>A Ana combinou com o fornecedor um preço especial na terça. A página do pão era estática: o HTML com o
+preço antigo foi montado no domingo e continuou sendo servido na terça. O cliente viu o preço velho, e o
+caixa teve de explicar. Não era um bug de código: era uma página estática mostrando um dado que mudava.
+Trocar para dinâmica — ou refazer o build — resolveria.</p>
+</div>
+
+<h2>8. Do seu teclado até o cliente</h2>
+<p>Enquanto você escreve, quem trabalha é o servidor de desenvolvimento. O comando é <code>npm run dev</code>,
+e ele abre um servidor no seu próprio computador, no endereço <code>http://localhost:3000</code>. O terminal
+não é decoração: ele conta a versão, os endereços, quando o projeto ficou pronto e o que cada visita pediu.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Starting...
+ ✓ Ready in 1.3s
+
+ GET / 200 in 96ms
+ GET /produtos 200 in 44ms
+</pre>
+<p>Leia linha por linha. <code>Local</code> é o endereço no seu computador; <code>Network</code> é o
+endereço na rede local, útil para abrir no celular e ver como a página fica na mão do cliente.
+<code>Ready</code> diz que o servidor está de pé. <code>GET / 200</code> é a prova de que alguém pediu a
+página e ela respondeu bem: <code>200</code> é o código de “deu certo”. Enquanto o servidor estiver rodando,
+salvar um arquivo basta: o Next recompila só o que mudou e você aperta <code>F5</code>. Para desligar,
+<code>Ctrl+C</code>.</p>
+<p>O site que o cliente vê não é montado por esse servidor de desenvolvimento. Antes de publicar, você roda
+<code>npm run build</code>, que prepara a versão de produção, e depois <code>npm start</code>, que serve essa
+versão. A diferença é a mesma entre a cozinha de teste e o balcão: no teste, o Next é
+lento de propósito e cheio de avisos para ajudar você; na produção, ele é otimizado e silencioso. Duas
+pastas aparecem no projeto: <code>node_modules</code>, com as peças que o projeto usa, e <code>.next</code>,
+com o resultado do build. Nenhuma das duas se edita à mão. Se algo ficar estranho, pare o servidor, apague
+<code>.next</code> e rode de novo.</p>
+
+<h2>9. O que você não precisa saber agora</h2>
+<p>Quem nunca programou costuma achar que precisa estudar tudo antes de escrever a primeira linha. Não
+precisa. Para acompanhar esta aula bastou entender que uma função devolve uma tela e que uma pasta vira
+endereço. O resto vem na ordem em que você vai usar: variáveis, funções, <code>import</code> e
+<code>export</code>, objetos, listas, promises. Cada assunto tem aula própria neste guia, e cada aula usa a
+mesma padaria para não começar do zero.</p>
+<p>Também não precisa, agora, de banco de dados, de conta paga, de servidor na nuvem nem de domínio
+próprio. Tudo roda no notebook da Ana, com o Node instalado, e o endereço é <code>localhost</code>. Banco de
+dados entra quando o catálogo crescer; deploy entra na parte de produção. Adiar essas peças não é preguiça:
+é ordem. Um site que mostra uma lista escrita no próprio arquivo já ensina rota, layout e HTML — e é isso
+que você precisa dominar primeiro.</p>
+<p>Não é preciso decorar nomes. As convenções são poucas: <code>app</code> para a raiz, <code>page.jsx</code>
+para a tela, <code>layout.jsx</code> para o embrulho, colchetes para pedaços variáveis do endereço. Também não é preciso inglês
+fluente: as mensagens de erro são curtas e repetem sempre as mesmas palavras. “Doesn't have a root layout”
+quer dizer “não tem um layout raiz”, e você já sabe o que fazer com isso.</p>
+<p>Por fim, não é preciso escolher entre React e Next. O Next usa React; aprender um é aprender o outro. A
+diferença é que o Next já traz as decisões de estrutura prontas, para você gastar energia no site da Ana em
+vez de montar o encanamento. Na aula <a href="primeira-pagina.html">A Primeira Página</a> você escreve o par
+de arquivos que forma toda tela e vê esse encanamento funcionando de perto.</p>
+
+<h2>10. Erros e dúvidas de quem está começando</h2>
+<p>Os tropeços da primeira semana são poucos e repetidos. O primeiro é o arquivo no lugar errado: criar
+<code>pagina.jsx</code> na raiz do projeto ou <code>app/Pagina.jsx</code>, com maiúscula. O Next só reconhece
+<code>page.jsx</code>, minúsculo e com o nome exato, dentro de <code>app</code>. Se a página não aparece, a
+primeira coisa a fazer é listar a pasta e conferir o nome.</p>
+<p>O segundo é esquecer o <code>export default</code>. A função até existe, mas o Next não sabe que ela é a
+peça principal do arquivo; o build para com uma mensagem dizendo que o arquivo precisa exportar um
+componente padrão. O terceiro é criar a pasta e esquecer o <code>page.jsx</code>: a pasta sozinha não abre
+endereço nenhum. O quarto é esperar que o endereço <code>/produtos</code> responda na raiz
+<code>/</code> — são páginas diferentes, e cada uma tem seu arquivo.</p>
+<p>O quinto é de quem já mexeu com React: usar <code>useState</code> em um componente de servidor. Por
+padrão, o componente roda no servidor, e no servidor não existe clique nem estado. A mensagem fala de Client
+Component; a saída é começar o arquivo com <code>"use client"</code>. Você não precisa resolver isso hoje,
+só reconhecer o aviso quando ele aparecer.</p>
+<p>Quando nada fizer sentido, siga a ordem que funciona: leia a mensagem inteira, veja o arquivo e a linha
+que ela aponta, confira se o servidor está de pé e se o arquivo foi salvo. Só depois procure na internet —
+e procure a frase exata do erro, não o projeto inteiro. Quem programa há vinte anos faz exatamente isso,
+várias vezes por dia.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a lista do catálogo</p>
+<div class="ex-code">// app/produtos/page.jsx
+export default function Produtos() {
+  return (
+    &lt;<input data-answer="ul">&gt;
+      &lt;li&gt;Pão francês — R$ 0,90&lt;/li&gt;
+      &lt;li&gt;Café — R$ 3,50&lt;/li&gt;
+    &lt;/<input data-answer="ul">&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: a etiqueta que abraça vários <code>&lt;li&gt;</code> é a mesma do HTML para uma lista
+sem ordem. São duas letras, e o fechamento repete o nome.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o Next.js acrescenta ao React?</p>
+<label><input type="radio" name="q1"> um banco de dados pronto para a padaria</label>
+<label><input type="radio" name="q1"> rotas por pasta, layout compartilhado e HTML montado no servidor</label>
+<label><input type="radio" name="q1"> uma linguagem nova, que substitui o JavaScript</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. A Ana quer que o catálogo responda em <code>/produtos</code>. Onde você cria essa página?</p>
+<label><input type="radio" name="q2"> em <code>app/produtos/page.jsx</code></label>
+<label><input type="radio" name="q2"> em <code>produtos.html</code>, na raiz do projeto</label>
+<label><input type="radio" name="q2"> em <code>app/page.jsx</code>, mudando o título para “produtos”</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. No build, a rota apareceu com <code>○</code>. O que isso quer dizer?</p>
+<label><input type="radio" name="q3"> que a página deu erro e não foi gerada</label>
+<label><input type="radio" name="q3"> que o HTML foi montado uma vez, no build, e é servido igual para todos</label>
+<label><input type="radio" name="q3"> que o HTML é montado a cada pedido, com dados frescos</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Next.js é uma estrutura pronta em volta do React: você escreve componentes, e ele cuida de rotas, layout,
+renderização e build. A pasta <code>app</code> é o mapa — pasta vira endereço, <code>page.jsx</code> vira
+tela — e o <code>layout.jsx</code> raiz embrulha todas as páginas, recebendo a página do momento em
+<code>{children}</code>. O cabeçalho e o rodapé moram no layout; o miolo mora na página. Por padrão os
+componentes rodam no servidor, e o cliente recebe HTML pronto; interatividade pede
+<code>"use client"</code>. O <code>npm run dev</code> abre o servidor em <code>localhost:3000</code> e o
+terminal conta o que aconteceu; o <code>npm run build</code> imprime a tabela de rotas, onde
+<code>○</code> é estática e <code>ƒ</code> é dinâmica. Com essas peças você já consegue ler o site da Ana
+— e na próxima aula vai entender por que o Next tem dois roteadores, o App Router e o Pages
+Router, e por que este guia inteiro usa o primeiro.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

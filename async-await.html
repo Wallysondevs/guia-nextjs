@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>async e await | Guia Next.js</title>
+<meta name="description" content="async e await do zero: o que o async faz com a função, como o await espera a resposta de uma promessa, o await params do Next.js e os erros de quem esquece de esperar.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>async e <span class="hl">await</span></h1>
+<p class="intro">A Ana quer mostrar no site quantos produtos estão à venda na padaria. O número está guardado
+num lugar que demora alguns milissegundos para responder, e o JavaScript não espera ninguém: ele segue em
+frente e entrega a página com o número em branco. Nesta aula a Ana aprende as duas palavras que resolvem
+isso de vez — <code>async</code> e <code>await</code> —, as mesmas que ela vai escrever no alto de quase
+toda página do Next.js: marcar a função com <code>async</code>, esperar a resposta com <code>await</code> e
+ler o valor como se ele sempre tivesse estado ali.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que a resposta de uma busca chega depois, e não na mesma linha.</li>
+  <li>O que o <code>async</code> faz com uma função.</li>
+  <li>O que o <code>await</code> faz com uma promessa.</li>
+  <li>Por que a variável fica vazia quando o <code>await</code> não está lá.</li>
+  <li>Como esperar o <code>params</code> que o Next.js entrega.</li>
+  <li>Quando esperar um de cada vez e quando esperar todos juntos.</li>
+</ul>
+</div>
+
+<h2>1. A senha do balcão</h2>
+<p>Comece com uma cena da padaria. Um cliente chega e pede dois pães franceses. A Ana olha a fornada, ainda
+no forno, e faz o que qualquer balconista faz: entrega uma <em>senha</em>, um papelzinho com um número. O
+papel não é pão. O cliente não vai comer papel. Mas a senha garante que, quando a fornada sair, ele recebe
+os dois pães.</p>
+<p>Programação assíncrona é exatamente isso. Quando você pede um dado ao servidor, o dado não está pronto no
+instante do pedido: ele está “no forno”. Em vez de travar o programa esperando, o JavaScript devolve uma
+<strong>promessa</strong> — a senha. Você guarda a senha numa variável, e mais tarde troca a senha pelo pão.
+Na aula anterior você viu a forma antiga dessa troca, com <code>.then</code>: “quando ficar pronto, chame
+esta função”.</p>
+<p>O problema do <code>.then</code> é a leitura. Uma busca dentro de outra busca dentro de outra vira uma
+escada de chaves e parênteses, e quem chega depois precisa decifrar de dentro para fora. O
+<code>async</code> e o <code>await</code> são a mesma coisa escrita de um jeito que se lê de cima para
+baixo, como uma receita: pegue a senha, espere, use o pão. Nada de mágica, nada de um motor diferente por
+baixo — é a mesma promessa, com uma roupa mais confortável.</p>
+<p>Duas palavras, dois papéis. O <code>async</code> vai <em>antes</em> de uma função e avisa: “esta função
+vai esperar por coisas e, por isso, ela mesma devolve uma promessa”. O <code>await</code> vai
+<em>antes</em> de uma promessa e diz: “pare aqui nesta linha até a resposta chegar, e me entregue o valor
+de dentro dela”. Um marca a função, o outro marca a linha. É só isso.</p>
+<p>Uma ressalva que vale ouro desde já: esperar não é travar. Quando o JavaScript encontra um
+<code>await</code>, ele anota o ponto em que parou, sai dali e vai cuidar de outra coisa — outro visitante,
+outro pedaço da página, outro pedido do servidor. Quando a resposta chega, ele volta exatamente para a linha
+seguinte. Por isso um site feito de <code>await</code> atende muita gente ao mesmo tempo.</p>
+
+<h2>2. A anatomia do <code>async</code> e do <code>await</code></h2>
+<p>Antes de rodar qualquer coisa, vale destrinchar uma linha inteira. Ela tem cinco peças, e cada uma tem
+uma função. Leia a linha abaixo como quem lê uma frase: “constante produtos recebe o valor que
+<code>buscarProdutos</code> devolver, depois de esperar”.</p>
+<p><code>const produtos = await buscarProdutos();</code></p>
+<dl class="anatomy">
+<dt>async function buscarProdutos()</dt>
+<dd>A palavra <code>async</code> vem antes de <code>function</code> e muda o contrato da função: em vez de
+devolver um valor cru, ela sempre devolve uma promessa. O que estiver no <code>return</code> é o valor que
+a promessa entrega quando fica pronta.</dd>
+<dt>buscarProdutos()</dt>
+<dd>A chamada, com parênteses. Sem <code>await</code> na frente, o que sai dela é a senha, não o pão. É
+por isso que <code>produtos.length</code> logo depois vale <code>undefined</code>: a promessa não tem
+comprimento, a lista é que teria.</dd>
+<dt>await</dt>
+<dd>O ponto de espera. Ele só pode ser usado <em>dentro</em> de uma função marcada com
+<code>async</code>. O valor da linha inteira passa a ser o valor de dentro da promessa, já resolvido, e não
+a promessa em si.</dd>
+<dt>const produtos =</dt>
+<dd>A variável recebe o <strong>pão</strong>. Depois dessa linha, <code>produtos</code> é uma lista comum,
+igual a qualquer array que você escreveu à mão. Você pode usar <code>.length</code>, <code>.map</code>,
+<code>[0]</code> — tudo funciona.</dd>
+<dt>;</dt>
+<dd>O ponto e vírgula fecha a linha. O JavaScript não obriga, mas o guia usa sempre: fica mais fácil achar
+o fim de uma instrução quando ela cresce.</dd>
+</dl>
+<p>Repare no que <em>não</em> existe aqui. Não existe função de callback, não existe <code>.then</code>, não
+existe escada de chaves. O preço dessa simplicidade é uma regra dura, e é ela que gera quase todos os erros
+de quem começa: <strong>todo <code>await</code> precisa estar dentro de uma função
+<code>async</code></strong>. Fora disso, o arquivo nem compila. Existe uma única exceção — o
+<code>await</code> solto no alto de um arquivo de módulo, que o JavaScript aceita —, mas este guia fica
+longe dela: a espera é muito mais fácil de seguir quando mora dentro de uma função com nome.</p>
+
+<h2>3. O que o terminal mostra</h2>
+<p>O jeito mais rápido de sentir a diferença é rodar um arquivo pequeno no Node, sem Next, sem navegador. O
+arquivo abaixo tem uma função que devolve uma promessa — a nossa “senha” — e duas tentativas de leitura: uma
+sem espera e outra com espera.</p>
+<pre class="term">$ node pedido.js
+Promise { &lt;pending&gt; }
+undefined
+[ 'Pão francês', 'Café' ]
+2
+</pre>
+<p>Leia linha por linha, porque cada uma ensina uma coisa. <code>Promise { &lt;pending&gt; }</code> é a senha
+recém-emitida, ainda pendente: ninguém esperou, então ninguém trocou o papel pelo pão.
+<code>undefined</code> é a consequência imediata — a promessa não tem <code>.length</code>, e o JavaScript
+não reclama, apenas devolve o vazio. Depois vêm <code>[ 'Pão francês', 'Café' ]</code> e <code>2</code>: as
+duas linhas de dentro da função que usou <code>await</code>, impressas quando a resposta chegou.</p>
+<p>Duas coisas explicam esse resultado. A primeira é que a função que espera precisa ser declarada com
+<code>async</code> — no arquivo, ela se chama <code>comAwait</code> e é assim que ela começa. A segunda é
+que o <code>await</code> não muda o valor guardado antes de a resposta chegar: ele simplesmente segura
+aquela função naquele ponto, sem segurar o resto do programa. Se você colocar um
+<code>console.log("começou")</code> no alto do arquivo, ele aparece antes de tudo, mesmo que haja
+<code>await</code> mais abaixo.</p>
+<p>Guarde essas quatro linhas de terminal. No navegador, o mesmo mal-entendido aparece com outra roupa: em
+vez de <code>undefined</code> no console, você vê um espaço em branco na página, logo depois dos dois-pontos,
+onde deveria estar o número. O sintoma muda de lugar; a causa é sempre a mesma.</p>
+
+<h2>4. A primeira espera: o número em branco</h2>
+<p>Hora de escrever. A caixa abaixo tem uma página da padaria que deveria mostrar quantos produtos estão à
+venda. O parágrafo aparece, o texto aparece, e o número não: ele depende de uma resposta que ninguém
+esperou. Rode primeiro como está e leia o painel com atenção — o HTML gerado mostra o buraco.</p>
+
+<div class="trynext" data-goal="texto:Produtos à venda: 2">
+  <p class="try-task">O componente chama <code>buscarProdutos()</code> e usa o resultado na mesma linha, sem
+  esperar. Coloque <code>async</code> na função do componente e <code>await</code> na chamada, e rode de
+  novo: o painel tem de mostrar <code>Produtos à venda: 2</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function buscarProdutos() {
+  return new Promise((ok) =&gt; {
+    setTimeout(() =&gt; ok(["Pão francês", "Café"]), 30);
+  });
+}
+
+export default function Home() {
+  const produtos = buscarProdutos();
+  return &lt;p&gt;Produtos à venda: {produtos.length}&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Produtos à venda: &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function buscarProdutos() {
+  return new Promise((ok) =&gt; {
+    setTimeout(() =&gt; ok(["Pão francês", "Café"]), 30);
+  });
+}
+
+export default async function Home() {
+  const produtos = await buscarProdutos();
+  return &lt;p&gt;Produtos à venda: {produtos.length}&lt;/p&gt;;
+}</pre>
+</div>
+
+<p>Duas palavras mudaram, e o buraco sumiu. O <code>async</code> entrou na frente de
+<code>function Home()</code>: agora o Next sabe que aquele componente pode esperar, e o motor do servidor
+espera a promessa antes de montar o HTML. O <code>await</code> entrou na frente de
+<code>buscarProdutos()</code>: agora <code>produtos</code> é a lista, e <code>.length</code> vale
+<code>2</code>.</p>
+<p>Repare também no que ficou igual: o <code>layout.jsx</code> não mudou uma vírgula. O embrulho continua
+sendo o mesmo; quem espera é a página. E repare na tabela de rotas: a rota <code>/</code> continua estática
+(<code>○</code>). A espera acontece uma vez, enquanto o HTML é montado; o visitante recebe a página pronta,
+com o número dentro.</p>
+<p>Por que a simulação usa <code>new Promise</code> com <code>setTimeout</code>? Porque uma busca de verdade
+demora: o servidor precisa ir ao banco, ler o disco, conversar com outro computador. Aqueles 30 milésimos de
+segundo são a demora da padaria em tirar o pão do forno. Se a resposta fosse instantânea, ninguém precisaria
+de <code>await</code> — e é justamente porque ela não é que o JavaScript precisa saber onde parar.</p>
+
+<h2>5. Toda função <code>async</code> devolve uma promessa</h2>
+<p>Existe um detalhe que pega todo mundo uma vez, e é melhor pegar aqui do que no meio de um projeto: o
+<code>async</code> não é decoração. Ele muda o que a função entrega. Uma função marcada com
+<code>async</code> <em>sempre</em> devolve uma promessa; se você escrever <code>return 5</code> no corpo
+dela, quem chamar recebe uma promessa que se resolve em <code>5</code> — e não o número <code>5</code>.</p>
+<p>A consequência prática é direta: a promessa é contagiosa para cima. Se a sua função devolve uma promessa,
+quem chama a sua função também precisa de <code>await</code> — e, para usar <code>await</code>, essa outra
+função também precisa ser <code>async</code>. Essa corrente sobe até o topo do arquivo, e no Next ela
+termina no componente da página, que é onde o servidor pode esperar. A tabela abaixo resume o que cada peça
+entrega.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Peça</th><th>O que faz</th><th>O que devolve</th></tr></thead>
+<tbody>
+<tr><td><code>async function f()</code></td><td>declara que a função pode esperar</td><td>sempre uma promessa</td></tr>
+<tr><td><code>await p</code></td><td>segura a função até <code>p</code> resolver</td><td>o valor de dentro de <code>p</code></td></tr>
+<tr><td><code>p</code> (sem <code>await</code>)</td><td>não espera nada</td><td>a própria promessa, ainda pendente</td></tr>
+<tr><td><code>p.then(fn)</code></td><td>chama <code>fn</code> quando resolver</td><td>outra promessa</td></tr>
+<tr><td><code>Promise.all([a, b])</code></td><td>espera as duas ao mesmo tempo</td><td>uma promessa com a lista dos resultados</td></tr>
+</tbody>
+</table>
+</div>
+<p>Na caixa a seguir, a função <code>buscarPedido</code> é <code>async</code> e devolve a ficha do pedido da
+Ana. O componente esqueceu de esperar essa ficha e tenta ler <code>.cliente</code> direto da promessa: as
+duas informações saem vazias. A missão é mostrar o cliente e o total com duas casas decimais.</p>
+
+<div class="trynext" data-goal="texto:Cliente: Ana;;texto:R$ 10.00">
+  <p class="try-task">O componente já sabe buscar o pedido, mas lê <code>.cliente</code> e
+  <code>.total</code> da promessa em vez da ficha. Marque o componente com <code>async</code>, espere com
+  <code>await</code> e mostre o total com <code>toFixed(2)</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function buscarPedido() {
+  return { cliente: "Ana", total: 10 };
+}
+
+export default function Home() {
+  const pedido = buscarPedido();
+  return &lt;p&gt;Cliente: {pedido.cliente} — total: R$ {pedido.total}&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Cliente:  — total: R$ &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+async function buscarPedido() {
+  return { cliente: "Ana", total: 10 };
+}
+
+export default async function Home() {
+  const pedido = await buscarPedido();
+  return &lt;p&gt;Cliente: {pedido.cliente} — total: R$ {pedido.total.toFixed(2)}&lt;/p&gt;;
+}</pre>
+</div>
+
+<p>O painel antes da solução mostra o buraco duas vezes: <code>Cliente:  — total: R$ </code>, com dois
+espaços onde deveriam estar o nome e o preço. Note que não houve erro, nem no terminal nem no navegador. A
+promessa existe, ela é um objeto perfeitamente válido, e ler uma propriedade que ela não tem devolve
+<code>undefined</code> — que em JSX vira nada. Esse é o motivo de tanta página “quase pronta” por aí.</p>
+<p>Depois do <code>await</code>, <code>pedido</code> é a ficha: <code>{ cliente: "Ana", total: 10 }</code>.
+As duas propriedades existem. E o <code>toFixed(2)</code> transforma <code>10</code> em
+<code>"10.00"</code>: duas casas, ponto no lugar da vírgula — a conversão para o formato brasileiro fica numa
+função de formatação, como você viu na aula de objetos.</p>
+
+<h2>6. Os três tropeços de quem está começando</h2>
+<p>Quase todo erro de <code>async</code> e <code>await</code> cai em um destes três. Reconhecer o sintoma
+economiza o tempo que você gastaria procurando no lugar errado.</p>
+<div class="cenario">
+<p class="cen-titulo">A tela abre com um espaço em branco e nenhum erro</p>
+<p>É o campeão. O código roda, o servidor responde 200, o console está limpo, e o valor não aparece. A causa
+é sempre a mesma: faltou <code>await</code>. O valor que você está tentando mostrar é uma promessa, e
+propriedade de promessa é <code>undefined</code>. Antes de mexer em qualquer configuração, conte os
+<code>await</code>: toda chamada que devolve promessa precisa de um na frente.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">SyntaxError: await is only valid in async functions</p>
+<p>Aqui o arquivo nem chega a rodar. Você escreveu <code>await</code> dentro de uma função comum, sem
+<code>async</code> na declaração. A mensagem completa é
+<code>await is only valid in async functions and the top level bodies of modules</code>: leia como “await só
+vale dentro de funções async e no alto de módulos”. O conserto é acrescentar a palavra na declaração da
+função que contém o <code>await</code> — e, se essa função for chamada por outra, a corrente sobe até chegar
+num componente <code>async</code> ou numa função <code>async</code> de verdade.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">“Então o await trava o site inteiro, né?”</p>
+<p>Não. O <code>await</code> segura <em>aquela função</em> naquela linha, e devolve o controle para quem
+estava esperando. O servidor continua atendendo outros visitantes, o navegador continua rolando a página, os
+temporizadores continuam correndo. O que trava de verdade é um laço infinito, não uma espera. O erro
+oposto, aliás, é mais comum: colocar <code>await</code> dentro de um laço de coisas independentes e deixar a
+página lenta sem necessidade — é o assunto da seção 8.</p>
+</div>
+
+<h2>7. <code>await params</code>: a promessa que o Next entrega</h2>
+<p>Até aqui você criou as promessas. No Next.js, algumas chegam prontas — e a mais importante é
+<code>params</code>. Numa rota dinâmica como <code>app/produtos/[id]/page.jsx</code>, o Next chama o seu
+componente com um objeto de props que tem uma chave <code>params</code>. A partir do Next 15, esse
+<code>params</code> é uma promessa: os valores da URL só podem ser lidos depois de um
+<code>await</code>.</p>
+<p>É por isso que o componente de uma página dinâmica começa com <code>async</code> e a primeira linha do
+corpo é <code>const { id } = await params;</code>. Ler <code>params.id</code> direto devolve
+<code>undefined</code>, e a página aparece sem o número. O mesmo vale para <code>searchParams</code>, que
+carrega o que vem depois da interrogação no endereço.</p>
+<p>Na caixa abaixo, o produto é buscado por esse <code>id</code> num cardápio de mentira. O componente já
+espera o <code>params</code>, mas esqueceu de esperar a segunda promessa — a da busca. Rode, veja o
+<code>h1</code> vazio e o “Pronto às” sem hora, depois conserte.</p>
+
+<div class="trynext" data-goal="texto:Café;;texto:Pronto às 07:30;;rota:/produtos/[id]" data-rota="/produtos/2">
+  <p class="try-task">A caixa abre no endereço <code>/produtos/2</code>. O primeiro <code>await</code> já
+  está no lugar; falta o segundo, o da busca do produto. Acrescente <code>await</code> em
+  <code>acharProduto(id)</code> e rode de novo: o nome e o horário têm de aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+const cardapio = {
+  1: { nome: "Pão francês", pronto: "06:00" },
+  2: { nome: "Café", pronto: "07:30" }
+};
+
+function acharProduto(id) {
+  return Promise.resolve(cardapio[id]);
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const produto = acharProduto(id);
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;{produto.nome}&lt;/h1&gt;
+      &lt;p&gt;Pronto às {produto.pronto}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;&lt;/h1&gt;&lt;p&gt;Pronto às &lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+const cardapio = {
+  1: { nome: "Pão francês", pronto: "06:00" },
+  2: { nome: "Café", pronto: "07:30" }
+};
+
+function acharProduto(id) {
+  return Promise.resolve(cardapio[id]);
+}
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const produto = await acharProduto(id);
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;{produto.nome}&lt;/h1&gt;
+      &lt;p&gt;Pronto às {produto.pronto}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Duas promessas, dois <code>await</code> — um para cada. Essa contagem é o hábito mais útil desta aula:
+cada coisa que chega de fora vem embrulhada em promessa e precisa da sua própria espera. Não existe
+<code>await</code> que “pegue” duas de uma vez; o que existe é <code>Promise.all</code>, que você vê já já.</p>
+<p>Olhe também a tabela de rotas no painel: <code>/produtos/[id]</code> aparece com <code>ƒ</code>, de
+dinâmica. Isso não é culpa do <code>await</code>: é o colchete no nome da pasta dizendo que o endereço só se
+conhece no momento do pedido. A espera e o endereço variável são coisas diferentes que costumam andar
+juntas.</p>
+
+<h2>8. Um de cada vez ou todos juntos</h2>
+<p>Quando duas buscas não dependem uma da outra, esperar em fila é desperdício. A regra é simples: se a
+segunda precisa do resultado da primeira, use dois <code>await</code> em sequência; se elas são
+independentes, dispare as duas e espere as duas com <code>Promise.all</code>. Os dois jeitos estão corretos
+— o que muda é o tempo. Para medir, um script de poucas linhas chamado <code>medir.js</code> espera duas
+pausas de um segundo: primeiro em fila, depois com <code>Promise.all</code>. O terminal devolve isto:</p>
+<pre class="term">$ node medir.js
+um de cada vez: 2002 ms
+com Promise.all: 1001 ms
+</pre>
+<p>Leia os dois números devagar. Em fila, a primeira pausa roda sozinha (1000 ms) e a segunda só começa
+depois de a primeira terminar: 2002 ms no relógio. Com <code>Promise.all</code>, as duas começam no mesmo
+instante e terminam juntas: 1001 ms. Metade do tempo, sem nenhum truque — só parando de esperar o que não
+precisava de ordem.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Forma</th><th>Como se escreve</th><th>Tempo com duas buscas de 1 s</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td>Em fila</td><td><code>const a = await um();</code><br><code>const b = await dois();</code></td><td>cerca de 2 s</td><td>quando a segunda busca precisa da primeira</td></tr>
+<tr><td>Juntas</td><td><code>const [a, b] = await Promise.all([um(), dois()]);</code></td><td>cerca de 1 s</td><td>quando uma não sabe nada da outra</td></tr>
+<tr><td>Sem espera</td><td><code>const a = um();</code></td><td>nenhum: o valor não vem</td><td>nunca, se você precisa do valor</td></tr>
+</tbody>
+</table>
+</div>
+<p>No Next.js, o mesmo raciocínio vale para <code>params</code> e <code>searchParams</code>, para o produto e
+as avaliações dele, para o pedido e o endereço de entrega. Duas coisas que você vai mostrar na mesma tela e
+que não se conversam: <code>Promise.all</code>. Uma coisa que só faz sentido buscar depois de saber o
+<code>id</code>: dois <code>await</code> em fila.</p>
+<p>Um aviso para não exagerar: <code>Promise.all</code> não é “mais moderno” nem obrigatório. Se a leitura em
+fila é mais clara — e muitas vezes é, porque mostra a ordem da história —, fique com a fila. Otimizar de
+1001 para 2002 milissegundos importa numa página que centenas de pessoas abrem; não importa num script que
+roda uma vez por dia.</p>
+
+<h2>9. Onde o <code>async</code> aparece no Next.js</h2>
+<p>No App Router, todo componente é, por padrão, um Server Component: ele roda no servidor, e é por isso que
+pode ser <code>async</code>. Essa é a diferença que faz o Next.js valer a pena. Uma página que precisa de
+dados começa com <code>export default async function</code>, espera o que precisa e devolve o JSX já com os
+valores dentro. Nada de estado de carregamento, nada de <code>useEffect</code> para a primeira carga.</p>
+<p>Os lugares em que você vai escrever <code>await</code> com frequência são poucos e sempre os mesmos:
+o <code>page.jsx</code> que busca a lista de produtos; o <code>layout.jsx</code> que busca o nome da loja; o
+<code>route.js</code> que responde a um formulário; e qualquer função auxiliar desses arquivos, como
+<code>buscarProdutos</code>, que também leva <code>async</code> porque devolve promessa.</p>
+<p>Há um lugar em que o <code>async</code> não entra: o componente de cliente. Um arquivo marcado com
+<code>"use client"</code> roda no navegador, e ali a função do componente não pode ser <code>async</code> —
+o Next reclama com a mensagem <em>async/await is not yet supported in Client Components</em>. Nesse caso a
+busca é feita com <code>useEffect</code> e guardada em estado; a espera acontece dentro da função, não no
+corpo do componente. Você vai ver isso em detalhe na aula de estado com <code>useState</code>.</p>
+<p>E existe ainda a espera que o visitante enxerga: enquanto o servidor espera a resposta, o Next pode mostrar
+o <code>loading.jsx</code> daquela rota. Ou seja, a espera não é um problema a esconder — é um momento da
+interface, e o framework já tem um lugar reservado para ela.</p>
+
+<h2>10. Regras de bolso</h2>
+<p>Cinco frases resolvem a maior parte dos casos. Vale copiar num papel e deixar do lado do teclado nas
+primeiras semanas.</p>
+<p><strong>1. Toda função que usa <code>await</code> leva <code>async</code>.</strong> Sem exceção. Se o
+editor sublinhou o <code>await</code> de vermelho, olhe para a declaração da função que o contém.</p>
+<p><strong>2. Todo valor que vem de fora chega por promessa.</strong> Busca no banco, leitura de arquivo,
+pedido de rede, <code>params</code> da rota: embrulhe com <code>await</code> antes de usar.</p>
+<p><strong>3. Um <code>await</code> por promessa.</strong> Duas buscas, dois <code>await</code> — ou um
+<code>Promise.all</code>, se elas forem independentes.</p>
+<p><strong>4. O buraco na tela é falta de espera.</strong> Valor vazio, <code>undefined</code>, texto que
+termina nos dois-pontos: quase sempre é <code>await</code> faltando, e não servidor quebrado. Reiniciar o
+<code>npm run dev</code> não conserta promessa não esperada.</p>
+<p><strong>5. Esperar não é travar.</strong> O <code>await</code> segura a função, não o site. Aproveite
+para esperar só o que precisa ser esperado, e no menor número de filas possível.</p>
+<p>Com essas regras na cabeça, responda as três perguntas abaixo antes de encarar o exercício.</p>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que a palavra <code>async</code> na frente de uma função faz?</p>
+<label><input type="radio" name="q1"> deixa a função mais rápida</label>
+<label><input type="radio" name="q1"> faz a função devolver sempre uma promessa</label>
+<label><input type="radio" name="q1"> impede a função de devolver qualquer valor</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. O componente já é <code>async</code>, mas a linha ficou
+<code>const produtos = buscarProdutos();</code> e a tela mostra o número em branco. O que faltou?</p>
+<label><input type="radio" name="q2"> <code>await</code> antes de <code>buscarProdutos()</code></label>
+<label><input type="radio" name="q2"> reiniciar o servidor de desenvolvimento</label>
+<label><input type="radio" name="q2"> trocar <code>buscarProdutos()</code> por <code>buscarProdutos</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">3. Você precisa da lista de produtos e da lista de avaliações,
+e uma não depende da outra. O que costuma ser mais rápido?</p>
+<label><input type="radio" name="q3"> esperar a primeira e só depois pedir a segunda</label>
+<label><input type="radio" name="q3"> pedir as duas sem <code>await</code> e usar o que vier</label>
+<label><input type="radio" name="q3"> disparar as duas e esperar com <code>Promise.all</code></label>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a função que espera a resposta</p>
+<div class="ex-code">export default <input data-answer="async"> function Home() {
+  const produtos = <input data-answer="await"> buscarProdutos();
+  return &lt;p&gt;Produtos à venda: {produtos.<input data-answer="length">}&lt;/p&gt;;
+}</div>
+<p class="ex-dica">Dica: são as duas palavras desta aula mais a propriedade que conta quantos itens a lista
+tem. Sem a primeira, o arquivo nem compila; sem a segunda, o número sai vazio.</p>
+</div>
+
+<h2>Resumo</h2>
+<p>Uma promessa é a senha do balcão: chega na hora, mas o pão só vem depois. O <code>async</code> antes de
+uma função avisa que ela vai esperar e, por isso, devolve sempre uma promessa; o <code>await</code> antes de
+uma promessa segura aquela função naquela linha até o valor chegar — e é o valor, não a promessa, que fica
+na variável. Os dois andam juntos: <code>await</code> só existe dentro de função <code>async</code>, e a
+corrente sobe até o componente da página, que no App Router roda no servidor e pode ser
+<code>async</code>.</p>
+<p>Sem <code>await</code>, a tela não dá erro: ela mostra um buraco, porque propriedade de promessa é
+<code>undefined</code>. Com <code>await</code> em cada promessa — uma para o <code>params</code>, uma para a
+busca —, o HTML sai completo. Quando as buscas são independentes, <code>Promise.all</code> espera todas ao
+mesmo tempo e derruba o tempo total; quando uma depende da outra, dois <code>await</code> em fila contam a
+história na ordem certa. Na próxima aula você aprende a lidar com o que acontece quando a promessa não
+resolve: o <code>try/catch</code>, o par que protege toda espera que pode dar errado.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

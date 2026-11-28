@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>next/dynamic | Guia Next.js</title>
+<meta name="description" content="O next/dynamic carrega um componente só quando ele é necessário: o que vai no primeiro HTML, o placeholder, ssr: false, as props e como medir o ganho no build.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Carregando código com <span class="hl">next/dynamic</span></h1>
+<p class="intro">A página inicial da padaria da Ana tem um relatório de vendas que quase ninguém abre: ele
+é útil para ela, no fim do dia, e invisível para o cliente que só quer saber o preço do pão. Mesmo assim,
+todo visitante baixa o relatório inteiro — gráfico, tabela, biblioteca de desenho — porque o componente
+está importado no topo do arquivo. Nesta aula a Ana aprende o <code>next/dynamic</code>: pedir ao Next
+que entregue o pedaço pesado só no momento em que o pedaço pesado for realmente usado. É a primeira aula
+do grupo de performance, e a que muda para sempre a relação dela com o tamanho do site.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que cada kilobyte de JavaScript custa tempo, e tempo é dinheiro no balcão.</li>
+  <li>O que o <code>dynamic()</code> devolve e o que o <code>import()</code> faz por baixo.</li>
+  <li>Como a divisão por rota já acontece sem você escrever nada.</li>
+  <li>Como trocar a tela em branco por um <code>loading</code> honesto.</li>
+  <li>Quando usar <code>ssr: false</code> e o preço que essa escolha cobra.</li>
+  <li>Como passar props e como medir o ganho no <code>next build</code>.</li>
+</ul>
+</div>
+
+<h2>1. O relatório que pesa em toda página</h2>
+<p>Imagine o site da padaria como uma mochila que o cliente precisa carregar antes de entrar. Cada arquivo
+JavaScript que você importa entra nessa mochila. Se o <code>app/page.jsx</code> começa com
+<code>import Relatorio from "../componentes/relatorio"</code>, o relatório vai junto: o navegador baixa,
+depois <em>interpreta</em> e depois <em>executa</em> o código antes de mostrar qualquer coisa que dependa
+dele. Não é só download: é trabalho de processador em um celular modesto, com a rede do 4G da rua.</p>
+<p>A biblioteca de gráficos que a Ana escolheu tem uns 180 KB. O arquivo do componente dela tem 4 KB. O
+resto do site inteiro tem 60 KB. Ou seja: o relatório é maior que a padaria. E ele é baixado por
+<strong>todos</strong> os visitantes, em <strong>todas</strong> as páginas, mesmo por quem entra só para
+ver o horário de funcionamento. É exatamente o tipo de desperdício que a métrica de performance cobra
+caro: cada 100 KB a mais de script pode custar algumas centenas de milissegundos no celular de quem está
+na fila do caixa.</p>
+<p>A ideia que resolve isso tem nome: <strong>divisão de código</strong> (<em>code splitting</em>). Em vez
+de um único pacote gigante, o site passa a ter vários pedaços menores, e cada pedaço só é pedido quando
+faz sentido. O Next já faz uma parte disso sozinho — e a outra parte é o assunto desta aula.</p>
+
+<h2>2. O que o <code>next/dynamic</code> faz</h2>
+<p>O <code>next/dynamic</code> é uma função que recebe uma <em>promessa de importação</em> e devolve um
+componente pronto para usar no JSX. O detalhe importante: o arquivo apontado dentro do <code>import()</code>
+não entra no pacote principal. Ele vira um pedaço separado, baixado na hora em que o componente aparecer
+na tela. Para quem escreve, a diferença é de três linhas; para quem visita, é a diferença entre esperar e
+não esperar.</p>
+
+<dl class="anatomy">
+<dt>dynamic(fn, opções)</dt>
+<dd>A função que devolve o componente preguiçoso. O primeiro argumento é uma função que devolve
+<code>import("…")</code>; o segundo é um objeto de opções, opcional.</dd>
+<dt>import("./relatorio")</dt>
+<dd>A importação dinâmica do JavaScript: devolve uma promessa com o módulo. É ela que cria o pedaço
+separado. O caminho é relativo ao arquivo onde você escreve.</dd>
+<dt>loading</dt>
+<dd>O componente que aparece enquanto o pedaço está chegando. Sem ele, o Next mostra nada — e nada, na
+tela, é um buraco branco.</dd>
+<dt>ssr: false</dt>
+<dd>Diz “não renderize isto no servidor”. O componente só existe no navegador, depois da hidratação.</dd>
+<dt>O componente devolvido</dt>
+<dd>Você usa como qualquer outro: <code>&lt;Relatorio /&gt;</code>, com props, dentro de condicional,
+quantas vezes quiser. O Next cuida de baixar uma vez e reaproveitar.</dd>
+</dl>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Opção</th><th>Valor</th><th>O que muda na prática</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>loading</code></td><td>um componente</td><td>mostra algo enquanto o pedaço baixa</td><td>quase sempre</td></tr>
+<tr><td><code>ssr</code></td><td><code>false</code></td><td>o HTML inicial não tem o componente</td><td>só quando usa <code>window</code></td></tr>
+<tr><td><code>suspense</code></td><td><code>true</code></td><td>usa o <code>&lt;Suspense&gt;</code> mais próximo como espera</td><td>quando já existe um limite na página</td></tr>
+<tr><td>—</td><td>—</td><td>o import acontece no primeiro uso</td><td>é o comportamento padrão</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Repare no que a tabela <em>não</em> diz: ela não promete que a página fica mais leve em todos os
+sentidos. O código continua existindo; ele só deixa de ser obrigatório na primeira visita. Se o cliente
+nunca abrir o relatório, o pedaço nunca é baixado. É economia condicional, e é isso que a palavra
+“sob demanda” quer dizer.</p>
+
+<h2>3. A divisão por rota já vem de graça</h2>
+<p>Antes de escrever qualquer <code>dynamic</code>, entenda o que o App Router já entrega. Cada
+<code>page.jsx</code> é compilado em um pedaço próprio. Quem visita <code>/</code> não baixa o código de
+<code>/cardapio</code>. Isso é divisão de código por rota, e ela acontece mesmo que você não faça nada.
+O trabalho do <code>dynamic</code> começa onde a rota não basta: dentro de uma mesma tela, entre a parte
+que todo mundo vê e a parte que quase ninguém usa.</p>
+<p>A caixa abaixo mostra o caso clássico da Ana: a home já tem o link para o cardápio, mas a página do
+cardápio não existe. Rode e veja a tabela de rotas: só aparece <code>/</code>. Depois crie o arquivo que
+falta, com o seu <code>export default</code>, e rode de novo.</p>
+
+<div class="trynext" data-goal="rota:/cardapio">
+  <p class="try-task">A home fala do cardápio, mas o endereço <code>/cardapio</code> não existe — quem
+  clica no link cai no 404. Crie <code>app/cardapio/page.jsx</code> e ponha o link na home: a rota tem de
+  aparecer na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Pão quentinho&lt;/h1&gt;
+      &lt;p&gt;O cardápio completo está no balcão&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;main&gt;&lt;h1&gt;Pão quentinho&lt;/h1&gt;&lt;p&gt;O cardápio completo está no balcão&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Pão quentinho&lt;/h1&gt;
+      &lt;a href="/cardapio"&gt;Ver o cardápio&lt;/a&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/cardapio/page.jsx
+export default function Cardapio() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Cardápio da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        &lt;li&gt;Pão francês — R$ 0,90&lt;/li&gt;
+        &lt;li&gt;Café coado — R$ 3,00&lt;/li&gt;
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Duas lições saem dessa caixa. A primeira: pasta vira endereço, arquivo reservado vira tela — você já
+sabe disso desde a primeira aula. A segunda: o pedaço do cardápio ficou separado do pedaço da home sem
+que ninguém escrevesse <code>dynamic</code>. Guarde esse ponto, porque ele muda a decisão da próxima
+seção: se o componente mora em outra rota, você não precisa de <code>dynamic</code>.</p>
+
+<h2>4. Carregando um componente dentro da mesma página</h2>
+<p>Agora o caso em que a rota não ajuda. O relatório de vendas fica na própria home, dentro de uma seção
+que a Ana abre clicando em “Vendas de hoje”. Não é outra rota; é outro <em>pedaço</em> da mesma tela. Aqui
+entra o <code>dynamic</code>. O que ele faz por baixo é simples de entender: pede o arquivo
+(<code>import()</code>), recebe o módulo quando ele chega e usa o <code>default</code> desse módulo como
+componente.</p>
+<p>Na caixa abaixo, a promessa faz o papel da rede: <code>carregarRelatorio()</code> devolve, depois de um
+tempo, um objeto com a chave <code>default</code> — exatamente o formato que o <code>import()</code>
+entrega. O que a página faz com esse objeto é o que separa a tela pronta da tela com “carregando”
+eterno.</p>
+
+<div class="trynext" data-goal="texto:&lt;h2&gt;Relatório de vendas&lt;/h2&gt;">
+  <p class="try-task">A página busca o módulo e esquece de renderizar o componente que veio dentro dele.
+  Desembrulhe o <code>default</code>, use-o no JSX e rode até o relatório aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function carregarRelatorio() {
+  // o import() de verdade baixa o arquivo; aqui a promessa faz o papel da rede
+  return Promise.resolve({
+    default: () =&gt; (
+      &lt;section&gt;
+        &lt;h2&gt;Relatório de vendas&lt;/h2&gt;
+        &lt;p&gt;42 pães vendidos hoje&lt;/p&gt;
+      &lt;/section&gt;
+    )
+  });
+}
+
+export default async function Home() {
+  const modulo = await carregarRelatorio();
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Carregando o relatório…&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Carregando o relatório…&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function carregarRelatorio() {
+  // o import() de verdade baixa o arquivo; aqui a promessa faz o papel da rede
+  return Promise.resolve({
+    default: () =&gt; (
+      &lt;section&gt;
+        &lt;h2&gt;Relatório de vendas&lt;/h2&gt;
+        &lt;p&gt;42 pães vendidos hoje&lt;/p&gt;
+      &lt;/section&gt;
+    )
+  });
+}
+
+export default async function Home() {
+  const modulo = await carregarRelatorio();
+  const Relatorio = modulo.default;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;Relatorio /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Com o <code>next/dynamic</code>, o mesmo resultado fica assim, e o <code>await</code> desaparece da
+página porque a espera passa a ser do Next:</p>
+<pre class="term">// app/page.jsx
+import dynamic from "next/dynamic";
+
+const Relatorio = dynamic(() =&gt; import("../componentes/relatorio"), {
+  loading: () =&gt; &lt;p&gt;Carregando o relatório…&lt;/p&gt;
+});
+
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;Relatorio /&gt;
+    &lt;/main&gt;
+  );
+}
+</pre>
+<p>Leia de novo com calma: <code>dynamic</code> recebe uma <em>função</em> que devolve
+<code>import()</code>, não o <code>import()</code> já executado. Se você escrever
+<code>dynamic(import("..."))</code>, o esbuild reclama na hora do build. A função existe para que o Next
+decida <em>quando</em> pedir o arquivo — e ele só pede na primeira renderização que precisar daquele
+componente.</p>
+
+<h2>5. O placeholder: o <code>loading</code> e a paciência do cliente</h2>
+<p>Quando o pedaço chega rápido, o <code>loading</code> aparece por um piscar de olhos e ninguém nota.
+Quando a rede está ruim — a Ana testa isso no 3G do celular velho do balcão — o placeholder é o que
+separa “o site está pensando” de “o site quebrou”. Um placeholder bom tem duas qualidades: diz o que está
+acontecendo e ocupa o mesmo espaço que o conteúdo final, para que nada pule quando ele chega.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+
+ ✓ Ready in 1.1s
+ GET / 200 in 74ms
+ GET /_next/static/chunks/app_page_jsx.js 200 in 12ms
+ GET /_next/static/chunks/relatorio_jsx.js 200 in 38ms
+</pre>
+<p>O terceiro e o quarto <code>GET</code> são a prova de que a divisão aconteceu: a página chega primeiro e
+o pedaço do relatório chega depois, em outro pedido, com nome próprio. Se você deixar o componente
+importado no topo do arquivo, esse segundo pedido não existe — o relatório vem embutido no primeiro, e
+a página inteira espera por ele.</p>
+<p>Um aviso de quem já se queimou: não use um placeholder que <em>muda de tamanho</em>. Um
+<code>&lt;p&gt;Carregando…&lt;/p&gt;</code> de uma linha, seguido de um gráfico de 400 px, produz
+exatamente o solavanco que a métrica de CLS pune. Reserve a altura com estilo ou use um esqueleto com a
+mesma estrutura do conteúdo final.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O relatório aparece por um instante e some</p>
+<p>Isso acontece quando o componente dinâmico é renderizado dentro de uma condicional que muda de valor
+durante a montagem — por exemplo, um estado que começa <code>false</code> no servidor e vira
+<code>true</code> no navegador. O servidor manda a tela sem o relatório; o navegador, ao hidratar, decide
+que ele deve aparecer e busca o pedaço. A solução é a condicional nascer com o mesmo valor nos dois
+lugares, ou aceitar que o conteúdo só aparece de fato no cliente usando <code>ssr: false</code>.</p>
+</div>
+
+<h2>6. <code>ssr: false</code>: quando o componente só existe no navegador</h2>
+<p>Algumas bibliotecas não sabem viver no servidor. Elas tocam em <code>window</code>, em
+<code>document</code>, em <code>localStorage</code> — coisas que só existem no navegador. Se você importar
+uma dessas no topo de um componente de servidor, o Next quebra o build com uma mensagem sobre
+<code>window is not defined</code>. A opção <code>ssr: false</code> resolve o problema de um jeito
+específico: o componente não é renderizado no servidor, e o HTML inicial vem sem ele.</p>
+<p>Esse remédio tem efeito colateral e é bom conhecê-lo antes de engolir o comprimido. Sem renderização no
+servidor, o conteúdo não existe no HTML: ele não é indexado por buscador, não entra na conta do maior
+elemento visível e não aparece se o JavaScript falhar. Para um gráfico interno de vendas, tanto faz. Para
+o preço do pão, seria um desastre. A regra de bolso da Ana ficou assim: <code>ssr: false</code> só para
+o que é painel, widget e enfeite interativo; nunca para conteúdo que o cliente precisa ler.</p>
+<pre class="term">// erro clássico: a biblioteca de gráficos toca em window no servidor
+⨯ ReferenceError: window is not defined
+  at desenharGrafico (componentes/relatorio.jsx:14:3)
+
+// o conserto: o componente passa a existir só no navegador
+const Relatorio = dynamic(() =&gt; import("../componentes/relatorio"), {
+  ssr: false,
+  loading: () =&gt; &lt;p&gt;Carregando o relatório…&lt;/p&gt;
+});
+</pre>
+<p>Repare que o <code>dynamic</code> também é a resposta para outra dor comum: importar
+<code>leaflet</code>, <code>chart.js</code> ou um editor de texto rico sem quebrar o build. Nesses casos,
+o par <code>ssr: false</code> + <code>loading</code> é o padrão que funciona.</p>
+
+<h2>7. Passando props para o componente carregado</h2>
+<p>O componente que volta do <code>dynamic</code> — ou do seu próprio carregador assíncrono — é um
+componente comum. Ele recebe props, aceita <code>children</code>, pode ser usado dentro de um
+<code>map</code>. A única diferença é que o código dele chega depois. Essa continuidade confunde quem
+espera uma API diferente: não há. O que você aprendeu na aula de props vale aqui sem tradução.</p>
+<p>A caixa abaixo mostra o resumo do dia, que precisa saber de que dia se trata. O componente é carregado
+direitinho, mas a página esqueceu de passar a prop — e o resultado é uma frase pela metade, do tipo que
+passa despercebido em revisão e aparece no site em produção.</p>
+
+<div class="trynext" data-goal="texto:Pão do dia: terça">
+  <p class="try-task">O componente carregado espera a prop <code>dia</code>, e a página não a envia. Passe
+  <code>dia="terça"</code> e rode até a frase ficar completa.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+async function carregarCardapio() {
+  // o import() de verdade baixa o arquivo; aqui a promessa faz o papel da rede
+  await Promise.resolve();
+  return function Cardapio({ dia }) {
+    return &lt;p&gt;Pão do dia: {dia}&lt;/p&gt;;
+  };
+}
+
+export default async function Home() {
+  const Cardapio = await carregarCardapio();
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;Cardapio /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Pão do dia: &lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+async function carregarCardapio() {
+  // o import() de verdade baixa o arquivo; aqui a promessa faz o papel da rede
+  await Promise.resolve();
+  return function Cardapio({ dia }) {
+    return &lt;p&gt;Pão do dia: {dia}&lt;/p&gt;;
+  };
+}
+
+export default async function Home() {
+  const Cardapio = await carregarCardapio();
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;Cardapio dia="terça" /&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Com o <code>dynamic</code>, a mesma ideia fica <code>&lt;Relatorio mes="março" /&gt;</code>. E um
+detalhe que economiza depuração: as props são avaliadas no componente que <em>chama</em>, não no que é
+carregado. Se a prop for uma função definida na página, ela precisa ser estável — do contrário o
+componente é tratado como novo a cada renderização e você perde o cache do pedaço já baixado.</p>
+
+<h2>8. Medindo o ganho</h2>
+<p>Performance sem medida é opinião. O Next imprime, no fim de cada build, o tamanho do primeiro
+carregamento de cada rota. É a coluna <em>First Load JS</em>, e é ela que você compara antes e depois de
+tirar o relatório do pacote principal. O número que importa não é o total do projeto: é o da rota que o
+cliente abre.</p>
+<pre class="term">$ npm run build
+
+Route (app)                Size     First Load JS
+┌ ○ /                      2.1 kB          186 kB
+├ ○ /cardapio              1.4 kB           71 kB
+└ ○ /_not-found            1.0 kB           69 kB
++ First Load JS shared by all             69 kB
+
+// depois de passar o relatório para dynamic():
+┌ ○ /                      2.3 kB           74 kB
+</pre>
+<p>Sessenta e nove de diferença, num único número. Traduzindo: em um 3G decente, algo entre meio segundo
+e um segundo a menos até a página ficar utilizável — e isso sem tocar em uma linha de HTML. Quando a Ana
+mede no navegador, com a aba <em>Network</em> aberta e o cache desligado, ela vê o mesmo: o arquivo
+grande deixou de ser obrigatório e passou a ser opcional.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Se o componente…</th><th>A melhor ferramenta é</th><th>Porque</th></tr></thead>
+<tbody>
+<tr><td>mora em outra rota</td><td>nada: já é separado</td><td>cada <code>page.jsx</code> vira um pedaço</td></tr>
+<tr><td>aparece só depois de um clique</td><td><code>next/dynamic</code></td><td>baixa no primeiro uso, não na visita</td></tr>
+<tr><td>é grande e está abaixo da dobra</td><td><code>next/dynamic</code></td><td>o cliente rola antes de precisar</td></tr>
+<tr><td>é o título, o preço, o texto principal</td><td>importação normal</td><td>conteúdo essencial não pode esperar</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>9. Os erros que aparecem na primeira semana</h2>
+<p>Quase todo problema com <code>dynamic</code> cai em três famílias: caminho errado, componente sem
+<code>default</code> e expectativa errada sobre o HTML. As três têm mensagem própria e conserto local.</p>
+<div class="cenario">
+<p class="cen-titulo">Module not found: Can't resolve '../componentes/relatorio'</p>
+<p>O caminho dentro do <code>import()</code> é relativo ao arquivo onde ele está escrito, não à raiz do
+projeto. Se o seu <code>page.jsx</code> está em <code>app/</code> e o componente em
+<code>app/componentes/</code>, o caminho é <code>"./componentes/relatorio"</code>. Errou a quantidade de
+<code>../</code>, o build para antes de gerar qualquer página.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O componente carrega, mas a tela mostra nada</p>
+<p>O <code>import()</code> devolve o módulo inteiro. O que o JSX usa é a propriedade
+<code>default</code>. Se o arquivo exporta <code>export default function Relatorio()</code>, o
+<code>dynamic</code> encontra sozinho; se ele exporta só <code>export function Relatorio()</code>, é
+preciso dizer onde está: <code>import("./relatorio").then((m) =&gt; m.Relatorio)</code>. Nome errado
+devolve <code>undefined</code>, e o React reclama que o tipo do elemento é inválido — não que o arquivo
+não existe.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O texto do relatório não aparece no “ver código-fonte”</p>
+<p>Não é bug: com <code>ssr: false</code> o HTML inicial não tem o conteúdo. Se você precisa que o
+buscador leia aquele texto, deixe o componente renderizar no servidor (sem <code>ssr: false</code>) e
+carregue só a parte interativa dele sob demanda. Performance e conteúdo indexável não são inimigos; eles
+só precisam ser decididos separadamente.</p>
+</div>
+
+<h2>10. Quando <em>não</em> usar <code>dynamic</code></h2>
+<p>Toda ferramenta tem contraindicação, e a do <code>dynamic</code> é a mais fácil de esquecer: ele
+acrescenta um pedido de rede. Um componente de 3 KB, que aparece na primeira dobra e é essencial, não
+ganha nada ao ser separado — ele só perde, porque passa a precisar de uma segunda ida ao servidor antes de
+existir. A conta é simples: separe o que é grande <em>e</em> opcional; deixe junto o que é pequeno
+<em>ou</em> essencial.</p>
+<p>Segundo cuidado: não transforme a página em uma cascata. Se o componente A carrega o componente B, que
+carrega o C, o cliente espera três vezes em fila. Nesse caso, agrupe: um <code>dynamic</code> só, que
+importa um arquivo que já traz os três juntos. Terceiro: o <code>dynamic</code> não substitui a limpeza.
+Se a biblioteca de gráficos é usada em uma única tela, o problema não é só o tamanho — é a escolha da
+biblioteca.</p>
+<p>Por último, uma regra que a Ana adotou e que vale para o resto do guia: meça antes, meça depois, e
+guarde os dois números. Sem a medida, a decisão de dividir o código vira superstição — e superstição não
+sobrevive ao primeiro celular ruim na fila do caixa.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a importação dinâmica</p>
+<div class="ex-code">import dynamic from "next/dynamic";
+
+const Relatorio = dynamic(() =&gt; <input data-answer="import">&gt;("./relatorio"), {
+  <input data-answer="loading">: () =&gt; &lt;p&gt;Carregando…&lt;/p&gt;
+});</div>
+<p class="ex-dica">Dica: a primeira lacuna é a palavra que cria a promessa de módulo; a segunda é a opção
+que diz o que mostrar enquanto o pedaço não chega.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o <code>next/dynamic</code> devolve?</p>
+<label><input type="radio" name="d1"> uma promessa que você precisa resolver com <code>await</code></label>
+<label><input type="radio" name="d1"> um componente que baixa o próprio código no primeiro uso</label>
+<label><input type="radio" name="d1"> uma string com o caminho do arquivo compilado</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. A rota <code>/cardapio</code> já é separada da home.
+Quando o <code>dynamic</code> ainda é necessário?</p>
+<label><input type="radio" name="d2"> sempre: sem ele não há divisão de código</label>
+<label><input type="radio" name="d2"> nunca: a divisão por rota resolve todos os casos</label>
+<label><input type="radio" name="d2"> quando o pedaço pesado vive dentro da mesma rota</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que <code>ssr: false</code> cobra como preço?</p>
+<label><input type="radio" name="d3"> o conteúdo não vem no HTML inicial</label>
+<label><input type="radio" name="d3"> o componente deixa de aceitar props</label>
+<label><input type="radio" name="d3"> o build passa a falhar em produção</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>next/dynamic</code> transforma um componente em um pedaço separado, baixado só quando ele é
+usado. Por baixo, é o <code>import()</code> devolvendo uma promessa com o módulo; o
+<code>dynamic()</code> embrulha essa promessa em um componente pronto para o JSX. Antes de usá-lo, lembre
+que o App Router já separa por rota: <code>/cardapio</code> não pesa em <code>/</code>. O
+<code>dynamic</code> serve para dividir <em>dentro</em> de uma tela. Sempre ofereça um
+<code>loading</code> com a altura do conteúdo final, para não trocar espera por solavanco.
+<code>ssr: false</code> existe para bibliotecas que tocam em <code>window</code>, e cobra o preço de
+tirar o conteúdo do HTML. Props funcionam como em qualquer componente. E o número que decide a discussão
+é a coluna <em>First Load JS</em> do <code>next build</code>: meça antes, meça depois. Na próxima aula a
+Ana desce um nível na mesma ideia e conhece o par <code>lazy</code> e <code>Suspense</code>, que é o
+motor que o <code>dynamic</code> usa por dentro.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

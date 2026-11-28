@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Criando o projeto | Guia Next.js</title>
+<meta name="description" content="Como criar o projeto da padaria da Ana com npx create-next-app: as perguntas do assistente, a árvore de arquivos, o package.json, o primeiro dev, o build e os erros comuns.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Criando o <span class="hl">projeto</span></h1>
+<p class="intro">A Ana já instalou o Node.js no notebook e quer vender o pão da padaria também pela internet. Falta o começo de tudo: o projeto. Nesta aula você vai criar, com um comando só, a pasta que abriga o site inteiro; entender o que o assistente pergunta; abrir os arquivos que o Next deixou prontos; e rodar o projeto pela primeira vez, até a tela aparecer. No fim, a padaria terá um projeto de verdade em <code>/home/ana/padaria</code>, e a Ana vai saber para que serve cada peça.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é, de fato, “criar um projeto” no Next.js.</li>
+  <li>O que o comando <code>npx create-next-app@latest</code> faz e por que ele demora.</li>
+  <li>Como responder às perguntas do assistente sem medo de errar.</li>
+  <li>O que cada pasta e cada arquivo criado significa.</li>
+  <li>Como rodar o projeto, ler o terminal e fazer o primeiro build.</li>
+  <li>O que fazer quando a criação dá errado.</li>
+</ul>
+</div>
+
+<h2>1. O que é, de fato, criar um projeto</h2>
+<p>Criar um projeto não é escrever o site. É preparar a oficina onde o site vai ser escrito. Pense na
+padaria da Ana antes de abrir: o imóvel existe, o balcão está no lugar, o forno foi instalado, a
+energia funciona. Ninguém assou um pão ainda, mas existe um lugar pronto para assar. No Next.js, esse
+lugar é uma <strong>pasta de projeto</strong>: um diretório com um arquivo de identidade, uma pasta de
+dependências e uma pasta chamada <code>app</code>, onde ficam as telas.</p>
+<p>Um projeto Next.js tem três marcas que o identificam. A primeira é o <code>package.json</code>, o
+arquivo que diz o nome do projeto, os comandos disponíveis e tudo de que ele depende para funcionar. A
+segunda é a pasta <code>node_modules</code>, onde o código das dependências é baixado; ela é grande e
+você não precisa abrir. A terceira é a pasta <code>app</code>, a única que vira site: cada subpasta
+dela vira um endereço, e arquivos com nomes reservados viram telas. Se falta uma dessas três, você não
+tem um projeto Next — tem uma pasta com arquivos soltos.</p>
+<p>Quem monta a oficina é o <code>create-next-app</code>: ele copia um modelo, instala as bibliotecas, cria as configurações e deixa uma página de exemplo. O exemplo prova que o forno funciona; a partir daqui, você o troca pelo seu conteúdo.</p>
+<p>Duas coisas antes de continuar. O projeto vive no seu computador, em <code>/home/ana/padaria</code>; ele ainda não está em <code>loja.test</code> nem na internet — publicar é outra etapa. E o nome da pasta vira o nome do projeto: <code>padaria</code> vira <code>~/padaria</code> no terminal e o <code>name</code> do <code>package.json</code>.</p>
+
+<h2>2. O comando que monta a oficina</h2>
+<p>Abra o terminal. No notebook da Ana ele abre em <code>/home/ana</code> e mostra <code>ana@notebook:~$</code>; o til é a pasta pessoal. Para confirmar onde você está, peça <code>pwd</code>:</p>
+<pre class="term">$ pwd
+/home/ana
+</pre>
+<p>Agora o comando. Ele tem três pedaços e cada um faz uma coisa:</p>
+<p><code>npx create-next-app@latest padaria</code>. O <code>npx</code> é o executor do npm: baixa um pacote, roda uma vez e não o deixa instalado; o <code>npm</code> instala, o <code>npx</code> executa. <code>create-next-app@latest</code> é o pacote e a versão, e <code>padaria</code> é a pasta que vai nascer. Sem o nome, o assistente pergunta; com ele, você decide.</p>
+<p>O nome precisa ser simples: minúsculas, sem espaço, sem acento e sem barra. <code>Padaria da Ana</code> não serve, e a razão aparece nos erros comuns. Também não rode o comando dentro de outro projeto: se o terminal já está em <code>~/padaria</code>, o gerador cria <code>~/padaria/padaria</code>.</p>
+<p>Na primeira vez, o npx avisa que precisa baixar o gerador e pede confirmação; responda <code>y</code>. Depois vêm as perguntas, que você responde na próxima seção. Em seguida ele baixa Next, React e ferramentas, cria os arquivos e instala as dependências. O tempo depende da conexão — de menos de um minuto a alguns minutos —, então não feche o terminal no meio.</p>
+<pre class="term">$ npx create-next-app@latest padaria
+
+Need to install the following packages:
+  create-next-app@16.4.6
+Ok to proceed? (y) y
+
+✔ Would you like to use TypeScript? … No / Yes
+✔ Would you like to use ESLint? … No / Yes
+✔ Would you like to use Tailwind CSS? … No / Yes
+✔ Would you like your code inside a `src/` directory? … No / Yes
+✔ Would you like to use App Router? (recommended) … No / Yes
+✔ Would you like to customize the import alias (`@/*` by default)? … No / Yes
+
+Creating a new Next.js app in /home/ana/padaria.
+
+Using npm.
+
+Initializing project with template: app
+
+Installing dependencies:
+- next
+- react
+- react-dom
+
+Installing devDependencies:
+- eslint
+- eslint-config-next
+
+added 289 packages, and audited 290 packages in 38s
+
+Success! Created padaria at /home/ana/padaria
+</pre>
+<p>O terminal registra a pergunta e as opções (<em>No / Yes</em>), mas a escolha marcada aparece só em cor. A tabela abaixo é o que a Ana marcou. A quantidade de perguntas muda de versão para versão; o tipo de decisão, não.</p>
+
+<h2>3. Respondendo às perguntas do assistente</h2>
+<p>O assistente não está testando você: ele toma decisões que ficam gravadas no projeto. Uma resposta errada não quebra nada na hora, mas cria trabalho depois — TypeScript sem saber significa <code>.tsx</code> e tipos em todo exemplo; <code>src/</code> muda o caminho de todas as pastas; Tailwind traz estilos que você ainda não estudou. Para este guia, as respostas são as da tabela.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Pergunta do assistente</th><th>Resposta da Ana</th><th>Por que</th></tr></thead>
+<tbody>
+<tr><td>Usar TypeScript?</td><td>Não</td><td>O guia escreve <code>.jsx</code>, sem tipos. Dá para migrar depois, arquivo por arquivo.</td></tr>
+<tr><td>Usar ESLint?</td><td>Sim</td><td>O lint avisa de variável não usada e de erro de hook antes de você abrir o navegador.</td></tr>
+<tr><td>Usar Tailwind CSS?</td><td>Não</td><td>O projeto começa com CSS comum em <code>app/globals.css</code>; Tailwind tem aula própria mais adiante.</td></tr>
+<tr><td>Colocar o código em <code>src/</code>?</td><td>Não</td><td>Sem <code>src/</code>, a pasta <code>app</code> fica na raiz, igual aos caminhos que o guia usa.</td></tr>
+<tr><td>Usar App Router?</td><td>Sim</td><td>É o roteador de pastas que o guia inteiro ensina; o Pages Router é o modelo antigo.</td></tr>
+<tr><td>Personalizar o alias de importação?</td><td>Não</td><td>O padrão <code>@/*</code> já funciona e é o que aparece nos exemplos.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Cada resposta vira arquivo. TypeScript ligado cria <code>tsconfig.json</code> e arquivos <code>.tsx</code>; desligado, <code>jsconfig.json</code> e <code>.jsx</code>. <code>src/</code> move o <code>app</code> para dentro dela. Tailwind acrescenta PostCSS e classes utilitárias. App Router mantém a pasta <code>app</code>; desligado, o gerador usaria <code>pages</code>. O alias muda o atalho de importação; o padrão <code>@/*</code> aponta para a raiz e é o dos exemplos.</p>
+<p>Cada pergunta tem uma opção equivalente na linha de comando, e <code>npx create-next-app@latest --help</code> lista todas — útil para recriar o projeto em outra máquina. Para aprender, vale responder uma vez com calma e ver o que cada escolha produz.</p>
+
+<h2>4. A árvore que o assistente deixou</h2>
+<p>Terminada a instalação, entre na pasta e olhe em volta:</p>
+<pre class="term">$ cd padaria
+$ ls
+README.md  app  eslint.config.mjs  jsconfig.json  next.config.ts
+node_modules  package-lock.json  package.json  public
+</pre>
+<p>Essa lista é o projeto inteiro: não há <code>index.html</code> nem <code>server.js</code>; o Next gera o HTML e o servidor a partir de <code>app</code>. A árvore abaixo é o mapa das próximas aulas.</p>
+<dl class="anatomy">
+<dt>padaria/</dt>
+<dd>A pasta do projeto, criada dentro de <code>/home/ana</code>. O nome vira o <code>name</code> do
+<code>package.json</code> e o nome que o terminal mostra.</dd>
+<dt>package.json</dt>
+<dd>A identidade do projeto: nome, versão, os comandos (<em>scripts</em>) e a lista de dependências.</dd>
+<dt>package-lock.json</dt>
+<dd>As versões exatas de tudo que foi instalado. Não se edita à mão; serve para outra máquina instalar
+igual.</dd>
+<dt>node_modules/</dt>
+<dd>O código de todas as dependências, baixado para o disco. É a maior pasta do projeto e não se
+versiona.</dd>
+<dt>app/</dt>
+<dd>A única pasta que vira site. Cada subpasta vira um endereço; arquivos com nomes reservados viram
+telas.</dd>
+<dt>app/layout.jsx</dt>
+<dd>O documento que embrulha todas as páginas. O modelo já traz <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>.</dd>
+<dt>app/page.jsx</dt>
+<dd>A tela do endereço <code>/</code>. Vem com o exemplo “Create Next App”, que você vai trocar.</dd>
+<dt>app/globals.css</dt>
+<dd>O CSS que vale no site inteiro. O layout importa este arquivo uma vez.</dd>
+<dt>public/</dt>
+<dd>Arquivos servidos como estão: favicon, imagens, PDFs. O que está aqui tem endereço próprio.</dd>
+<dt>next.config.ts</dt>
+<dd>A configuração do Next. Vem quase vazia; você mexe nela quando precisa de algo especial.</dd>
+</dl>
+<p>Repare no que <em>não</em> está na lista: uma pasta <code>.next</code>. Ela só aparece depois que você roda o projeto e é descartável. Também não há uma pasta para “suas imagens”: se a foto precisa de endereço fixo, vai para <code>public</code>; se é decoração de uma tela, pode ficar em <code>app</code>. A organização não é invenção sua: o gerador colocou cada coisa no lugar que o Next espera.</p>
+
+<h2>5. Os arquivos que você vai abrir todo dia</h2>
+<p>De todos os arquivos criados, quatro vão passar pela sua mão com frequência: o
+<code>package.json</code>, o <code>app/layout.jsx</code>, o <code>app/page.jsx</code> e o
+<code>app/globals.css</code>. Comece pelo <code>package.json</code>, que é curto e responde a muitas
+perguntas:</p>
+<pre class="file" data-file="package.json">{
+  "name": "padaria",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "eslint": "^9",
+    "eslint-config-next": "16.4.6"
+  }
+}
+</pre>
+<p>O bloco <code>scripts</code> é o cardápio de comandos. <code>npm run dev</code> liga o servidor de desenvolvimento; <code>npm run build</code> compila a versão de produção; <code>npm start</code> serve o que o build gerou; <code>npm run lint</code> passa o ESLint. Rodar só <code>npm run</code>, sem nome, lista os scripts. <code>dependencies</code> são as bibliotecas de produção; <code>devDependencies</code>, as ferramentas usadas enquanto você programa. O circunflexo em <code>^9</code> permite atualizações pequenas; o <code>package-lock.json</code> trava a versão exata.</p>
+<p>O <code>app/layout.jsx</code> é o documento. O modelo gerado importa uma fonte, exporta os metadados (<code>title</code> e <code>description</code>) e devolve <code>&lt;html&gt;</code> com <code>&lt;body&gt;</code>. A parte que não pode faltar é essa última: o layout raiz é o único que escreve o documento inteiro. Se você apagar <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code> para “limpar”, o build para e reclama — a caixa 3 volta a isso.</p>
+<p>O <code>app/page.jsx</code> é a tela da raiz. O modelo traz uma apresentação do Next, com logo, links e um convite para editar o arquivo: é útil para conferir que tudo funciona e é descartável. O <code>app/globals.css</code> é o CSS global importado pelo layout. O <code>public</code> guarda o favicon e as imagens com URL própria. <code>next.config.ts</code>, <code>eslint.config.mjs</code> e <code>jsconfig.json</code> são configuração: leia quando precisar, não mexa por curiosidade.</p>
+<p>Uma regra de higiene vale desde o primeiro dia: não edite <code>node_modules</code>, <code>.next</code> nem <code>package-lock.json</code> à mão. São gerados por ferramentas; o próximo <code>install</code> ou build desfaz o que você fez — ou quebra o projeto de um jeito difícil de explicar.</p>
+
+<h2>6. A primeira execução: o projeto ganha vida</h2>
+<p>Com a pasta no lugar, chegou a hora de ver alguma coisa. No terminal, dentro de
+<code>~/padaria</code>, rode <code>npm run dev</code>. O Next sobe um servidor de desenvolvimento no seu
+próprio computador e fica esperando pedidos. O terminal conta o que aconteceu:</p>
+<pre class="term">$ cd padaria
+$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Starting...
+ ✓ Ready in 1.3s
+
+ GET / 200 in 94ms
+</pre>
+<p>Leia linha por linha. <code>Local</code> é o endereço para abrir no mesmo notebook; <code>Network</code> é o notebook na rede da padaria, útil para testar no celular. <code>Ready</code> diz que o servidor está de pé, e <code>GET / 200 in 94ms</code> é a prova de que a página respondeu bem: <code>200</code> é “deu certo”. Abra <code>http://localhost:3000</code> e verá a página de exemplo do Next, com “Create Next App” e um convite para editar <code>app/page.jsx</code>.</p>
+<p>Enquanto o servidor roda, não precisa reiniciar nada depois de salvar: recarregue o navegador e o Next recompila só o que mudou. Para desligar, <code>Ctrl+C</code>. Se fechar o terminal sem parar o servidor, o processo pode continuar ocupando a porta 3000; encerre-o antes de subir de novo.</p>
+<p>Agora a primeira missão. A página de exemplo é do Next, não da padaria. A caixa mostra o esqueleto dos dois arquivos que importam — sem a fonte e os metadados do modelo, porque o que interessa é o que fica dentro do <code>&lt;body&gt;</code>. O documento está em inglês e o texto grande é “Create Next App”; deixe o esqueleto com a cara da padaria.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana;;texto:pt-BR">
+  <p class="try-task">Mude o idioma do documento para <code>pt-BR</code> e troque o texto grande por
+  “Padaria da Ana”. O resto do modelo pode esperar. Clique em Rodar e depois em Verificar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="en"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Create Next App&lt;/h1&gt;
+      &lt;p&gt;Generated by create next app&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="en"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Create Next App&lt;/h1&gt;&lt;p&gt;Generated by create next app&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Pão quentinho todo dia, feito na esquina.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>O painel mostra a tabela de rotas, ainda com <code>/</code> e <code>/_not-found</code>, e o HTML gerado. <code>lang="pt-BR"</code> diz ao navegador em que idioma a página está — importante para leitores de tela, hifenização e corretor. O <code>&lt;h1&gt;</code> é o título visível. Trocar os dois já muda a sensação: o projeto deixou de ser demonstração e passou a ser a padaria. O CSS do modelo continua lá para a aula de estilos.</p>
+
+<h2>7. O primeiro build e a tabela de rotas</h2>
+<p>O servidor de desenvolvimento é para trabalhar; o <strong>build</strong> é para conferir e publicar. Pare o dev com <code>Ctrl+C</code> e rode <code>npm run build</code>. O Next compila os arquivos, gera o HTML estático e imprime o quadro que é o melhor documento do site:</p>
+<pre class="term">$ npm run build
+
+  ▲ Next.js 16.4.6
+
+ ✓ Compiled successfully in 2.1s
+ ✓ Generating static pages (2/2)
+
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>O quadro lista todos os endereços. O círculo <code>○</code> quer dizer <em>estática</em>: o HTML foi montado no build e é servido igual para todo mundo. O símbolo <code>ƒ</code>, que ainda não apareceu, quer dizer <em>dinâmica</em>: a página é montada a cada pedido, porque depende de algo que só se sabe na hora. A linha <code>/_not-found</code> é o 404 que o Next cria sozinho.</p>
+<p>O build cria a pasta <code>.next</code> com a versão otimizada de tudo. É ela que o <code>npm start</code> serve, e por isso <code>start</code> só funciona depois de um build. Em desenvolvimento o Next compila sob demanda, para você editar. A regra prática: <code>dev</code> enquanto escreve, <code>build</code> antes de publicar, <code>start</code> para conferir produção no seu computador.</p>
+<p>A tabela tem uma tela só; a padaria precisa de pelo menos duas — a inicial e o catálogo. No Next, criar o endereço <code>/produtos</code> é criar a pasta <code>app/produtos</code> e colocar dentro dela uma <code>page.jsx</code> com uma tela. A pasta dá o endereço; o arquivo dá o conteúdo. A caixa pede as duas coisas e um link na tela inicial.</p>
+
+<div class="trynext" data-goal="rota:/produtos;;texto:Catálogo da padaria">
+  <p class="try-task">Crie <code>app/produtos/page.jsx</code> com a tela do catálogo e ponha na tela
+  inicial um link com o texto “Catálogo da padaria”. Rode e confira a tabela de rotas: a linha
+  <code>/produtos</code> tem de aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Pão quentinho todo dia, feito na esquina.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Pão quentinho todo dia, feito na esquina.&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Pão quentinho todo dia, feito na esquina.&lt;/p&gt;
+      &lt;a href="/produtos"&gt;Catálogo da padaria&lt;/a&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Catálogo da padaria&lt;/h1&gt;
+      &lt;ul&gt;
+        &lt;li&gt;Pão francês&lt;/li&gt;
+        &lt;li&gt;Café&lt;/li&gt;
+        &lt;li&gt;Bolo de fubá&lt;/li&gt;
+      &lt;/ul&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Depois da solução, a tabela ganha a linha <code>└ ○ /produtos</code> e o HTML da raiz mostra o link. No navegador, <code>http://localhost:3000/produtos</code> abriria a lista. O link é uma tag <code>&lt;a&gt;</code> comum porque a aula de navegação ainda não chegou; lá você troca por <code>next/link</code>. O importante é a relação: pasta vira endereço, <code>page.jsx</code> vira tela, e o build mostra essa relação.</p>
+
+<h2>8. O que veio de graça (e o que você não deve apagar)</h2>
+<p>O gerador não entrega só o esqueleto: instala ferramentas e configurações que levariam tempo para montar. A tabela resume o que veio no pacote; não é para decorar, é para saber que existe e não procurar no lugar errado.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Arquivo ou pasta</th><th>Onde fica</th><th>Para que serve</th></tr></thead>
+<tbody>
+<tr><td><code>package.json</code></td><td>raiz</td><td>nome, scripts e lista de dependências</td></tr>
+<tr><td><code>package-lock.json</code></td><td>raiz</td><td>versões exatas; não se edita à mão</td></tr>
+<tr><td><code>node_modules/</code></td><td>raiz</td><td>código das dependências; não se versiona</td></tr>
+<tr><td><code>app/layout.jsx</code></td><td><code>app/</code></td><td>documento que embrulha as páginas</td></tr>
+<tr><td><code>app/page.jsx</code></td><td><code>app/</code></td><td>tela do endereço <code>/</code></td></tr>
+<tr><td><code>app/globals.css</code></td><td><code>app/</code></td><td>CSS global importado pelo layout</td></tr>
+<tr><td><code>public/</code></td><td>raiz</td><td>arquivos servidos como estão</td></tr>
+<tr><td><code>next.config.ts</code></td><td>raiz</td><td>configuração do Next</td></tr>
+<tr><td><code>eslint.config.mjs</code></td><td>raiz</td><td>regras do lint</td></tr>
+<tr><td><code>.gitignore</code></td><td>raiz</td><td>o que o Git não versiona</td></tr>
+</tbody>
+</table>
+</div>
+<p>As dependências assustam pelo tamanho. O <code>node_modules</code> pode ter centenas de megabytes; isso é normal. Ele não é o projeto: é o projeto <em>mais as bibliotecas</em>. Se apagar a pasta, nada se perde: <code>npm install</code> dentro de <code>~/padaria</code> baixa tudo de novo, nas versões do <code>package-lock.json</code>. Por isso ela nunca entra no Git — seria guardar a caixa do forno a cada receita.</p>
+<p>O ESLint é o revisor: não impede o servidor de subir, mas aponta variável não usada, importação quebrada e erro de hook. <code>npm run lint</code> roda a verificação. O <code>next.config.ts</code> é o painel de configuração e só muda quando o padrão não basta. O <code>.gitignore</code> já lista <code>node_modules</code>, <code>.next</code> e arquivos de ambiente. Em geral o assistente também inicializa um repositório Git e faz o primeiro commit.</p>
+<p>O que <strong>não</strong> apagar: <code>package.json</code> e <code>package-lock.json</code> (a receita), <code>app/layout.jsx</code> e <code>app/page.jsx</code> (a raiz do site) e <code>app/globals.css</code> enquanto o layout o importar. O que pode apagar: <code>.next</code> (o build recria), <code>node_modules</code> (o install recria) e os exemplos do <code>public</code> que você não usa. Configuração não se apaga “só para ver o que acontece”.</p>
+
+<h2>9. Quando a criação dá errado</h2>
+<p>Quase todo erro de criação tem conserto e aparece no fim do terminal, não no começo. Leia as últimas linhas: dizem qual foi o problema e, muitas vezes, qual pasta ou arquivo está envolvido. Depois confira onde você está com <code>pwd</code> e o que existe com <code>ls</code>. Rodar o comando de novo por pressa costuma criar uma segunda pasta e um problema maior.</p>
+<div class="cenario">
+<p class="cen-titulo">A pasta já existe</p>
+<p>A Ana rodou o comando duas vezes e a segunda parou com “The directory padaria contains files that could conflict”. O gerador se recusa a escrever em cima do que já existe, e faz bem. Se a pasta é o projeto que você quer, não rode de novo: entre nela e trabalhe. Se é uma tentativa vazia, confira o conteúdo antes de apagar; na dúvida, escolha outro nome, como <code>padaria-2</code>.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A rede caiu no meio do download</p>
+<p>O terminal mostra algo como <code>npm error code ETIMEDOUT</code> e o projeto fica pela metade: a pasta existe, mas faltam dependências. Não é erro de código. Verifique a conexão, espere a rede da padaria voltar e, dentro da pasta, rode <code>npm install</code>. Só repita o <code>create-next-app</code> se a pasta estiver vazia. Em rede com proxy, a mensagem cita o endereço que não respondeu; anote e configure o npm antes de tentar de novo.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O nome tem espaço ou maiúscula</p>
+<p><code>npx create-next-app@latest Padaria da Ana</code> não cria “Padaria da Ana”: o terminal entende três argumentos e o gerador recusa o nome pelas regras de pacote do npm. A mensagem fala de maiúsculas e caracteres especiais. Use minúsculas, sem espaço e sem acento: <code>padaria</code>, <code>padaria-da-ana</code> ou <code>loja</code>. O nome visual, com espaços e acentos, fica no título das páginas e no <code>metadata</code>.</p>
+</div>
+<p>Se a mensagem citar a versão mínima do Node (“You are using Node.js … Next.js requires …”), o projeto não está errado: o ambiente está velho. Instale uma versão mais nova, reabra o terminal e rode de novo.</p>
+<p>A última armadilha é silenciosa: o projeto é criado, mas o build para porque alguém apagou parte do layout raiz. O modelo traz <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>; ao limpar o exemplo, é tentador trocar tudo por uma <code>&lt;div&gt;</code>. O Next não inventa o documento por você, e a caixa começa nesse estado quebrado.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana;;texto:pt-BR">
+  <p class="try-task">O layout raiz perdeu as tags de documento e o build parou. Devolva
+  <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>, mantenha o cabeçalho da padaria e rode de novo
+  até a página aparecer.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;div&gt;
+      &lt;header&gt;Padaria da Ana&lt;/header&gt;
+      {children}
+    &lt;/div&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+⨯ The root layout must contain &lt;html&gt; and &lt;body&gt; tags.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>A mensagem é a mesma que o Next devolve: o layout raiz precisa conter <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>. Nas pastas internas, um layout pode devolver <code>&lt;div&gt;</code>; a exigência das tags de documento é só da raiz, porque só ela representa o documento inteiro. Consertado isso, o build lista as rotas e a página volta.</p>
+
+<h2>10. O projeto está pronto: confira a lista</h2>
+<p>Antes de seguir, uma conferida rápida. Vale rodar esta lista no terminal e no navegador, porque ela
+separa “criei uma pasta” de “tenho um projeto que funciona”:</p>
+<ul>
+  <li>A pasta <code>/home/ana/padaria</code> existe e tem <code>package.json</code>.</li>
+  <li><code>npm run dev</code> mostra <code>Ready</code> e abre <code>http://localhost:3000</code>.</li>
+  <li>A tela inicial mostra o nome da padaria, não “Create Next App”.</li>
+  <li><code>npm run build</code> termina sem erro e lista <code>/</code> (e <code>/produtos</code>, se você fez a caixa).</li>
+</ul>
+<p>Se algum item falhar, volte à seção correspondente em vez de recriar o projeto: recriar por cima de uma pasta existente é o cenário 1. E não renomeie a pasta com o servidor rodando; o terminal continua no caminho antigo. Pare, renomeie, entre na pasta nova e suba de novo.</p>
+<p>Também não rode <code>npx create-next-app@latest</code> de novo “para atualizar”: o comando cria um projeto novo, não atualiza o seu. Atualizar dependências é outro assunto, com <code>npm outdated</code> e <code>npm update</code>, e pede cuidado. O projeto da Ana é a base das próximas aulas; o que muda é o conteúdo dentro de <code>app</code>.</p>
+<p>Os próximos passos são naturais: olhar a árvore com calma, saber onde cada coisa mora e escrever a primeira página à mão, entendendo <code>page.jsx</code> e <code>layout.jsx</code>. A aula <a href="primeira-pagina.html">A primeira página</a> continua exatamente deste ponto: o projeto criado, o servidor funcionando e a pasta <code>app</code> esperando o seu código.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a criação do projeto</p>
+<div class="ex-code">$ cd /home/ana
+$ npx <input data-answer="create-next-app@latest"> <input data-answer="padaria">
+$ cd <input data-answer="padaria">
+$ npm run <input data-answer="dev"></div>
+<p class="ex-dica">Dica: a primeira lacuna é o pacote que gera o projeto; a segunda é o nome da pasta. A terceira repete o nome depois do <code>cd</code>, e a última é o script do <code>npm run</code> que liga o servidor de desenvolvimento.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o comando <code>npx create-next-app@latest padaria</code> faz?</p>
+<label><input type="radio" name="q1"> baixa um site pronto e publica em <code>loja.test</code></label>
+<label><input type="radio" name="q1"> cria a pasta <code>padaria</code> com um projeto Next e instala as dependências</label>
+<label><input type="radio" name="q1"> abre o navegador em <code>localhost:3000</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. Para que serve o <code>package.json</code>?</p>
+<label><input type="radio" name="q2"> para listar os scripts e as dependências do projeto</label>
+<label><input type="radio" name="q2"> para ser o HTML da página inicial</label>
+<label><input type="radio" name="q2"> para guardar as imagens da pasta <code>public</code></label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. A Ana apagou <code>node_modules</code> por engano. O que fazer?</p>
+<label><input type="radio" name="q3"> rodar <code>npx create-next-app@latest</code> de novo, com outro nome</label>
+<label><input type="radio" name="q3"> editar o <code>package-lock.json</code> e procurar a pasta</label>
+<label><input type="radio" name="q3"> rodar <code>npm install</code> dentro de <code>/home/ana/padaria</code></label>
+</div>
+
+<h2>Resumo</h2>
+<p>Criar um projeto é montar a oficina, não assar o pão. O comando
+<code>npx create-next-app@latest padaria</code>, rodado em <code>/home/ana</code>, cria a pasta do
+projeto, instala as dependências e deixa uma página de exemplo. As perguntas do assistente são decisões
+que viram arquivos: para este guia, JavaScript, ESLint sim, Tailwind não, sem <code>src/</code>, App
+Router sim e o alias padrão. A árvore tem <code>package.json</code> (identidade e scripts),
+<code>node_modules</code> (dependências, descartável), <code>app</code> (as telas),
+<code>public</code> (arquivos com URL própria) e a configuração. O <code>app/layout.jsx</code> é o
+documento e precisa de <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>; o
+<code>app/page.jsx</code> é a tela da raiz. <code>npm run dev</code> abre o servidor em
+<code>localhost:3000</code> e mostra o que aconteceu; <code>npm run build</code> compila e imprime a
+tabela de rotas, onde cada pasta vira um endereço. Erros de criação quase sempre estão no fim do
+terminal: pasta existente, rede caída ou nome inválido. Com o projeto de pé, as próximas aulas abrem a
+pasta <code>app</code> e escrevem a primeira página da padaria.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

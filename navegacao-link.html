@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Navegando com Link | Guia Next.js</title>
+<meta name="description" content="O Link do Next.js na padaria da Ana: importar de next/link, apontar o href para uma rota que existe, montar menu e lista com key, prefetch e os erros do primeiro dia.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Navegando com <span class="hl">Link</span></h1>
+<p class="intro">A Ana já tem a vitrine e a página do pão no ar, mas o cliente que clica em um produto
+leva um susto: a tela fica branca, o cabeçalho pisca e tudo é montado outra vez. Nesta aula ela
+descobre que a tag <code>&lt;a href&gt;</code> pede um documento novo ao servidor e que o
+<code>Link</code> do Next faz o mesmo caminho trocando só o miolo da página. No caminho ela aprende a
+importar o componente do lugar certo, a apontar o <code>href</code> para uma rota que existe de verdade,
+a montar um menu com classe e a gerar links em lista sem o aviso de <code>key</code>.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o <code>&lt;a href&gt;</code> recarrega a página inteira e o que isso custa ao cliente.</li>
+  <li>De onde vem o <code>Link</code> e como ele se escreve.</li>
+  <li>O que o Next entrega ao navegador quando o <code>Link</code> vira HTML.</li>
+  <li>Como conferir se o <code>href</code> aponta para uma rota que existe.</li>
+  <li>Como montar um menu com <code>className</code> e uma lista de links com <code>key</code>.</li>
+  <li>Quando o certo é um <code>&lt;a&gt;</code> comum e quando é um botão com <code>useRouter</code>.</li>
+</ul>
+</div>
+
+<h2>1. Duas páginas no ar e nenhuma ligação entre elas</h2>
+<p>Um site de uma página só não precisa de link nenhum. A partir da segunda, precisa — e é aí que a
+padaria começa a incomodar. Hoje o projeto da Ana tem <code>app/page.jsx</code>, que responde em
+<code>/</code>, e <code>app/pao/page.jsx</code>, que responde em <code>/pao</code>. Os dois endereços
+funcionam quando digitados na barra do navegador. O que não existe é um caminho de um para o outro: nada
+na vitrine diz ao cliente que o pão mora em outro lugar.</p>
+<p>Em HTML puro, esse caminho é a tag <code>&lt;a href="/pao"&gt;</code>. Ela é honesta e antiga: o
+navegador recebe o clique, descarta o documento atual inteiro e pede o próximo ao servidor. Enquanto a
+resposta não chega, a tela fica vazia. Depois, o cabeçalho é remontado, o menu é redesenhado, o scroll
+volta ao topo e todo o JavaScript da aplicação é baixado e executado de novo. Numa página de texto isso
+não incomoda ninguém; num app que carrega cinquenta produtos, o cliente vê o vulto.</p>
+<p>Não é defeito do <code>&lt;a&gt;</code>: é o preço de pedir um documento novo. O Next resolve o
+problema guardando o documento que já está na tela e trocando só o pedaço que muda. A peça que dispara
+essa troca é o <code>Link</code>, e ele é o assunto desta aula.</p>
+
+<h2>2. O que o <code>Link</code> faz que o <code>&lt;a&gt;</code> não faz</h2>
+<p>O <code>Link</code> é um componente do próprio Next, importado de <code>next/link</code>. Escreve-se
+quase igual ao <code>&lt;a&gt;</code>: um <code>href</code> e o texto no meio. A diferença não está no
+que você escreve, e sim no que acontece depois do clique.</p>
+<p>Primeiro fato, e o mais mal compreendido: no HTML que chega ao navegador, o <code>Link</code> já
+virou uma tag <code>&lt;a href="/pao"&gt;</code> comum. Isso é uma vantagem, não um detalhe. O robô do
+Google enxerga um link de verdade, o leitor de tela anuncia “link, Pão francês”, o
+<code>Ctrl+clique</code> abre em outra aba e o botão direito mostra “abrir em nova aba”. O
+<code>Link</code> não inventa uma tag nova: ele melhora o clique sem quebrar nada do que o navegador já
+sabe fazer.</p>
+<p>Segundo fato: o <code>Link</code> intercepta o clique. Em vez de deixar o navegador pedir o documento
+inteiro, ele cancela essa navegação, pede ao servidor apenas o pedaço da rota de destino e troca o miolo
+da página. O layout em volta — cabeçalho, menu, rodapé — não é remontado, porque ele não mudou. O que
+estava digitado num campo do layout continua digitado. Em muitos casos o scroll nem se mexe.</p>
+<p>Terceiro fato: o prefetch. Quando um <code>Link</code> entra na área visível da tela, o Next começa a
+baixar em segundo plano o que aquela rota precisa. O clique seguinte, então, não espera nada: o conteúdo
+já está na memória do navegador. Isso acontece em produção; no <code>next dev</code> o prefetch fica
+desligado para não confundir quem está depurando. Você não configura nada: é o comportamento padrão.</p>
+<p>O que o <code>Link</code> não faz é adivinhar. Se o <code>href</code> aponta para um endereço que não
+existe, nem o prefetch nem o clique salvam: o Next entrega o <code>not-found</code> e o cliente vê o 404.
+Metade dos problemas de navegação da primeira semana é isso — um link correto apontando para uma pasta
+que ninguém criou.</p>
+
+<h2>3. A anatomia do <code>Link</code></h2>
+<p>O código abaixo é o que a Ana escreve em <code>app/page.jsx</code> para ligar a vitrine ao pão e ao
+café. Repare que não há nada de especial na sintaxe: é JSX normal, com um componente que começa com
+maiúscula e recebe props como qualquer outro.</p>
+<pre class="term">import Link from "next/link";
+
+export default function Vitrine() {
+  return (
+    &lt;nav&gt;
+      &lt;Link href="/pao"&gt;Pão francês&lt;/Link&gt;
+      &lt;Link href="/cafe" className="destaque"&gt;Café&lt;/Link&gt;
+    &lt;/nav&gt;
+  );
+}
+</pre>
+<p>São cinco peças, e vale conhecer cada uma antes de mexer no projeto. O <code>import</code> vem de
+<code>next/link</code> e é <em>export default</em>: escrever <code>import &#123; Link &#125;</code> é o
+erro número um da aula e produz uma tela de erro que parece misteriosa. O <code>href</code> é o endereço
+de destino e é a única prop obrigatória. O texto entre as tags é o que o cliente lê e clica. O
+<code>className</code> viaja até o <code>&lt;a&gt;</code> final, e é por ele que o CSS pinta o link. E a
+prop <code>replace</code>, que ainda não apareceu no exemplo, troca a entrada do histórico em vez de
+empilhar uma nova — útil depois de um login, quando você não quer que o botão “voltar” retorne ao
+formulário.</p>
+
+<dl class="anatomy">
+<dt>import Link from "next/link"</dt>
+<dd>A importação correta. O <code>Link</code> é o export default do módulo; com chaves, o valor vem
+<code>undefined</code> e o React reclama de tipo inválido.</dd>
+<dt>href="/pao"</dt>
+<dd>O endereço de destino, sempre começando com barra. Sem a barra, o navegador resolve o caminho a
+partir da página atual e o link aponta para o lugar errado.</dd>
+<dt>children</dt>
+<dd>O que fica entre as tags: texto, uma imagem, um cartão inteiro. É a área clicável.</dd>
+<dt>className="destaque"</dt>
+<dd>A classe que chega ao <code>&lt;a&gt;</code> no HTML. É o gancho do CSS global da padaria.</dd>
+<dt>replace</dt>
+<dd>Quando presente, substitui a entrada atual do histórico em vez de criar outra. O “voltar” não
+retorna à página de onde o cliente saiu.</dd>
+</dl>
+
+<h2>4. No HTML final, o <code>Link</code> é um <code>&lt;a&gt;</code></h2>
+<p>Essa é a ideia que faz o resto da aula encaixar: você escreve <code>Link</code> e o navegador recebe
+<code>&lt;a&gt;</code>. A caixa abaixo mostra a padaria com um menu de um link só, e o painel exibe
+exatamente o HTML que sairia do servidor. Antes de rodar, leia o código e responda: o link do pão aponta
+para a página que existe?</p>
+
+<div class="trynext" data-goal="texto:href=&quot;/pao&quot;">
+  <p class="try-task">O menu aponta para <code>/paes</code>, mas o arquivo da página se chama
+  <code>app/pao/page.jsx</code> e responde em <code>/pao</code>. Conserte o <code>href</code>, rode e
+  confira no painel que o endereço do link bate com a linha da tabela de rotas.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;nav&gt;
+        &lt;a href="/paes"&gt;Pão francês&lt;/a&gt;
+      &lt;/nav&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/pao/page.jsx
+export default function Pao() {
+  return &lt;h1&gt;Pão francês saindo do forno&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /pao
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;nav&gt;&lt;a href="/paes"&gt;Pão francês&lt;/a&gt;&lt;/nav&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;nav&gt;
+        &lt;a href="/pao"&gt;Pão francês&lt;/a&gt;
+      &lt;/nav&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/pao/page.jsx
+export default function Pao() {
+  return &lt;h1&gt;Pão francês saindo do forno&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Um aviso franco sobre o editor das caixas deste guia: o motor que roda o código não carrega o módulo
+<code>next/link</code>, porque ele depende do runtime do Next no navegador. Por isso, dentro das caixas
+você escreve a tag <code>&lt;a href&gt;</code> que o <code>Link</code> produz — e o HTML do painel sai
+idêntico ao de um <code>&lt;Link href&gt;</code>. Nos seus arquivos, em <code>/home/ana/padaria</code>,
+use <code>Link</code>. O que a caixa prova é o que importa: o destino do <code>href</code> tem de casar
+com uma rota que existe.</p>
+<p>Vale decorar a comparação abaixo. Ela volta em toda aula de navegação, porque a confusão entre os dois
+é a origem de metade dos “meu link não funciona”.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que acontece</th><th><code>&lt;a href&gt;</code></th><th><code>Link</code></th></tr></thead>
+<tbody>
+<tr><td>documento novo no navegador</td><td>sim, a página inteira</td><td>não, só o miolo muda</td></tr>
+<tr><td>cabeçalho e menu</td><td>remontados do zero</td><td>continuam como estavam</td></tr>
+<tr><td>o que o Google lê</td><td>um link</td><td>um link (o HTML é igual)</td></tr>
+<tr><td>prefetch da rota vizinha</td><td>não existe</td><td>sim, quando entra na tela</td></tr>
+<tr><td>abrir em nova aba com Ctrl</td><td>funciona</td><td>funciona</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>5. Link apontando para uma rota que não existe</h2>
+<p>Este é o erro que mais aparece na semana do lançamento: o menu está bonito, os links têm classe, e o
+cliente clica no café e recebe “This page could not be found”. Não há nada de errado no
+<code>Link</code>; errado está o endereço, que não tem página do outro lado. O Next só entrega o que
+existe em <code>app/</code>. Se não existe <code>app/cafe/page.jsx</code>, não existe
+<code>/cafe</code>.</p>
+<p>E tem um detalhe de leitura: a tabela de rotas é a única forma barata de saber, sem clicar, se um
+endereço existe. Ela sai do <code>next build</code> e o painel das caixas mostra a mesma tabela. Se o
+caminho do <code>href</code> não aparece na lista, o link está quebrado — por mais bem escrito que
+esteja.</p>
+
+<div class="trynext" data-goal="texto:○ /cafe">
+  <p class="try-task">O menu já tem o link do café, mas a página não existe: a tabela de rotas só lista
+  <code>/</code>, <code>/_not-found</code> e <code>/pao</code>. Crie o arquivo que falta, com um
+  <code>h1</code> sobre o café, e rode até a rota aparecer na tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;nav&gt;
+        &lt;a href="/pao"&gt;Pão francês&lt;/a&gt;
+        &lt;a href="/cafe"&gt;Café&lt;/a&gt;
+      &lt;/nav&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/pao/page.jsx
+export default function Pao() {
+  return &lt;h1&gt;Pão francês saindo do forno&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /pao
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;main&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;nav&gt;&lt;a href="/pao"&gt;Pão francês&lt;/a&gt;&lt;a href="/cafe"&gt;Café&lt;/a&gt;&lt;/nav&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;nav&gt;
+        &lt;a href="/pao"&gt;Pão francês&lt;/a&gt;
+        &lt;a href="/cafe"&gt;Café&lt;/a&gt;
+      &lt;/nav&gt;
+    &lt;/main&gt;
+  );
+}
+
+// app/cafe/page.jsx
+export default function Cafe() {
+  return &lt;h1&gt;Café coado na hora&lt;/h1&gt;;
+}
+
+// app/pao/page.jsx
+export default function Pao() {
+  return &lt;h1&gt;Pão francês saindo do forno&lt;/h1&gt;;
+}</pre>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A página existe, mas o link dá 404</p>
+<p>Quase sempre é uma letra. A pasta <code>app/cafe</code> responde em <code>/cafe</code>, sem acento e
+sem maiúscula. O <code>href="/café"</code> com acento, ou <code>href="/Cafe"</code> com maiúscula, é
+outro endereço para o servidor. Em URL, o que vale é o nome exato da pasta, caractere por caractere.</p>
+</div>
+
+<h2>6. Um menu de verdade: <code>className</code> e o item ativo</h2>
+<p>Menu é lista de links. Na padaria, ele aparece no layout, para valer em todas as páginas de uma vez.
+Escrever o menu no <code>app/layout.jsx</code> é melhor que repetir em cada página: o Next monta o menu
+uma vez e troca só o miolo, então o menu nem pisca entre uma rota e outra.</p>
+<p>O <code>className</code> do <code>Link</code> chega ao <code>&lt;a&gt;</code>, e é assim que o CSS da
+padaria pinta o item. O problema começa quando você quer marcar o item <em>da página atual</em> — o
+famoso “onde estou”. O <code>Link</code> não sabe disso sozinho, porque o menu é um componente de
+servidor e não tem acesso ao endereço no momento do desenho. Quem responde “qual é o caminho agora” é o
+<code>usePathname</code>, que tem aula própria logo adiante.</p>
+<p>Por ora, guarde a forma do menu e a regra de acessibilidade: use uma lista ou um <code>nav</code> com
+<code>aria-label</code>, e nunca um <code>div</code> com <code>onClick</code> fingindo de link. O
+<code>Link</code> preserva o comportamento nativo de âncora: teclado, leitor de tela, menu de contexto.
+Trocar isso por um <code>div</code> clicável é o tipo de economia que custa caro depois.</p>
+
+<h2>7. Lista de links: <code>map</code> e a prop <code>key</code></h2>
+<p>A padaria não tem quatro produtos, tem dezenas. Escrever um <code>Link</code> por linha funciona até
+a terceira; depois vira cópia. O jeito é o mesmo de qualquer lista em JSX: um array e um
+<code>map</code> que devolve uma tag por item.</p>
+<p>Ao usar <code>map</code> para gerar tags, o React pede a prop <code>key</code> em cada item. Ela não
+aparece na tela e não vai para o HTML; serve para o React saber, entre uma renderização e outra, qual
+item é qual. Sem ela, o console avisa “each child in a list should have a unique key prop” e o React
+passa a reaproveitar elementos de forma errada — o sintoma clássico é o texto certo no lugar errado
+depois de um filtro. A chave tem de ser estável: o <code>id</code> do produto é o candidato natural; o
+índice do array só serve quando a lista nunca muda de ordem.</p>
+
+<div class="trynext" data-goal="texto:Bolo de fubá">
+  <p class="try-task">A lista mostra dois produtos e não tem <code>key</code> — no seu projeto o console
+  avisaria a cada renderização. Acrescente o bolo de fubá, com <code>id: 3</code>, ponha
+  <code>key=&#123;p.id&#125;</code> em cada item e rode até o terceiro link aparecer no painel.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Café" }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li&gt;&lt;a href={"/produtos/" + p.id}&gt;{p.nome}&lt;/a&gt;&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;&lt;a href="/produtos/1"&gt;Pão francês&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="/produtos/2"&gt;Café&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Café" },
+  { id: 3, nome: "Bolo de fubá" }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;&lt;a href={"/produtos/" + p.id}&gt;{p.nome}&lt;/a&gt;&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare no <code>href</code>: ele não é mais um texto fixo, é uma expressão entre chaves. O sinal de
+mais cola o endereço da pasta com o número do produto. Isso é o dia a dia de um catálogo: cada linha tem
+um endereço próprio, e o <code>Link</code> aceita texto ou expressão, do mesmo jeito que o HTML aceita
+um atributo calculado.</p>
+
+<h2>8. Montando o <code>href</code> a partir do dado</h2>
+<p>No exemplo anterior, o <code>href</code> é montado com o <code>id</code> de cada produto. É a forma
+mais comum de link dinâmico: a rota <code>app/produtos/[id]/page.jsx</code> existe uma vez e responde
+para todos os números. O link não precisa saber disso; ele só precisa montar o caminho certo.</p>
+<p>O erro clássico aqui é esquecer a barra inicial ou usar concatenação com <code>undefined</code>. Se
+<code>p.id</code> não existir, o resultado é <code>/produtos/undefined</code>: um endereço que parece
+válido, não existe, e leva ao 404. Antes de culpar o <code>Link</code>, imprima o valor no painel e leia
+o <code>href</code> que saiu no HTML — o painel mostra o endereço exato que o navegador recebeu.</p>
+
+<div class="trynext" data-goal="texto:href=&quot;/produtos/2&quot;">
+  <p class="try-task">Este é o bug que a Ana levou uma tarde para achar: os dois links apontam para
+  <code>/produtos/1</code>, porque o <code>href</code> está fixo. Troque o número fixo pela expressão que
+  usa o <code>id</code> de cada item e rode até o segundo link apontar para <code>/produtos/2</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Bolo de fubá" }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;&lt;a href="/produtos/1"&gt;{p.nome}&lt;/a&gt;&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Produto {id}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;&lt;a href="/produtos/1"&gt;Pão francês&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="/produtos/1"&gt;Bolo de fubá&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Bolo de fubá" }
+];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {produtos.map((p) =&gt; (
+        &lt;li key={p.id}&gt;&lt;a href={"/produtos/" + p.id}&gt;{p.nome}&lt;/a&gt;&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return &lt;h1&gt;Produto {id}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<h2>9. Quando o certo não é o <code>Link</code></h2>
+<p>O <code>Link</code> é para navegar dentro do site. Há três situações em que ele não é a ferramenta
+certa, e confundi-las gera bugs chatos.</p>
+<p>A primeira é o endereço externo. Um link para
+<code>https://exemplo.com.br/receitas</code> não é rota do Next: não há prefetch a fazer nem pedaço de
+página a buscar. Use <code>&lt;a href="https://…"&gt;</code> e, se abre em outra aba,
+<code>target="_blank"</code> com <code>rel="noreferrer"</code>. O <code>Link</code> aceita o endereço
+externo, mas você perde o prefetch e ganha nada.</p>
+<p>A segunda é o botão que faz uma ação em vez de abrir um endereço: enviar um pedido, fechar o carrinho,
+sair da conta. Se a ação termina em navegação, quem faz isso é o <code>router.push</code> do
+<code>useRouter</code>, dentro de um componente de cliente — assunto da próxima aula. Um
+<code>Link</code> com a aparência de botão é aceitável quando o que acontece é navegação de verdade; um
+<code>button</code> dentro de um <code>Link</code> é armadilha, porque vira uma âncora com um botão
+dentro e o clique dispara duas coisas.</p>
+<p>A terceira é o link de download. Para o cliente baixar um arquivo do <code>public</code>, o
+<code>&lt;a download&gt;</code> comum faz o trabalho; o <code>Link</code> é para rotas.</p>
+
+<h2>10. Os erros do primeiro dia</h2>
+<p>Quase todo problema de navegação no começo é um destes três, e todos aparecem no terminal antes de
+aparecerem na tela. O primeiro é a importação errada: <code>import &#123; Link &#125; from
+"next/link"</code> deixa <code>Link</code> como <code>undefined</code>, e o React devolve “Element type
+is invalid”. O conserto é tirar as chaves.</p>
+<p>O segundo é o <code>href</code> vazio: <code>href=""</code> ou <code>href=&#123;undefined&#125;</code>
+não navega e o Next reclama de endereço inválido. O terceiro é o clássico “meu link não funciona”: você
+usou <code>&lt;a&gt;</code> e esperava a navegação instantânea do <code>Link</code> — ou usou
+<code>Link</code> apontando para uma pasta que não existe. Nenhum dos dois é erro de sintaxe; são erros
+de endereço.</p>
+<pre class="term">$ npm run dev
+
+⨯ Error: Element type is invalid: expected a string (for built-in
+  components) or a class/function (for composite components) but got:
+  undefined. Check the render method of `Home`.
+
+  Import trace:
+    app/page.jsx:1  import { Link } from "next/link";
+</pre>
+<p>Leia a mensagem com calma: ela diz que o componente é <code>undefined</code> e mostra a linha da
+importação. É o retrato do export default importado como se fosse nomeado. O React não sabe o que é
+<code>undefined</code> e não tenta adivinhar.</p>
+<div class="cenario">
+<p class="cen-titulo">O menu pisca a cada clique</p>
+<p>Os links abrem a página certa, mas a tela fica branca por um instante e o menu se redesenha. Sinal de
+que o menu usa <code>&lt;a href&gt;</code> e não <code>Link</code>. O comportamento é o do HTML antigo: o
+documento inteiro vai e volta. A troca é de uma palavra na tag, e o efeito é imediato.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O clique não sai do lugar</p>
+<p>O link está com <code>href="#"</code> ou <code>href=""</code> — herança de quando era um botão. Com
+endereço vazio, o navegador entende “recarregue esta mesma página”. O conserto é apontar para a rota de
+verdade; se o que você quer é uma ação, o caminho é <code>useRouter</code>, não um link disfarçado.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O link certo abre o 404</p>
+<p>O <code>href</code> é <code>/produtos/7</code> e a página é <code>app/produtos/page.jsx</code>, sem a
+pasta <code>[id]</code>. O Next não reinterpreta o endereço para “encaixar” — ou a rota existe, ou o
+cliente vê o <code>not-found</code>. Antes de mexer no link, confira a tabela de rotas.</p>
+</div>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Mensagem ou sintoma</th><th>Causa provável</th><th>Conserto</th></tr></thead>
+<tbody>
+<tr><td>Element type is invalid</td><td><code>import &#123; Link &#125;</code></td><td><code>import Link</code>, sem chaves</td></tr>
+<tr><td>404 ao clicar</td><td>rota sem página</td><td>criar a pasta com <code>page.jsx</code></td></tr>
+<tr><td>tela pisca e menu remonta</td><td><code>&lt;a href&gt;</code> no lugar do <code>Link</code></td><td>trocar a tag</td></tr>
+<tr><td>link não faz nada</td><td><code>href</code> vazio ou <code>#</code></td><td>apontar para a rota ou usar botão</td></tr>
+<tr><td>aviso de <code>key</code> no console</td><td>lista com <code>map</code> sem <code>key</code></td><td><code>key=&#123;p.id&#125;</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o link do catálogo</p>
+<div class="ex-code">import <input data-answer="Link"> from "next/link";
+
+export default function Home() {
+  return (
+    &lt;<input data-answer="Link"> href="<input data-answer="/catalogo">"&gt;Ver o catálogo&lt;/<input data-answer="Link">&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: o componente é o export default de <code>next/link</code> e começa com maiúscula.
+O endereço começa com barra e tem o mesmo nome da pasta que responde pela página.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que o navegador recebe no HTML de um
+<code>&lt;Link href="/pao"&gt;Pão&lt;/Link&gt;</code>?</p>
+<label><input type="radio" name="q1"> uma tag <code>&lt;link&gt;</code> no <code>head</code></label>
+<label><input type="radio" name="q1"> uma tag <code>&lt;a href="/pao"&gt;</code> comum</label>
+<label><input type="radio" name="q1"> um <code>script</code> que monta o link no navegador</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. O menu abre a página certa, mas a tela pisca e o
+cabeçalho é remontado a cada clique. O que está acontecendo?</p>
+<label><input type="radio" name="q2"> os links são <code>&lt;a href&gt;</code> comuns, e cada clique pede o documento inteiro</label>
+<label><input type="radio" name="q2"> o <code>Link</code> está sem a prop <code>prefetch</code></label>
+<label><input type="radio" name="q2"> falta <code>"use client"</code> no arquivo do menu</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">3. Qual é o efeito do prefetch em um <code>Link</code>
+que aparece na tela?</p>
+<label><input type="radio" name="q3"> ele recarrega a página atual para manter o menu atualizado</label>
+<label><input type="radio" name="q3"> ele cria a pasta da rota de destino se ela não existir</label>
+<label><input type="radio" name="q3"> ele baixa antes do clique o que a rota de destino precisa</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>&lt;a href&gt;</code> pede um documento novo e joga fora o que estava na tela; o
+<code>Link</code> do Next intercepta o clique, busca só o miolo da rota e mantém o layout montado — e,
+de bônus, prefetcha o destino quando ele entra na tela. A importação é sempre
+<code>import Link from "next/link"</code>, sem chaves. No HTML final o <code>Link</code> é um
+<code>&lt;a href&gt;</code>, o que preserva SEO, teclado e “abrir em nova aba”. O <code>href</code> tem de
+apontar para uma rota que existe: pasta dentro de <code>app/</code> com <code>page.jsx</code>, e a tabela
+de rotas é o documento que prova isso. Em lista, <code>map</code> pede <code>key</code> estável, e o
+<code>href</code> de cada linha costuma ser montado com o <code>id</code> do dado. Endereço externo, ação
+e download não são casos de <code>Link</code>. Na próxima aula, o botão que navega depois de um clique —
+o <code>useRouter</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

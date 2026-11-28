@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cookies() | Guia Next.js</title>
+<meta name="description" content="cookies() no Next.js: ler e escrever cookies em Server Components, Server Actions e Route Handlers, com as opções HttpOnly, SameSite, Path e Max-Age explicadas.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1><code>cookies()</code> e o <span class="hl">pote de biscoitos</span></h1>
+<p class="intro">A Ana quer três coisas simples no site da padaria: que o cardápio abra no tema escuro
+porque foi assim que a cliente escolheu ontem, que o nome dela apareça no canto da tela e que o carrinho
+não se perca quando ela recarrega a página. As três coisas têm o mesmo nome técnico: <em>lembrar de algo
+entre um pedido e o outro</em>. O servidor do Next não guarda nada por conta própria — cada pedido chega
+como se fosse o primeiro. Quem carrega a memória de um pedido para o outro é o cookie, um bilhete pequeno
+que o navegador guarda e devolve. Nesta aula a Ana aprende a ler esse bilhete com <code>cookies()</code>,
+a escrever um novo sem abrir buraco de segurança e a reconhecer os três erros que aparecem na primeira
+semana.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um cookie e por que ele é diferente de <code>localStorage</code>.</li>
+  <li>Como <code>cookies()</code> lê o cabeçalho <code>Cookie</code> por você.</li>
+  <li>As opções do <code>Set-Cookie</code>: <code>HttpOnly</code>, <code>Secure</code>,
+  <code>SameSite</code>, <code>Path</code> e <code>Max-Age</code>.</li>
+  <li>Por que só se escreve cookie em Server Action ou Route Handler.</li>
+  <li>Como depurar cookie no <code>curl</code> e na aba Application do navegador.</li>
+  <li>O que nunca deve ser guardado dentro de um cookie.</li>
+</ul>
+</div>
+
+<h2>1. O bilhete que o navegador guarda</h2>
+<p>Um cookie é um pedaço de texto com duas partes: um nome e um valor. O servidor manda esse texto na
+resposta, dentro de um header chamado <code>Set-Cookie</code>. O navegador guarda o par associado ao
+domínio que mandou e, a partir daí, <strong>devolve</strong> o mesmo par em todo pedido para aquele
+domínio, dentro de um header chamado <code>Cookie</code>. Simples assim: o servidor escreve uma vez, o
+navegador repete muitas.</p>
+<p>A diferença para o <code>localStorage</code> é o caminho. O <code>localStorage</code> mora no
+navegador e o servidor nunca vê. O cookie faz a viagem de ida e volta em cada pedido — é justamente por
+isso que ele serve para sessão: o servidor consegue ler o bilhete <em>antes</em> de montar a página. Se a
+Ana guardasse o carrinho no <code>localStorage</code>, o servidor entregaria o HTML sem saber o que há
+nele, e a página apareceria vazia por um instante. Com cookie, o HTML já sai montado com o carrinho.</p>
+<p>O preço dessa conveniência é que o cookie viaja sempre. Todo pedido para <code>loja.test</code> leva
+junto os cookies daquele domínio: a página, a imagem, o CSS, o JavaScript, a chamada de API. Por isso
+existe um limite de tamanho — cerca de 4 KB por cookie e algo em torno de 50 cookies por domínio — e por
+isso também existe a regra de ouro: <strong>cookie é para identificador, não para dado</strong>. Você
+guarda <code>sid=abc123</code> e mantém o resto no servidor.</p>
+<p>Outra consequência: como o navegador manda o cookie sozinho, um site malicioso poderia disparar um
+pedido para a padaria usando o cookie da vítima. Esse ataque tem nome (CSRF) e a defesa tem nome também
+(<code>SameSite</code>), que você verá na seção 4. Por enquanto, guarde a ideia central: o cookie é
+automático, e tudo que é automático precisa de cuidado.</p>
+
+<h2>2. <code>cookies()</code>: o pote, não o biscoito</h2>
+<p>No App Router, o acesso a cookies vem de uma função importada de <code>next/headers</code>. Ela não
+devolve um cookie: devolve o <em>pote</em> inteiro, um objeto com métodos para ler, listar, gravar e
+apagar. Desde o Next 15 essa função é assíncrona, então o código começa com <code>await</code> — e
+esquecer o <code>await</code> é o erro número um de quem vem de tutorial antigo.</p>
+<pre>import { cookies } from "next/headers";
+
+export default async function Page() {
+  const jarro = await cookies();
+  const tema = jarro.get("tema")?.value ?? "claro";
+  return &lt;p&gt;Tema: {tema}&lt;/p&gt;;
+}
+</pre>
+<p>O <code>get</code> devolve um objeto com <code>name</code> e <code>value</code>, ou
+<code>undefined</code> quando o cookie não existe. É por isso que o código acima usa <code>?.</code> e
+<code>??</code>: se a cliente nunca escolheu tema, o valor cai no padrão <code>"claro"</code>. O
+<code>getAll</code> devolve a lista completa, útil quando você quer varrer tudo. O <code>has</code>
+responde sim ou não. E o <code>set</code> e o <code>delete</code> gravam e apagam — mas só em dois
+lugares, que é o assunto da seção 5.</p>
+
+<dl class="anatomy">
+<dt><code>await cookies()</code></dt>
+<dd>Devolve o pote de cookies do pedido atual. Precisa de <code>await</code>: sem ele você recebe uma
+promessa e o <code>.get</code> não existe.</dd>
+<dt><code>jarro.get("tema")</code></dt>
+<dd>Devolve <code>{ name, value }</code> ou <code>undefined</code>. O valor que interessa está em
+<code>.value</code>.</dd>
+<dt><code>jarro.getAll()</code></dt>
+<dd>A lista inteira, na ordem em que veio no cabeçalho. Cada item tem <code>name</code> e
+<code>value</code>.</dd>
+<dt><code>jarro.has("sid")</code></dt>
+<dd><code>true</code> ou <code>false</code>. É o teste certo para “existe sessão?”, sem se preocupar com o
+conteúdo.</dd>
+<dt><code>jarro.set(nome, valor, opcoes)</code></dt>
+<dd>Grava um cookie na resposta. Só funciona em Server Action ou Route Handler.</dd>
+<dt><code>jarro.delete(nome)</code></dt>
+<dd>Manda o navegador apagar. Também só em action ou handler. É o que faz o botão “sair”.</dd>
+<dt><code>Set-Cookie</code></dt>
+<dd>O header de resposta que carrega cada cookie gravado, com as opções coladas depois do valor.</dd>
+<dt><code>Cookie</code></dt>
+<dd>O header de pedido que traz de volta tudo que o navegador tem para aquele domínio, separado por
+ponto e vírgula.</dd>
+</dl>
+
+<h2>3. Lendo o cabeçalho <code>Cookie</code> na unha</h2>
+<p>Antes de confiar na função pronta, vale ver o que ela faz. O navegador manda uma linha só, com os
+pares separados por <code>;</code> e um espaço. O valor vem depois do sinal de igual. Não há vírgula, não
+há aspas, não há JSON — e é aí que muita gente se perde tentando fazer <code>JSON.parse</code> de um
+texto que nunca foi JSON.</p>
+<p>A caixa abaixo recebe o texto do cabeçalho e monta um objeto. A versão inicial lê só o primeiro par,
+porque usa <code>split(";")[0]</code> e desiste. A missão é ler os dois cookies e mostrar cada um em uma
+linha. Repare que o código não importa nada: é só uma função que recebe texto e devolve objeto — que é
+exatamente o trabalho interno do <code>cookies()</code>.</p>
+
+<div class="trynext" data-goal="texto:tema: escuro">
+  <p class="try-task">O pote mostra só o primeiro cookie. Percorra todos os pares do cabeçalho,
+  separe nome e valor e mostre as duas linhas: <code>cliente: Ana</code> e <code>tema: escuro</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const cabecalho = "cliente=Ana; tema=escuro";
+
+function lerCookies(texto) {
+  const primeiro = texto.split(";")[0];
+  const nome = primeiro.split("=")[0];
+  const valor = primeiro.split("=")[1];
+  const pote = {};
+  pote[nome] = valor;
+  return pote;
+}
+
+export default function Home() {
+  const pote = lerCookies(cabecalho);
+  return (
+    &lt;ul&gt;
+      {Object.keys(pote).map(function (nome) {
+        return &lt;li key={nome}&gt;{nome}: {pote[nome]}&lt;/li&gt;;
+      })}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;cliente: Ana&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const cabecalho = "cliente=Ana; tema=escuro";
+
+function lerCookies(texto) {
+  const pote = {};
+  texto.split(";").forEach(function (par) {
+    const pedacos = par.trim().split("=");
+    const nome = pedacos[0];
+    const valor = pedacos.slice(1).join("=");
+    if (nome) pote[nome] = valor;
+  });
+  return pote;
+}
+
+export default function Home() {
+  const pote = lerCookies(cabecalho);
+  return (
+    &lt;ul&gt;
+      {Object.keys(pote).map(function (nome) {
+        return &lt;li key={nome}&gt;{nome}: {pote[nome]}&lt;/li&gt;;
+      })}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>slice(1).join("=")</code> parece exagero, mas não é: um valor pode conter <code>=</code>
+(um Base64, por exemplo). Se você usar <code>split("=")[1]</code> puro, o valor chega cortado e a
+assinatura da sessão deixa de bater. O <code>cookies()</code> do Next já resolve isso, inclusive
+decodificando valores com caracteres especiais. A função acima serve para você entender o mecanismo; no
+código de produção, use a do framework.</p>
+
+<h2>4. As opções do <code>Set-Cookie</code></h2>
+<p>Um cookie sem opções é um cookie frágil: vale para o site inteiro, aparece no JavaScript da página e
+viaja até em pedido vindo de outro site. As opções são pedaços de texto acrescentados depois do valor,
+separados por <code>;</code>. São elas que transformam um bilhete qualquer em um bilhete seguro.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Opção</th><th>Exemplo</th><th>O que faz</th><th>Quando usar</th></tr></thead>
+<tbody>
+<tr><td><code>HttpOnly</code></td><td><code>HttpOnly</code></td><td>esconde o cookie do JavaScript da página</td><td>sempre que o cookie for de sessão</td></tr>
+<tr><td><code>Secure</code></td><td><code>Secure</code></td><td>só envia o cookie por <code>https</code></td><td>em produção, sem exceção</td></tr>
+<tr><td><code>SameSite</code></td><td><code>SameSite=Lax</code></td><td>controla o envio em pedidos vindos de outro site</td><td><code>Lax</code> no padrão; <code>None</code> só se precisar</td></tr>
+<tr><td><code>Path</code></td><td><code>Path=/cardapio</code></td><td>limita em quais caminhos o cookie é enviado</td><td>quando o cookie é de uma área só</td></tr>
+<tr><td><code>Max-Age</code></td><td><code>Max-Age=604800</code></td><td>vida do cookie em segundos</td><td>cookie que precisa durar</td></tr>
+<tr><td><code>Expires</code></td><td><code>Expires=Wed, 21 Oct 2026 07:28:00 GMT</code></td><td>data exata de vencimento</td><td>quando você quer uma data, não uma duração</td></tr>
+<tr><td><code>Domain</code></td><td><code>Domain=loja.test</code></td><td>permite o cookie nos subdomínios</td><td>quando painel e site compartilham sessão</td></tr>
+</tbody>
+</table>
+</div>
+<p>No código, essas opções são um objeto. O <code>cookies().set</code> aceita
+<code>set(nome, valor, opcoes)</code> ou um objeto único com <code>name</code>, <code>value</code> e as
+demais chaves em camelCase: <code>httpOnly</code>, <code>secure</code>,
+<code>sameSite: "lax"</code>, <code>path: "/"</code>, <code>maxAge: 604800</code>. O valor de
+<code>maxAge</code> é em segundos, não em dias — outro tropeço clássico: <code>maxAge: 7</code> dura sete
+segundos.</p>
+
+<div class="trynext" data-goal="texto:HttpOnly;;texto:SameSite=Lax">
+  <p class="try-task">A função que monta o <code>Set-Cookie</code> só escreve <code>nome=valor</code>.
+  Acrescente as três opções que tornam o cookie de sessão seguro: <code>HttpOnly</code>,
+  <code>SameSite=Lax</code> e <code>Path=/</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function montarCookie(nome, valor) {
+  return nome + "=" + valor;
+}
+
+export default function Home() {
+  const cabecalho = montarCookie("cliente", "Ana");
+  return (
+    &lt;div&gt;
+      &lt;p&gt;A resposta manda uma linha só:&lt;/p&gt;
+      &lt;pre&gt;{cabecalho}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;A resposta manda uma linha só:&lt;/p&gt;&lt;pre&gt;cliente=Ana&lt;/pre&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function montarCookie(nome, valor) {
+  const opcoes = ["Path=/", "HttpOnly", "SameSite=Lax"];
+  return nome + "=" + valor + "; " + opcoes.join("; ");
+}
+
+export default function Home() {
+  const cabecalho = montarCookie("cliente", "Ana");
+  return (
+    &lt;div&gt;
+      &lt;p&gt;A resposta manda uma linha só:&lt;/p&gt;
+      &lt;pre&gt;{cabecalho}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Falta o <code>Secure</code> na lista de propósito: em desenvolvimento o site roda em
+<code>http://localhost:3000</code>, e um cookie com <code>Secure</code> seria descartado pelo navegador.
+Em produção, com <code>https</code>, ele entra. Quando o mesmo código precisa servir aos dois ambientes, a
+solução comum é ler a variável de ambiente: <code>secure: process.env.NODE_ENV === "production"</code>.</p>
+
+<h2>5. Escrever: só em action ou handler</h2>
+<p>Aqui está a regra que mais gera dúvida. Um Server Component roda durante a renderização, quando a
+resposta já está sendo montada. Mudar um cookie nesse momento seria mudar a resposta depois de ela
+começada, então o Next proíbe: dentro de um Server Component o pote é <em>somente leitura</em>. Se você
+tentar <code>jarro.set(...)</code> ali, recebe esta mensagem:</p>
+<pre class="term">⨯ Error: Cookies can only be modified in a Server Action or Route Handler
+</pre>
+<p>A frase é literal: cookie só se modifica em uma Server Action (a função marcada com
+<code>"use server"</code> que o formulário chama) ou em um Route Handler (o <code>route.js</code> que
+responde a um <code>POST</code>). Nesses dois lugares existe uma resposta HTTP para carregar o
+<code>Set-Cookie</code>, e é por isso que eles podem. No Server Component, só leitura: <code>get</code>,
+<code>getAll</code>, <code>has</code>.</p>
+<p>O fluxo típico do tema da padaria é este: a página lê o cookie e aplica a classe; o botão “tema escuro”
+é um formulário que chama uma action; a action grava o cookie; o Next revalida a página; a página lê o
+cookie novo. Três peças, cada uma no seu lugar. Tentar juntar as três em um arquivo só é o que produz o
+erro acima.</p>
+<p>Existe ainda uma pegadinha de ordem: depois de <code>set</code>, o valor novo <strong>não</strong>
+aparece no mesmo componente que chamou. Ele vai para a resposta e volta no próximo pedido. Se a ação
+precisa saber o que acabou de gravar, guarde o valor em uma variável local antes de responder.</p>
+
+<h2>6. Quanto tempo o biscoito dura</h2>
+<p>Sem <code>Max-Age</code> nem <code>Expires</code>, o cookie é chamado de <em>cookie de sessão</em>:
+ele vive enquanto a aba estiver aberta e morre quando o navegador fecha. É o comportamento certo para a
+sessão de login de quem não marcou “continuar conectado”. Com <code>Max-Age</code>, ele vira
+<em>persistente</em> e sobrevive ao fechamento do navegador até o prazo acabar.</p>
+<p>O prazo é uma decisão de segurança, não de conveniência. Um cookie de sessão com trinta dias de vida é
+trinta dias em que um notebook roubado continua logado. O padrão razoável para uma padaria é: sessão de
+algumas horas, “continuar conectado” de uma a duas semanas, e um botão de sair que apaga o cookie na hora.
+Quem apaga do lado do servidor também invalida a sessão — apagar só o cookie do navegador não adianta se o
+identificador continuar válido no servidor.</p>
+
+<div class="trynext" data-goal="texto:Max-Age=604800">
+  <p class="try-task">A opção “continuar conectado” não muda nada: os dois casos gravam o mesmo cookie de
+  sessão. Faça a função acrescentar <code>Max-Age=604800</code> (sete dias) só quando
+  <code>lembrar</code> for verdadeiro.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function montarCookie(lembrar) {
+  const opcoes = ["Path=/", "HttpOnly", "SameSite=Lax"];
+  return "sid=abc123; " + opcoes.join("; ");
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Pedido com “continuar conectado” marcado:&lt;/p&gt;
+      &lt;pre&gt;{montarCookie(true)}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;Pedido com “continuar conectado” marcado:&lt;/p&gt;&lt;pre&gt;sid=abc123; Path=/; HttpOnly; SameSite=Lax&lt;/pre&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+function montarCookie(lembrar) {
+  const opcoes = ["Path=/", "HttpOnly", "SameSite=Lax"];
+  if (lembrar) opcoes.push("Max-Age=604800");
+  return "sid=abc123; " + opcoes.join("; ");
+}
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;p&gt;Pedido com “continuar conectado” marcado:&lt;/p&gt;
+      &lt;pre&gt;{montarCookie(true)}&lt;/pre&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Sete dias são <code>7 * 24 * 60 * 60 = 604800</code> segundos. Vale escrever a conta no código em vez
+do número solto: <code>60 * 60 * 24 * 7</code> é lido por qualquer pessoa, <code>604800</code> não. E o
+<code>Max-Age=0</code> é o jeito de apagar: o navegador descarta na hora.</p>
+
+<h2>7. No navegador não existe <code>cookies()</code></h2>
+<p>Se o componente tem <code>"use client"</code>, ele roda no navegador e não pode importar
+<code>next/headers</code> — a função só existe no servidor. No cliente, o acesso é por
+<code>document.cookie</code>, uma string esquisita que mistura todos os cookies do domínio. E há uma
+limitação importante: <strong>cookie com <code>HttpOnly</code> não aparece em
+<code>document.cookie</code></strong>. O JavaScript não vê, por design. O navegador continua mandando o
+cookie para o servidor; ele só não conta para o código da página.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Onde você está</th><th>Como lê</th><th>Como grava</th><th>Serve para</th></tr></thead>
+<tbody>
+<tr><td>Server Component</td><td><code>await cookies()</code></td><td>não pode</td><td>montar a página já sabendo do cookie</td></tr>
+<tr><td>Server Action</td><td><code>await cookies()</code></td><td><code>set</code> e <code>delete</code></td><td>login, logout, escolha de tema</td></tr>
+<tr><td>Route Handler</td><td><code>await cookies()</code> ou <code>request.cookies</code></td><td><code>set</code> no <code>NextResponse</code></td><td>API que devolve e grava cookie</td></tr>
+<tr><td>Client Component</td><td><code>document.cookie</code></td><td><code>document.cookie = "..."</code></td><td>preferência sem <code>HttpOnly</code></td></tr>
+<tr><td>Middleware</td><td><code>request.cookies.get</code></td><td><code>response.cookies.set</code></td><td>decidir antes da página renderizar</td></tr>
+</tbody>
+</table>
+</div>
+<p>A tabela é o mapa. Se você está em dúvida sobre “onde escrevo esse cookie?”, procure a linha do lugar
+onde o código roda. A resposta vem dela, não da tentativa e erro. E note a última linha: o middleware lê o
+cookie do pedido e escreve no da resposta, porque ele está no meio do caminho, antes de a página existir.
+Isso é assunto de uma aula inteira, mais adiante.</p>
+
+<h2>8. Os três erros da primeira semana</h2>
+<div class="cenario">
+<p class="cen-titulo">Esqueceu o <code>await</code></p>
+<p>O código é <code>const jarro = cookies();</code> e a chamada seguinte é
+<code>jarro.get("tema")</code>. O erro é <em>“jarro.get is not a function”</em>: você recebeu uma
+promessa, não o pote. A mensagem não fala de cookie nenhum, o que torna o erro confuso. O conserto é uma
+palavra: <code>await</code>. Em componentes <code>async</code>, que é o padrão no App Router, não há
+desculpa para esquecer.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Tentou gravar dentro do Server Component</p>
+<p>O <code>set</code> está no corpo da página, junto com o <code>get</code>. O Next responde
+<em>“Cookies can only be modified in a Server Action or Route Handler”</em>. Mova a gravação para uma
+função com <code>"use server"</code> e chame essa função a partir de um formulário ou de um botão. A
+leitura continua na página; só a escrita muda de lugar.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O cookie some em produção</p>
+<p>Funcionava em <code>localhost</code> e parou no domínio. Duas causas prováveis: o cookie está com
+<code>Secure</code> e o site está em <code>http</code>, ou está com <code>SameSite=None</code> sem
+<code>Secure</code> — combinação que os navegadores recusam. Confira também o <code>Path</code>: um
+cookie gravado com <code>Path=/cardapio</code> não é enviado para <code>/painel</code>, e parece que
+“desapareceu”.</p>
+</div>
+
+<h2>9. Depurando: <code>curl</code> e a aba Application</h2>
+<p>Para ver o que o navegador manda, nada bate um <code>curl</code> com o header na mão. Você controla
+exatamente o que vai e vê exatamente o que volta.</p>
+<pre class="term">$ curl -i http://localhost:3000/cardapio \
+    -H "Cookie: cliente=Ana; tema=escuro"
+
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+set-cookie: tema=escuro; Path=/; HttpOnly; SameSite=Lax
+vary: Origin
+</pre>
+<p>A linha <code>set-cookie</code> é a resposta do servidor; as opções aparecem coladas. Se o valor tiver
+espaço ou ponto e vírgula, ele vem codificado (<code>%20</code>, <code>%3B</code>) — mais um motivo para
+não guardar texto livre em cookie. No navegador, o caminho é <em>DevTools → Application → Cookies →
+http://localhost:3000</em>. A tabela mostra nome, valor, domínio, caminho, expiração e três colunas de
+sim/não: <code>HttpOnly</code>, <code>Secure</code> e <code>SameSite</code>.</p>
+<pre class="term">$ curl -i -X POST http://localhost:3000/api/tema \
+    -H "Content-Type: application/json" \
+    -d '{"tema":"escuro"}'
+
+HTTP/1.1 200 OK
+set-cookie: tema=escuro; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax
+</pre>
+<p>Quando o cookie é gravado por uma action, o <code>Set-Cookie</code> vem na resposta da própria action,
+que muitas vezes aparece na aba Network como um <code>POST</code> para a URL da página, com o header
+<code>Next-Action</code>. Se você não achar o cookie, procure pelo nome dele no campo de busca do
+DevTools: ele filtra a lista inteira.</p>
+
+<h2>10. Tamanho, privacidade e higiene</h2>
+<p>Cookie é espaço público do navegador. Qualquer extensão instalada, qualquer pessoa com acesso ao
+computador e qualquer script rodando na página consegue ler os cookies que não são <code>HttpOnly</code>.
+Mesmo os <code>HttpOnly</code> ficam gravados em disco e podem ser copiados por quem tem acesso à máquina.
+A conclusão é simples: <strong>nunca guarde senha, cartão, documento ou dado pessoal em cookie</strong>.
+Guarde um identificador aleatório e deixe o dado no servidor.</p>
+<p>O identificador também precisa ser longo e imprevisível. Um <code>sid=1</code>, <code>sid=2</code>,
+<code>sid=3</code> é um convite para alguém trocar o número e entrar na conta do vizinho. Use
+<code>crypto.randomUUID()</code> ou, melhor ainda, um gerador próprio com 32 bytes aleatórios. E troque o
+identificador no login: quem tinha um cookie antigo não deve continuar valendo depois que a pessoa
+entrou.</p>
+<p>Três hábitos fecham a aula. Primeiro, sempre <code>HttpOnly</code> em cookie de sessão — não há motivo
+para o JavaScript ler o identificador. Segundo, sempre <code>SameSite=Lax</code> (ou <code>Strict</code>
+em área sensível), porque isso corta a maior parte dos pedidos forjados de outro site. Terceiro, apagar de
+verdade no logout: <code>jarro.delete("sid")</code> na action e o registro da sessão removido no servidor.
+O cookie sozinho não é sessão; ele é só o crachá.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a leitura do pote</p>
+<div class="ex-code">import { cookies } from "next/headers";
+
+export default async function Page() {
+  const jarro = <input data-answer="await"> cookies();
+  const tema = jarro.<input data-answer="get">("tema")?.value ?? "claro";
+  return &lt;p&gt;Tema: {tema}&lt;/p&gt;;
+}</div>
+<p class="ex-dica">Dica: a função é assíncrona desde o Next 15, e o método que busca um cookie pelo nome é
+o mesmo verbo em inglês que você usaria para “pegar”. Sem o primeiro, o segundo nem existe.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Onde é permitido gravar um cookie com
+<code>cookies().set</code>?</p>
+<label><input type="radio" name="q1"> em qualquer Server Component</label>
+<label><input type="radio" name="q1"> em Server Action ou Route Handler</label>
+<label><input type="radio" name="q1"> em Client Component com <code>"use client"</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O que o <code>HttpOnly</code> faz?</p>
+<label><input type="radio" name="q2"> criptografa o valor do cookie</label>
+<label><input type="radio" name="q2"> impede o envio do cookie por <code>http</code></label>
+<label><input type="radio" name="q2"> esconde o cookie do JavaScript da página</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Um cookie gravado sem <code>Max-Age</code> nem
+<code>Expires</code> dura quanto?</p>
+<label><input type="radio" name="q3"> até o navegador fechar (cookie de sessão)</label>
+<label><input type="radio" name="q3"> para sempre, até alguém apagar</label>
+<label><input type="radio" name="q3"> um dia, o padrão do navegador</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Cookie é um par nome-valor que o servidor grava com <code>Set-Cookie</code> e o navegador devolve em
+todo pedido com <code>Cookie</code>. No App Router, <code>const jarro = await cookies()</code> dá acesso
+ao pote: <code>get</code>, <code>getAll</code> e <code>has</code> leem; <code>set</code> e
+<code>delete</code> gravam, mas só em Server Action ou Route Handler — em Server Component o pote é
+somente leitura. As opções do <code>Set-Cookie</code> são a parte de segurança:
+<code>HttpOnly</code> esconde do JavaScript, <code>Secure</code> exige <code>https</code>,
+<code>SameSite=Lax</code> corta pedido de outro site, <code>Path</code> limita o caminho e
+<code>Max-Age</code> define a vida em segundos. Sem prazo, o cookie morre com a aba. Guarde identificador,
+nunca dado pessoal, e apague no logout dos dois lados. Na próxima aula a Ana olha para o outro lado do
+envelope: os headers que chegam no pedido, com <code>headers()</code>.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

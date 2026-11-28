@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>As pastas de um projeto | Guia Next.js</title>
+<meta name="description" content="As pastas de um projeto Next.js explicadas do zero: o papel de app e de public, page.jsx reservado, subpastas, grupos com parênteses, rotas com colchetes e o layout de cada pasta.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>As pastas de um <span class="hl">projeto</span></h1>
+<p class="intro">A Ana criou o projeto da padaria e agora encara uma tela cheia de nomes estranhos:
+<code>app</code>, <code>public</code>, <code>node_modules</code>, <code>.next</code>. Antes de escrever a
+primeira linha de código, ela precisa de uma resposta simples: <em>onde cada arquivo mora e o que cada
+lugar faz</em>. Nesta aula ela descobre que a árvore de pastas do Next.js não é arrumação — é o mapa do
+site. Uma pasta vira endereço, um nome de arquivo vira tela, e um par de parênteses ou de colchetes muda o
+que o visitante digita no navegador. No fim, ela consegue olhar para qualquer pasta e dizer, sem rodar nada,
+qual endereço vai nascer ali.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que cada pasta do projeto faz — e quais você nunca precisa abrir.</li>
+  <li>Por que só o que está dentro de <code>app</code> vira endereço.</li>
+  <li>Como uma subpasta desce um andar no endereço.</li>
+  <li>O que os parênteses fazem em <code>(loja)</code>.</li>
+  <li>Como os colchetes de <code>[id]</code> aceitam qualquer código de produto.</li>
+  <li>Como dar um menu só para as páginas de uma pasta, com um layout próprio.</li>
+</ul>
+</div>
+
+<h2>1. A árvore que o projeto já traz</h2>
+<p>Quando o <code>create-next-app</code> termina, ele não cria um arquivo: cria uma árvore. A Ana abre a
+pasta <code>padaria</code> no editor e vê meia dúzia de nomes. Metade deles ela vai usar todos os dias; a
+outra metade é do computador, e mexer nela é como abrir o forno para consertar o pão: só se quebra o que
+estava funcionando.</p>
+<p>A separação é a primeira coisa a memorizar. Existe o que <strong>você escreve</strong> — a pasta
+<code>app</code>, a pasta <code>public</code>, o <code>package.json</code>, o
+<code>next.config.js</code> — e existe o que <strong>a máquina escreve</strong>. As bibliotecas baixadas
+ficam em <code>node_modules</code>; o resultado da compilação fica em <code>.next</code>; as versões exatas
+de tudo ficam no <code>package-lock.json</code>. Essas três coisas são geradas de novo a qualquer momento,
+então nunca são editadas à mão e nunca vão para o repositório.</p>
+<pre class="term">ana@notebook:~/padaria$ ls
+app  next.config.js  node_modules  package.json  public  README.md
+
+ana@notebook:~/padaria$ ls app
+favicon.ico  globals.css  layout.jsx  page.jsx
+</pre>
+<p>Leia as duas listas com calma. Na primeira, dois nomes interessam para o site: <code>app</code> e
+<code>public</code>. O <code>package.json</code> guarda o nome do projeto, os comandos
+(<code>dev</code>, <code>build</code>, <code>start</code>) e a lista de pacotes; o
+<code>next.config.js</code> guarda ajustes do Next, e a maioria dos projetos passa meses sem tocar nele. Na
+segunda lista está o miolo do site: um <code>layout.jsx</code> e um <code>page.jsx</code>, os dois arquivos
+que a aula da primeira página abre por dentro.</p>
+
+<dl class="anatomy">
+<dt>app/</dt>
+<dd>O mapa do site. Cada pasta daqui vira um pedaço do endereço, e cada <code>page.jsx</code> vira uma tela.
+Nada fora desta pasta cria endereço.</dd>
+<dt>public/</dt>
+<dd>Arquivos entregues ao navegador sem passar pelo React: imagens, o favicon, o <code>robots.txt</code>. O
+que está aqui aparece na raiz do endereço, sem o nome da pasta.</dd>
+<dt>package.json</dt>
+<dd>A identidade do projeto: nome, versão, os comandos do npm e a lista de dependências. É o arquivo que o
+<code>npm install</code> lê.</dd>
+<dt>next.config.js</dt>
+<dd>Ajustes do Next.js: domínios de imagens, redirecionamentos, cabeçalhos. Fica vazio na maior parte dos
+projetos e é lido só quando o servidor sobe.</dd>
+<dt>node_modules/</dt>
+<dd>As bibliotecas baixadas, milhares de pastas. Você nunca edita nada aqui: quem manda é o
+<code>package.json</code>.</dd>
+<dt>.next/</dt>
+<dd>O resultado da compilação, criado pelo <code>next dev</code> e pelo <code>next build</code>. Pode apagar
+sem medo quando algo fica estranho: ele nasce de novo.</dd>
+</dl>
+
+<p>Repare no que <em>não</em> existe: nenhuma pasta chamada <code>pages</code>, <code>routes</code> ou
+<code>views</code>. No App Router o mapa é <code>app</code> e pronto. É por isso que esta aula é sobre
+pastas: no Next.js você não escreve uma lista de rotas num arquivo de configuração — você cria pastas. Quem
+decide o endereço é o nome da pasta, não o conteúdo dela.</p>
+
+<h2>2. Pasta é endereço: a regra que governa o site</h2>
+<p>A regra cabe em uma linha: <strong>o caminho da pasta, lido de dentro de <code>app</code>, é o caminho do
+endereço</strong>. A pasta <code>app</code> sozinha é a raiz, o <code>/</code>. Uma pasta
+<code>produtos</code> dentro dela é <code>/produtos</code>. Uma pasta <code>cafe</code> dentro de
+<code>produtos</code> é <code>/produtos/cafe</code>. O Next não consulta nenhum registro: ele lê a árvore
+de pastas na hora de compilar e monta a tabela de rotas a partir dela.</p>
+<p>Isso vale só para <code>app</code>. Um arquivo chamado <code>page.jsx</code> na raiz do projeto, ao lado
+do <code>package.json</code>, não vira nada — ele está fora do mapa. Uma pasta <code>components</code> com
+dez componentes dentro também não vira nada, e isso é ótimo: componentes são peças, não endereços. E um
+arquivo chamado <code>tabela-precos.jsx</code> dentro de <code>app/produtos</code> não vira endereço
+nenhum, porque <code>page</code> é o nome reservado para “aqui há uma tela”.</p>
+<p>O nome do arquivo é sempre o mesmo; o que muda é o nome da pasta. Essa é a inversão que mais confunde quem
+vem do HTML puro, onde cada arquivo é uma página: <code>produtos.html</code>, <code>cafe.html</code>. Aqui
+existem dez arquivos chamados <code>page.jsx</code>, cada um numa pasta diferente, e o Next sabe qual é qual
+pelo endereço da pasta.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Onde o arquivo está</th><th>Endereço que nasce</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td><code>app/page.jsx</code></td><td><code>/</code></td><td>a pasta <code>app</code> é a raiz</td></tr>
+<tr><td><code>app/produtos/page.jsx</code></td><td><code>/produtos</code></td><td>a pasta deu o endereço, o <code>page.jsx</code> deu a tela</td></tr>
+<tr><td><code>app/produtos/cafe/page.jsx</code></td><td><code>/produtos/cafe</code></td><td>cada pasta desce um andar</td></tr>
+<tr><td><code>app/produtos/tabela-precos.jsx</code></td><td>nenhum</td><td>não é nome reservado: é componente</td></tr>
+<tr><td><code>page.jsx</code> na raiz do projeto</td><td>nenhum</td><td>está fora de <code>app</code></td></tr>
+<tr><td><code>public/logo.png</code></td><td><code>/logo.png</code></td><td><code>public</code> entrega arquivos, não rotas</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Sobre os nomes das pastas, três conselhos que economizam uma tarde. Use <strong>minúsculas</strong>:
+<code>Produtos</code> e <code>produtos</code> são pastas diferentes, e no servidor (Linux) o endereço também
+difere. Evite <strong>acentos e espaços</strong>: o endereço vira uma sopa de códigos percentuais e o
+compartilhamento quebra. Prefira <strong>hífen</strong> para separar palavras: <code>tabela-precos</code> é
+melhor que <code>tabelaPrecos</code> ou <code>tabela_de_precos</code>. E guarde uma exceção: pasta que
+começa com sublinhado, como <code>_componentes</code>, é privada de propósito e não vira rota.</p>
+
+<h2>3. <code>page.jsx</code> é o arquivo que abre a porta</h2>
+<p>Criar a pasta é metade do trabalho; a outra metade é o arquivo reservado dentro dela. A pasta
+<code>produtos</code> só ganha o endereço <code>/produtos</code> quando existe um
+<code>page.jsx</code> ali dentro. Sem ele, a pasta é apenas uma gaveta: aparece no editor, não aparece na
+tabela de rotas. E o nome tem de ser exatamente esse, em minúsculas —
+<code>Page.jsx</code>, <code>pagina.jsx</code> e <code>index.jsx</code> não valem. Dentro dele, o componente
+precisa <code>export default</code>: é essa função que devolve o que aparece na tela.</p>
+<p>Essa confusão é a campeã da primeira semana, porque o conteúdo do arquivo pode estar perfeito. A Ana
+escreveu o título certo, o componente certo, salvou, abriu o navegador — e nada. O arquivo existia, o
+endereço não. A caixa abaixo reproduz exatamente esse estado: o catálogo está escrito, mas o nome do arquivo
+não é o que o Next procura.</p>
+
+<div class="trynext" data-goal="texto:○ /produtos">
+  <p class="try-task">A pasta <code>app/produtos</code> já existe e o arquivo dentro dela tem o conteúdo
+  certo, mas o nome não é o reservado. Renomeie <code>pagina.jsx</code> para <code>page.jsx</code> e rode de
+  novo: a linha <code>/produtos</code> tem de aparecer na tabela. A caixa abre a raiz de propósito — quem
+  conta a história aqui é a tabela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/pagina.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Depois de rodar, compare as duas tabelas: a de antes tinha só <code>/</code> e
+<code>/_not-found</code>; a de depois ganhou <code>○ /produtos</code>. A pasta já estava lá nas duas vezes
+— o que mudou foi o arquivo. O símbolo <code>○</code> quer dizer que o HTML dessa página foi montado uma vez,
+no build, e é servido igual para todo mundo.</p>
+<p>Um aviso honesto sobre a caixa: quando o endereço não existe, ela mostra a única página que consegue
+montar, e por isso o painel ainda exibe a home. No Next instalado na máquina, o mesmo endereço devolveria um
+404. Em ambos os casos, o sinal verdadeiro é a tabela: se a rota não está nela, o endereço não existe.</p>
+
+<h2>4. A subpasta desce um andar no endereço</h2>
+<p>Como o endereço é o caminho das pastas, aninhar é a única coisa a fazer para criar endereços profundos.
+A Ana quer a página do café, que fica dentro do catálogo. Ela cria a pasta <code>cafe</code> dentro de
+<code>produtos</code> e põe um <code>page.jsx</code> lá dentro. O Next junta os nomes com barra:
+<code>produtos</code> + <code>cafe</code> = <code>/produtos/cafe</code>. Nenhum arquivo de configuração foi
+aberto.</p>
+<pre class="term">ana@notebook:~/padaria$ npx next build
+
+ ✓ Compiled successfully in 1742ms
+ ✓ Generating static pages (4/4)
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /produtos
+└ ○ /produtos/cafe
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+</pre>
+<p>Cada linha da tabela é uma pasta com <code>page.jsx</code>. A ordem é alfabética, e a linha
+<code>/_not-found</code> você não escreveu: é o 404 que o Next traz pronto. Repare também no que não aparece:
+uma pasta <code>produtos</code> sem <code>page.jsx</code> não entra na lista, e o endereço do pai não cobre
+os filhos — <code>/produtos</code> não responde por <code>/produtos/cafe</code>. Cada endereço precisa do seu
+próprio arquivo.</p>
+<p>Você pode descer quantos andares quiser: <code>app/produtos/cafe/graos/page.jsx</code> responde em
+<code>/produtos/cafe/graos</code>. O limite prático não é técnico, é de paciência: endereços muito fundos
+são difíceis de digitar e de compartilhar. Se a pasta existe só para organizar arquivos e não deve virar
+endereço, o caminho é o oposto do aninhamento — e tem nome próprio, que é o assunto da seção 6.</p>
+
+<h2>5. Os nomes que o Next reserva</h2>
+<p>Dentro de uma pasta, quase todo nome é livre: <code>tabela-precos.jsx</code>,
+<code>cartao.jsx</code>, <code>dados.js</code>. Esses arquivos são componentes ou funções que você importa
+onde precisar, e nenhum deles vira endereço. Um punhado de nomes, porém, é <em>reservado</em>: o Next os
+procura e dá a eles um papel fixo. Você não configura esse papel; só usa o nome certo no lugar certo.</p>
+<p>O primeiro é <code>page.jsx</code>, que já vimos. O segundo é <code>layout.jsx</code>, o embrulho que
+aparece em volta da página — e a partir da seção 8 você vai criar layouts por pasta. Depois vêm os arquivos
+de estado da interface: <code>loading.jsx</code> aparece enquanto a página carrega,
+<code>error.jsx</code> aparece quando algo quebra, <code>not-found.jsx</code> aparece quando o endereço não
+existe, e <code>global-error.jsx</code> faz o mesmo papel para o documento inteiro. O
+<code>template.jsx</code> é parecido com o layout, mas remonta a cada navegação. Por último,
+<code>route.js</code> transforma a pasta numa resposta de API em vez de uma tela.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Nome na pasta</th><th>O que ele faz</th><th>Entra no endereço?</th></tr></thead>
+<tbody>
+<tr><td><code>page.jsx</code></td><td>a tela daquele endereço</td><td>sim: é a rota em si</td></tr>
+<tr><td><code>layout.jsx</code></td><td>o embrulho que fica em volta da página e sobrevive à navegação</td><td>não: o endereço continua o da pasta</td></tr>
+<tr><td><code>loading.jsx</code></td><td>o que aparece enquanto os dados chegam</td><td>não</td></tr>
+<tr><td><code>error.jsx</code></td><td>o que aparece quando a página quebra</td><td>não</td></tr>
+<tr><td><code>not-found.jsx</code></td><td>o que aparece quando o endereço não existe</td><td>não</td></tr>
+<tr><td><code>template.jsx</code></td><td>como o layout, mas remontado a cada navegação</td><td>não</td></tr>
+<tr><td><code>route.js</code></td><td>uma resposta de API (JSON), sem HTML</td><td>sim: a rota responde ali</td></tr>
+<tr><td><code>globals.css</code> ou qualquer outro nome</td><td>nada de especial: é só um arquivo seu</td><td>não</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Os nomes das pastas também têm convenções, e são só três famílias. Parênteses — <code>(loja)</code> —
+criam um grupo que organiza sem entrar no endereço. Colchetes — <code>[id]</code> — criam um buraco no
+endereço, que aceita qualquer valor. E o sublinhado no começo — <code>_componentes</code> — marca uma pasta
+privada, que o Next ignora na hora de montar rotas. Guarde essas três e você entende qualquer projeto
+Next.js que abrir.</p>
+
+<h2>6. Parênteses: o grupo que não entra no endereço</h2>
+<p>A padaria cresceu. Agora existem produtos, pedidos e clientes, e a Ana quer que essas pastas fiquem
+juntas, longe dos arquivos soltos, para o projeto não virar uma bagunça. O instinto é criar uma pasta
+<code>loja</code> e colocar tudo dentro. O problema aparece no endereço: <code>app/loja/produtos</code>
+responde em <code>/loja/produtos</code>, e a Ana não quer que o visitante digite <code>loja</code> — para
+quem compra, o endereço é a loja.</p>
+<p>A solução é o par de parênteses no nome da pasta: <code>(loja)</code>. Para o sistema de arquivos é uma
+pasta como outra qualquer; para o Next, é um <strong>grupo de rotas</strong>, e grupos não entram no
+endereço. <code>app/(loja)/produtos/page.jsx</code> responde em <code>/produtos</code>, exatamente como se a
+pasta <code>(loja)</code> não existisse. Você ganha a arrumação sem pagar com um endereço mais longo.</p>
+<p>Grupos servem para mais de uma coisa. Como cada grupo pode ter o seu próprio <code>layout.jsx</code>, dá
+para dar um menu de loja às páginas de comércio e um menu de painel às páginas administrativas, sem repetir
+nada. E dá para juntar várias pastas num grupo só: <code>(loja)/produtos</code>,
+<code>(loja)/pedidos</code> e <code>(loja)/clientes</code> continuam respondendo em
+<code>/produtos</code>, <code>/pedidos</code> e <code>/clientes</code>.</p>
+
+<div class="trynext" data-goal="texto:○ /produtos">
+  <p class="try-task">A Ana agrupou o catálogo numa pasta chamada <code>loja</code> e o endereço ficou
+  <code>/loja/produtos</code>. Ponha parênteses no nome da pasta para ela organizar sem alongar o endereço, e
+  compare a tabela de rotas.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/loja/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /loja/produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/(loja)/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Antes, a tabela mostrava <code>/loja/produtos</code>; depois, <code>/produtos</code>. O arquivo não foi
+tocado, o componente é o mesmo, o título é o mesmo: só o nome da pasta mudou. É a prova mais limpa de que o
+endereço nasce da pasta, e não do conteúdo.</p>
+<p>Um cuidado para não cair numa confusão: dois <code>page.jsx</code> com o mesmo endereço brigam entre si.
+Se você tem <code>app/loja/produtos/page.jsx</code> e acrescenta
+<code>app/(loja)/produtos/page.jsx</code> sem apagar a primeira, o Next reclama de rota duplicada. Grupo é
+para substituir a pasta visível, não para conviver com ela.</p>
+
+<h2>7. Colchetes: a pasta que aceita qualquer coisa</h2>
+<p>Os produtos da padaria são muitos e mudam de semana em semana. Escrever uma pasta para cada código — uma
+para o pão de sete, uma para o café de quarenta e dois — é impossível. Para isso existem os colchetes:
+<code>app/produtos/[id]/page.jsx</code>. Uma pasta entre colchetes é um <strong>segmento dinâmico</strong>:
+ela ocupa o lugar de qualquer valor, e o nome dentro dos colchetes é o nome do parâmetro que o componente
+recebe.</p>
+<p>Na tabela de rotas, a linha dessa página troca de símbolo: em vez do <code>○</code> das páginas estáticas,
+aparece o <code>ƒ</code>, porque o HTML não pode ser montado uma vez só — ele depende do endereço. <code>/produtos/7</code> mostra o produto 7,
+<code>/produtos/42</code> mostra o 42, e a mesma pasta atende os dois. O componente lê o valor com
+<code>params</code> e desenha o que precisa. Enquanto a pasta se chamar <code>id</code>, sem colchetes, o
+endereço é literalmente <code>/produtos/id</code> — e o código do produto não cabe em lugar nenhum.</p>
+
+<div class="trynext" data-goal="texto:ƒ /produtos/[id]">
+  <p class="try-task">A pasta da página de produto se chama <code>id</code>, então só existe o endereço
+  <code>/produtos/id</code>. Troque o nome da pasta por colchetes para qualquer código caber no endereço e
+  rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos&lt;/h1&gt;;
+}
+
+// app/produtos/id/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Produto {id}&lt;/h1&gt;
+      &lt;p&gt;Pão quentinho, feito hoje.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /produtos
+└ ○ /produtos/id
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos&lt;/h1&gt;;
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return (
+    &lt;main&gt;
+      &lt;h1&gt;Produto {id}&lt;/h1&gt;
+      &lt;p&gt;Pão quentinho, feito hoje.&lt;/p&gt;
+    &lt;/main&gt;
+  );
+}</pre>
+</div>
+
+<p>Depois da troca, a linha da tabela vira <code>ƒ /produtos/[id]</code>. O colchete não é enfeite: é o
+contrato de que aquela pasta aceita <em>qualquer</em> valor naquela posição. E existem variações úteis:
+<code>[...slug]</code> pega vários segmentos de uma vez (<code>/blog/2026/fevereiro/paes</code>, por
+exemplo), e <code>[[...slug]]</code> faz o mesmo, mas aceita também o endereço sem nada depois da barra.</p>
+
+<h2>8. Cada pasta pode ter o seu próprio layout</h2>
+<p>O layout raiz, <code>app/layout.jsx</code>, é o embrulho de todas as páginas: escreva o cabeçalho uma vez
+e ele aparece em todo lugar. Mas há um caso em que o embrulho precisa ser local. O catálogo da padaria tem
+seis páginas — a lista, o café, os pães, os doces, o produto e a busca — e todas precisam do mesmo menu
+lateral de categorias. Esse menu não deve aparecer na home nem no painel de pedidos.</p>
+<p>A resposta é um <code>layout.jsx</code> dentro da pasta: <code>app/produtos/layout.jsx</code>. Ele
+embrulha a página daquela pasta <strong>e todas as subpastas</strong>, e não aparece na tabela de rotas,
+porque layout não cria endereço: ele veste o endereço que já existe. O layout da pasta devolve uma
+<code>&lt;div&gt;</code> ou uma <code>&lt;section&gt;</code> normal e recebe <code>children</code> como
+qualquer layout; só o da raiz precisa devolver <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>.</p>
+<p>Esse é o desenho que quase todo projeto sério usa: um layout raiz com o cabeçalho e o rodapé, e layouts
+de área para menus específicos. O ganho não é só de escrita, é de navegação — o que está no layout não
+remonta quando você troca de página, então o menu não pisca nem perde o estado.</p>
+
+<div class="trynext" data-goal="texto:&lt;nav&gt;Catálogo da loja&lt;/nav&gt;" data-rota="/produtos">
+  <p class="try-task">O catálogo precisa do mesmo menu em todas as páginas de produtos. Crie o
+  <code>layout.jsx</code> dentro de <code>app/produtos</code>, com um <code>&lt;nav&gt;</code> escrito
+  “Catálogo da loja” em volta de <code>{children}</code>, e rode de novo. Esta caixa traz só o catálogo, para
+  o exemplo ficar curto.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;&lt;h1&gt;Produtos&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;&lt;header&gt;Padaria da Ana&lt;/header&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/layout.jsx
+export default function LayoutProdutos({ children }) {
+  return (
+    &lt;section&gt;
+      &lt;nav&gt;Catálogo da loja&lt;/nav&gt;
+      {children}
+    &lt;/section&gt;
+  );
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Produtos&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>O HTML de saída mostra o encaixe: primeiro o <code>&lt;header&gt;</code> do layout raiz, depois o
+<code>&lt;section&gt;</code> com o <code>&lt;nav&gt;</code> do layout da pasta, e só então o
+<code>&lt;h1&gt;</code> da página. Se amanhã a Ana criar <code>app/produtos/cafe/page.jsx</code>, o menu
+aparece lá também, sem uma linha a mais, porque a subpasta herda os layouts das pastas acima.</p>
+
+<h2>9. O que fica fora de <code>app</code></h2>
+<p>Nem tudo é rota. A pasta <code>public</code> existe para os arquivos que precisam ser baixados do jeito
+que são: imagens, o favicon, o <code>robots.txt</code>, um PDF de cardápio. O que está nela é servido a
+partir da raiz, sem o nome da pasta no endereço: <code>public/logo.png</code> responde em
+<code>/logo.png</code>, e <code>public/fotos/pao.jpg</code> responde em <code>/fotos/pao.jpg</code>. Não
+precisa de <code>page.jsx</code>, não passa pelo React e não aparece na tabela de rotas.</p>
+<p>As outras pastas do projeto são <strong>convenção</strong>, não regra do Next. Muita gente cria
+<code>components</code> para os componentes reutilizáveis, <code>lib</code> para funções de apoio e
+<code>data</code> para os dados falsos do começo. O Next ignora essas pastas: o que importa é o caminho que
+você escreve no <code>import</code>. Se <code>app/produtos/page.jsx</code> importa
+<code>../../components/cartao.jsx</code>, o componente aparece na página; se ninguém importa, ele não
+existe para o site.</p>
+<p>Duas pastas merecem um parágrafo de aviso. <code>node_modules</code> e <code>.next</code> são geradas e
+regeneradas: editar arquivo ali é perder tempo, e apagar é rotina de conserto. E os arquivos de ambiente,
+como <code>.env.local</code>, guardam senhas e chaves; eles ficam na raiz do projeto, nunca em
+<code>app</code>, e nunca vão para o Git — o <code>.gitignore</code> que o <code>create-next-app</code>
+deixa pronto já cuida disso.</p>
+<p>Uma última confusão comum: colocar um <code>page.jsx</code> em <code>components</code> e esperar que ele
+apareça no site. Não aparece. Endereço só nasce dentro de <code>app</code>; o resto do projeto é biblioteca
+particular, e é assim que deve ser.</p>
+
+<h2>10. Os erros de pasta da primeira semana</h2>
+<p>Quase todo “não aparece nada” é um erro de lugar, não de código. E quase todos se diagnosticam do mesmo
+jeito: olhe a árvore de pastas, depois olhe a tabela de rotas. Se o endereço que você digitou não está na
+tabela, o problema é de pasta ou de nome de arquivo — não vale a pena mexer no componente.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O arquivo ficou fora da pasta <code>app</code></p>
+<p>A Ana criou <code>pagina.jsx</code> na raiz do projeto, ao lado do <code>package.json</code>, e escreveu
+mil linhas. Nada aconteceu. O Next só lê <code>app</code>: um arquivo na raiz é invisível para o roteador.
+O conserto é mover o arquivo para dentro de <code>app</code>, com o nome <code>page.jsx</code>.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A pasta tem maiúscula, acento ou espaço</p>
+<p><code>app/Produtos</code> cria o endereço <code>/Produtos</code>; para o servidor Linux,
+<code>/Produtos</code> e <code>/produtos</code> são endereços diferentes, e quem digitar o minúsculo cai num
+404. <code>app/café</code> obriga o navegador a codificar o acento, e <code>app/nossos produtos</code> vira
+<code>/nossos%20produtos</code>. O conserto é renomear para minúsculas, sem acento e
+com hífen: <code>produtos</code>, <code>cafe</code>, <code>nossos-produtos</code>.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A pasta <code>app</code> foi criada duas vezes</p>
+<p>O caminho ficou <code>app/app/produtos/page.jsx</code>, e a rota nasceu como
+<code>/app/produtos</code>. A tabela de rotas mostra o endereço com o prefixo estranho e denuncia o erro na
+hora. O conserto é subir um nível: a pasta <code>app</code> tem de ficar na raiz do projeto, ao lado do
+<code>package.json</code>.</p>
+</div>
+
+<p>Depois de renomear uma pasta, o servidor de desenvolvimento pode continuar servindo o endereço antigo por
+alguns segundos, porque ele guarda o resultado compilado em <code>.next</code>. Se a mudança teimar em não
+aparecer, pare o servidor com <code>Ctrl+C</code>, apague a pasta <code>.next</code> e rode
+<code>npm run dev</code> de novo. E, quando o terminal mostrar um erro em vez de uma página, leia a primeira
+linha: ela costuma dizer o caminho do arquivo e o nome reservado que faltou.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o caminho das pastas</p>
+<div class="ex-code">// quero a página do café em /produtos/cafe
+
+app/<input data-answer="produtos">/<input data-answer="cafe">/<input data-answer="page.jsx">
+
+// quero o endereço do grupo que NÃO aparece na URL
+
+app/<input data-answer="(loja)">/produtos/page.jsx
+
+// quero qualquer código de produto em /produtos/7
+
+app/produtos/<input data-answer="[id]">/page.jsx</div>
+<p class="ex-dica">Dica: o endereço é o caminho das pastas dentro de <code>app</code>; o único arquivo que
+abre a porta é <code>page.jsx</code>. Parênteses somem do endereço, colchetes viram um valor qualquer.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Onde você cria a página do endereço <code>/produtos/cafe</code>?</p>
+<label><input type="radio" name="q1"> em <code>app/produtos-cafe/page.jsx</code></label>
+<label><input type="radio" name="q1"> em <code>app/produtos/cafe/page.jsx</code></label>
+<label><input type="radio" name="q1"> em <code>app/page.jsx</code>, com um parâmetro</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. A pasta se chama <code>(loja)</code> e dentro dela está
+<code>produtos/page.jsx</code>. Qual endereço nasce?</p>
+<label><input type="radio" name="q2"> <code>/(loja)/produtos</code></label>
+<label><input type="radio" name="q2"> <code>/loja/produtos</code></label>
+<label><input type="radio" name="q2"> <code>/produtos</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Você criou <code>app/produtos/pagina.jsx</code> com o
+conteúdo certo e o endereço <code>/produtos</code> não existe. Por quê?</p>
+<label><input type="radio" name="q3"> o nome reservado é <code>page.jsx</code>, não <code>pagina.jsx</code></label>
+<label><input type="radio" name="q3"> falta reiniciar o servidor de desenvolvimento</label>
+<label><input type="radio" name="q3"> o arquivo precisa ficar na raiz do projeto</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O projeto tem duas metades: o que você escreve e o que a máquina escreve. <code>node_modules</code> e
+<code>.next</code> são da máquina, nascem de novo e não se editam. O mapa do site é a pasta
+<code>app</code>: o caminho das pastas dentro dela é o caminho do endereço, e cada pasta só vira rota quando
+tem um <code>page.jsx</code> — o nome do arquivo é sempre o mesmo, o que muda é o nome da pasta. Subpasta
+desce um andar: <code>app/produtos/cafe/page.jsx</code> responde em <code>/produtos/cafe</code>. Parênteses
+agrupam sem entrar na URL, e <code>app/(loja)/produtos/page.jsx</code> responde em <code>/produtos</code>.
+Colchetes abrem um buraco no endereço, e <code>app/produtos/[id]/page.jsx</code> atende qualquer código, com
+o símbolo <code>ƒ</code> na tabela. Cada pasta pode ter o seu <code>layout.jsx</code>, que veste a pasta e as
+subpastas e não cria endereço. Fora de <code>app</code>, a pasta <code>public</code> entrega arquivos na
+raiz e as pastas como <code>components</code> e <code>lib</code> são só organização. E, quando algo não
+aparece, a tabela de rotas é o primeiro lugar para olhar. Na próxima aula essas pastas ganham vida: você
+escreve a primeira página e vê o endereço responder.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

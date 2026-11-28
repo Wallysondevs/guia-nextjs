@@ -1,115 +1,110 @@
-# CONTRIBUINDO — Guia PostgreSQL
+# CONTRIBUINDO — o contrato do Guia Next.js
 
-Este arquivo é o contrato. Se a sua página cumprir o que está aqui, os testadores passam; se passar nos
-testadores, ela entra no guia.
+Você vai escrever **uma aula** (ou algumas) deste guia. O testador cobra o contrato abaixo; nada aqui é
+sugestão. Antes de escrever, **leia `primeira-pagina.html` inteiro** — é a página modelo aprovada.
 
-## 1. Toda página é uma aula (ou projeto, ou referência)
+## 1. O que é uma aula
 
-Arquivo `.html` **na raiz** do repositório, com o nome exato que está na `NIVEIS` (`assets/site.js`).
+- Público: quem **nunca programou**. Tom de escola (W3Schools), em **pt-BR**.
+- O cenário é sempre a **padaria da Ana** (`ana@notebook`, `/home/ana`, `loja.test`, `192.0.2.10`).
+- **2.800 a 4.000 palavras visíveis** por página. Abaixo de 2.500 o testador reprova.
+- Cada página é uma lição completa: problema → anatomia → exemplos → erros comuns → exercício → resumo.
 
-| item | aula | projeto (`projeto-*`) | referência (`ref-*`) |
-|---|---|---|---|
-| `<h2>` de conteúdo | 10, numerados `1.` … `10.` | 9 | 8 |
-| `<h2>Resumo</h2>` | 1 (depois do exercício) | 1 | 1 |
-| `dl.anatomy` | 1 | 2 | 1 |
-| `pre.term` | 2 | 3 | 2 |
-| `div.cenario` | 3 | 3 | **0** |
-| `table.ref` (dentro de `.table-wrap`) | 2 | 3 | 4 |
-| `div.mc` (`data-answer`) | 3 | 3 | **0** |
-| `div.exercise` | 1 | 1 | **0** |
-| `div.pager` | 2 (começo e fim) | 2 | 2 |
-| `div.trypg` | 3 | 3 | 2 |
-| `div.note` | 1 ("Você vai aprender") | 1 | 1 |
-| palavras visíveis | 2.800 a 4.000 | 2.800 a 4.000 | 2.800 a 4.000 |
-
-Além disso: `<!doctype html>`, `lang="pt-BR"`, `<title>` terminando em ` | Guia PostgreSQL`,
-`<meta name="description">` de 100 a 180 caracteres, favicon `data:,`, `assets/style.css`, o script do
-tema no `<head>`, `.layout > nav.sidebar#sidebar + main.main > .content` e `assets/site.js` antes de
-`</body>` (não carregue `assets/pgsim.js` à mão: o `site.js` faz isso quando a página tem `.trypg`).
-
-O modelo aprovado é **`primeiro-psql.html`**: copie a estrutura, o tom e a profundidade dele.
-
-## 2. A caixa que roda o SQL
+## 2. Estrutura obrigatória (o testador confere item por item)
 
 ```html
-<div class="trypg" data-goal="conta:select * from produtos=2;;texto:INSERT 0 1">
-  <p class="try-task">Cadastre o pão de queijo e confira que agora são cinco produtos.</p>
-  <pre class="sql">insert into produtos (nome, categoria, preco, estoque)
-values ('Pão de queijo', 'padaria', 4.50, 30);</pre>
-  <pre class="out">
+<!doctype html><html lang="pt-BR"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Título da Aula | Guia Next.js</title>   <!-- TEM DE terminar em "| Guia Next.js" -->
+  <meta name="description" content="uma frase">
+  <link rel="icon" href="data:,"><link rel="stylesheet" href="assets/style.css">
+  <script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head><body><div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main"><div class="content">
+<div class="pager"></div>          <!-- o PRIMEIRO de dois -->
+  <h1>Título <span class="hl">com uma palavra destacada</span></h1>
+  <p class="intro">parágrafo de abertura</p>
+  <div class="note"><strong>Você vai aprender</strong><ul><li>…</li></ul></div>
+  <h2>1. …</h2> … <h2>10. …</h2>
+  <h2>Resumo</h2>
+<div class="pager"></div>          <!-- o SEGUNDO -->
+</div></main></div>
+<script src="assets/site.js"></script></body></html>
+```
+
+Contagem para **aula**: 10 `<h2>` de conteúdo **+** `<h2>Resumo</h2>`; 1 `dl.anatomy`; 2 `pre.term`;
+3 `div.cenario`; 2 `table.ref` (cada um dentro de `.table-wrap`); 3 `div.mc`; 1 `div.exercise`;
+3 caixas `.trynext` (o mínimo; 4 é aceito); 1 `div.note` com “Você vai aprender”.
+
+Estruturas prontas — copie de `primeira-pagina.html`:
+`dl.anatomy` (`<dt>`/`<dd>`), `pre.term` (saída de terminal, **sem** escapar), `div.cenario`
+(`p.cen-titulo` + `p`), `table.ref` (dentro de `div.table-wrap`), `div.mc` (`data-answer="2"` e
+`p.mc-q` + 3 `label` com `input type=radio`), `div.exercise` (`p.ex-titulo`, `div.ex-code` com
+`<input data-answer="…">`, `p.ex-dica`).
+
+## 3. A caixa `.trynext` — o coração da página
+
+```html
+<div class="trynext" data-goal="texto:Bem-vindo à padaria" data-rota="/">
+  <p class="try-task">O que o aluno deve fazer, em uma ou duas frases.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+(saída — o `--fix` grava isso para você; deixe como está)
 </pre>
-  <pre class="solucao">insert into produtos (nome, categoria, preco, estoque)
-values ('Pão de queijo', 'padaria', 4.50, 30);</pre>
+<pre class="solucao">…mesma árvore, agora cumprindo a meta…</pre>
 </div>
 ```
 
-- `pre.sql` — **o editor** (o leitor edita e clica em Rodar). Escapar `<`, `>` e `&`.
-- `pre.out` — **não escreva à mão**: `node tools/verificar-saidas.js --fix pagina.html` grava o que o
-  motor devolve.
-- `pre.solucao` — o código que cumpre a meta. É o que o botão "Ver solução" carrega.
-- `data-goal` — a meta (tabela abaixo). O **código inicial tem de falhar** e a **solução tem de
-  cumprir** a meta.
-- `data-seed="vazio"` — começa com o banco sem tabelas (padrão: `loja`, o banco da padaria já semeado).
-  Use quando a aula constrói o esquema do zero.
+Regras que o testador cobra:
 
-O banco padrão (`loja`) já vem com `clientes`, `produtos`, `pedidos` e `itens_pedido` e algumas linhas —
-é o mesmo em todas as páginas, e cada Rodar começa do zero (nada vaza de uma caixa para outra).
+1. O `pre.jsx` é uma **árvore de arquivos**: cada arquivo começa com o caminho na primeira linha, em
+   comentário (`// app/page.jsx`). Só caminhos dentro de `app/`.
+2. **O código inicial tem de FALHAR a meta e a `pre.solucao` tem de CUMPRIR.** Missão que o inicial já
+   cumpre é reprovada (“a missão não pede nada”).
+3. `data-goal` usa passos separados por `;;`, só estes quatro:
+   - `texto:<trecho da saída>` — a saída inclui a tabela de rotas e o HTML
+   - `html:<trecho do HTML gerado>` — ex.: `html:<li>Café</li>`
+   - `rota:</caminho>` — rota que tem de aparecer na tabela (padrão, ex.: `rota:/produtos/[id]`)
+   - `erro:<trecho da mensagem>` — mensagem de erro do Next
+4. `data-rota` é a URL que a caixa abre (padrão `/`). Use rota concreta para testar `[id]`
+   (`data-rota="/produtos/7"`).
+5. `export default` é obrigatório em `page.jsx` e `layout.jsx`; o layout raiz precisa de
+   `<html>` e `<body>`.
+6. Tudo dentro de `<pre>` (menos `pre.term` e `pre.out`) tem de estar escapado: `&lt;` `&gt;` `&amp;`.
 
-### A meta (`data-goal`)
-
-Passos separados por `;;`, na ordem. Todos precisam passar. Cada passo é conferido **rodando SQL no
-próprio banco**, depois do script do leitor.
-
-| passo | exemplo | confere |
-|---|---|---|
-| `texto:` | `texto:INSERT 0 1` | a saída contém o trecho |
-| `erro:` | `erro:violates unique constraint` | a saída tem `ERROR` e a mensagem |
-| `conta:` | `conta:select * from produtos where categoria = 'padaria'=2` | quantas linhas a consulta devolve |
-| `valor:` | `valor:select count(*) from produtos=5` | o valor da primeira coluna da primeira linha |
-| `existe:` | `existe:tabela:produtos`, `existe:coluna:produtos.preco`, `existe:indice:produtos_preco_idx`, `existe:constraint:produtos_pkey`, `existe:funcao:total_pedido`, `existe:view:vendas_do_dia` | o objeto existe no banco |
-
-Regra de ouro: **a meta descreve o estado consertado**. A caixa começa quebrada (o `where` que não casa,
-o tipo errado, o `join` que multiplica linhas) e o leitor arruma até a meta passar.
-
-### Limites do motor (diga isso na aula quando for o caso)
-
-O motor é o **PostgreSQL 19 de verdade** (PGlite, wasm). Ainda assim:
-
-- Não há servidor de rede: `psql -h`, `pg_hba.conf`, replicação, `pg_dump` de verdade e conexões de fora
-  **não** rodam. Fale deles como conceito e, quando precisar de saída, use `pre.term` dizendo que é
-  transcrição de um servidor real.
-- Extensões (`pg_stat_statements`, `postgis`…) não estão carregadas; `create extension` funciona só para
-  as que vêm no pacote.
-- `explain analyze` mostra o plano, mas o tempo é do wasm — não prometa número de produção.
-- O painel baixa ~16 MB na primeira vez que o leitor clica em Rodar (fica no cache). Diga isso na aula 1
-  e não repita em todas.
-- `\d`, `\dt`, `\dn`, `\l` funcionam; outros metacomandos do psql (`\copy`, `\watch`, `\e`) não.
-
-## 3. Estilo de escrita
-
-- A **Ana** é a dona da padaria; o banco `loja` é o fio condutor de todas as aulas.
-- Ideia antes do código: analogia longa (2–3 parágrafos), depois o SQL, depois a resposta real.
-- Toda saída mostrada tem de ser **real**: ou veio do motor (caixa), ou é transcrição identificada.
-- `pre.term` é texto cru: **nunca** use `<` dentro (use `&lt;` se precisar do caractere).
-- `pre.file` (`data-file="esquema.sql"`) para arquivo grande que não é editável na caixa.
-- Erros reais traduzidos: mostre a frase em inglês e diga o que fazer.
-- Nada de "TODO", "PREENCHER", "lorem".
-
-## 4. Privacidade
-
-Só `ana@notebook`, `/home/ana`, `America/Sao_Paulo`, `loja.test` e `192.0.2.10` (documentação).
-Nunca: nome real, `/home/<outra-pessoa>`, IP de VPS, MAC, SSID, hostname de nuvem.
-
-## 5. O ciclo de trabalho (por página)
+## 4. O ciclo, por página (rode sempre os três)
 
 ```bash
-export PATH=/home/wallyson/.local/node22/bin:$PATH
-cd /home/wallyson/guia-postgresql-novo
-node tools/pg.js pagina.html                 # roda as caixas e mostra o painel
-node tools/testar-missoes.js pagina.html     # contrato + metas (0 FALHA é o alvo)
-node tools/verificar-saidas.js --fix pagina.html
-node tools/verificar-saidas.js -q pagina.html
-node tools/testar-navegador.js pagina.html   # cliques, 375 px, console
+cd ~/guia-nextjs-novo
+export NODE_OPTIONS=--max-old-space-size=900
+
+node tools/testar-missoes.js pagina.html      # contrato + metas → tem de dar 0 FALHA
+node tools/verificar-saidas.js --fix pagina.html   # grava a saída real nos pre.out
+node tools/verificar-saidas.js -q pagina.html      # confere que ficou estável
+node tools/testar-navegador.js pagina.html         # cliques, 375 px, console
 ```
 
-Não mexa em `assets/`, `tools/`, `index.html` nem em páginas de outros autores. **Nunca** use git.
+Para ver o que o motor responde sem abrir navegador:
+
+```bash
+node tools/next.js pagina.html                 # tabela de rotas + HTML de cada caixa
+node tools/next.js --codigo tmp/arvore.txt --rota /produtos/7 --meta "texto:Produto 7"
+```
+
+## 5. Proibido
+
+- Mexer em `assets/`, `tools/`, `index.html`, `primeira-pagina.html` ou na página de outro autor.
+- Usar `git` (quem commita é quem coordena).
+- Inventar nome de máquina, IP, usuário ou caminho fora dos do cenário (`ana@notebook`, `/home/ana`).
+- Deixar processo rodando: `testar-navegador` abre um Chromium e o fecha sozinho; não deixe nada em
+  segundo plano.
+- Placeholder de rascunho (`TODO`, `lorem`, `…a preencher`): o testador reprova.

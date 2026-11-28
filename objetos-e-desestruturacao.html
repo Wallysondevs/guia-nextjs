@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Objetos e desestruturação | Guia Next.js</title>
+<meta name="description" content="Objetos no JavaScript do zero: a ficha do produto da padaria, chaves e valores, desestruturação de objetos e de listas, valores padrão e os erros mais comuns no Next.js.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Objetos e <span class="hl">desestruturação</span></h1>
+<p class="intro">A Ana já sabe guardar um dado numa variável: uma para o nome do pão, outra para o preço,
+outra para o estoque. Funciona até a padaria crescer. No dia em que o catálogo tem dez produtos, dez
+variáveis por produto viram uma bagunça que ninguém consegue ler. Nesta aula ela junta os dados de uma
+coisa só dentro de um <strong>objeto</strong> — a ficha do produto — e aprende a abrir essa ficha com uma
+linha curta chamada <strong>desestruturação</strong>, o gesto que aparece em quase todo arquivo de Next.js
+que você vai ler daqui para a frente. É a aula que transforma variáveis soltas em dados organizados.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um objeto e por que ele junta dados que descrevem a mesma coisa.</li>
+  <li>Como ler e escrever valores com ponto e com colchetes.</li>
+  <li>A anatomia de um objeto: chaves, valores, vírgulas e aspas.</li>
+  <li>Como desestruturar um objeto em uma linha, renomeando campos e dando valores padrão.</li>
+  <li>Como desestruturar listas com colchetes e com o <code>...resto</code>.</li>
+  <li>Onde a desestruturação aparece no Next.js: nas props, no <code>params</code> e no <code>style</code>.</li>
+</ul>
+</div>
+
+<h2>1. Um objeto é uma ficha com etiquetas</h2>
+<p>Pense na ficha de papel que fica atrás do balcão da padaria. Ela tem campos impressos: nome do produto,
+preço, quantidade em estoque, fornecedor. Tudo o que descreve aquele pão está no mesmo lugar, e não
+espalhado em gavetas diferentes. Um <strong>objeto</strong> em JavaScript é exatamente isso: um valor que
+guarda vários valores juntos, cada um com um nome. Em vez de dez variáveis soltas para descrever o pão
+francês, você tem uma variável só, com todos os campos dentro.</p>
+<p>A escrita é direta. Veja a ficha do pão francês:</p>
+<p><code>const produto = { nome: "Pão francês", preco: 0.75, estoque: 40 };</code></p>
+<p>Leia da esquerda para a direita. <code>const produto</code> cria uma variável chamada
+<code>produto</code>. O sinal <code>=</code> diz que ela recebe o que vem depois. O par de chaves
+<code>{ }</code> é o objeto. Dentro dele vêm os <strong>pares</strong>: cada par tem uma
+<strong>chave</strong> (o nome do campo, como <code>nome</code>) e um <strong>valor</strong>
+(<code>"Pão francês"</code>). Chave e valor são separados por dois-pontos; os pares, por vírgula. Não
+existe ponto e vírgula dentro do objeto: o do fim pertence à declaração.</p>
+<p>As aspas nas chaves são opcionais quando o nome é uma palavra simples, sem espaço e sem hífen. Por isso
+<code>nome</code> e <code>preco</code> aparecem nus, e <code>"pão de queijo"</code> precisa de aspas. Já as
+aspas nos valores de texto são sempre obrigatórias: <code>"Pão francês"</code> é texto; <code>0.75</code>
+e <code>40</code> são números. Se você escrever <code>"0.75"</code>, o valor vira texto e a soma deixa de
+funcionar como você espera.</p>
+<p>A diferença entre objeto e lista fica clara na padaria: o catálogo é uma lista, e você fala com ela por
+posição, o primeiro, o segundo; cada produto é um objeto, e você fala com ele pela etiqueta, o preço, o
+estoque. As duas formas aparecem juntas o tempo todo. E no Next.js você não vai só criar objetos: vai
+<em>receber</em> objetos. As props de um componente são um objeto, o <code>params</code> de uma rota é um
+objeto, o <code>style</code> do JSX é um objeto. Vale entender a ficha antes de chegar na porta onde ela é
+entregue.</p>
+
+<h2>2. Chaves, valores e dois jeitos de ler</h2>
+<p>Para pegar um valor de dentro do objeto existe o caminho mais curto, com ponto. Escreva o nome da
+variável, um ponto e o nome da chave: <code>produto.nome</code> devolve <code>"Pão francês"</code>;
+<code>produto.preco</code> devolve <code>0.75</code>. Esse ponto é o mesmo que você já viu em
+<code>console.log</code>: ele significa “pegue esta parte de dentro”.</p>
+<p>Existe um segundo caminho, com colchetes e a chave entre aspas: <code>produto["nome"]</code>. O
+resultado é idêntico. A diferença aparece quando a chave é escolhida na hora, por uma variável. Se
+<code>const campo = "preco"</code>, então <code>produto[campo]</code> devolve <code>0.75</code> — e
+<code>produto.campo</code> devolveria <code>undefined</code>, porque estaria procurando uma chave chamada
+literalmente “campo”. Regra de bolso: ponto para chave fixa e conhecida; colchetes para chave que vem de
+uma variável ou que tem espaço e hífen no nome.</p>
+<p>Chave que não existe não quebra nada: devolve <code>undefined</code>, que é o valor do “não tem”. Isso é
+ao mesmo tempo uma proteção e uma armadilha. Proteção porque ler <code>produto.cor</code> num produto que
+não tem cor não derruba o site. Armadilha porque um erro de digitação também devolve
+<code>undefined</code> em silêncio: escrever <code>produto.preço</code> com cedilha, num objeto que tem
+<code>preco</code> sem cedilha, dá <code>undefined</code> e a tela mostra um espaço vazio, sem mensagem
+vermelha no terminal. Se um campo aparece vazio na página, a primeira suspeita é o nome da chave.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Você escreve</th><th>O que acontece</th><th>Resultado no objeto do pão</th></tr></thead>
+<tbody>
+<tr><td><code>produto.nome</code></td><td>lê a chave fixa <code>nome</code></td><td><code>"Pão francês"</code></td></tr>
+<tr><td><code>produto["preco"]</code></td><td>lê a mesma chave com colchetes</td><td><code>0.75</code></td></tr>
+<tr><td><code>produto["pre" + "co"]</code></td><td>monta o nome da chave antes de ler</td><td><code>0.75</code></td></tr>
+<tr><td><code>produto.desconto</code></td><td>chave que não existe</td><td><code>undefined</code></td></tr>
+<tr><td><code>produto.estoque = 40</code></td><td>escreve: a chave nasce se não existir</td><td><code>40</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Ler é metade. A outra metade é escrever: <code>produto.estoque = 40;</code> guarda 40 na chave
+<code>estoque</code>, mesmo que ela não existisse antes. É assim que a Ana atualiza o estoque depois de uma
+fornada. Existe também <code>delete produto.desconto</code>, mas quase sempre é melhor criar um objeto novo
+do que mutilar o que já existe.</p>
+
+<h2>3. A anatomia de um objeto</h2>
+<p>Antes de desestruturar, vale olhar as peças separadas. O objeto abaixo é o mesmo da seção anterior,
+escrito em várias linhas para facilitar a leitura — o JavaScript não se importa com a quebra de linha
+dentro das chaves, só com as vírgulas.</p>
+<dl class="anatomy">
+<dt>const produto</dt>
+<dd>A variável que vai segurar a ficha. O nome é escolha sua; <code>produto</code> descreve bem o conteúdo.</dd>
+<dt>=</dt>
+<dd>O sinal de “recebe”. Do lado direito está o valor que será guardado.</dd>
+<dt>{ }</dt>
+<dd>As chaves delimitam o objeto. Tudo que está entre elas é um par chave-valor.</dd>
+<dt>nome: "Pão francês"</dt>
+<dd>Um par: a chave à esquerda dos dois-pontos, o valor à direita. Chave de texto simples dispensa aspas.</dd>
+<dt>,</dt>
+<dd>A vírgula separa um par do próximo. Sem ela, o JavaScript junta tudo e reclama de sintaxe.</dd>
+</dl>
+<p>Com o objeto pronto, o terminal é o melhor laboratório. Abra o <code>node</code> sem nenhum argumento e
+você entra no REPL: um ambiente que lê uma linha, executa e mostra o resultado na hora.</p>
+<pre class="term">$ node
+Welcome to Node.js v22.11.0.
+Type ".help" for more information.
+> const produto = { nome: "Pão francês", preco: 0.75 };
+undefined
+> produto.nome
+'Pão francês'
+> produto.preco
+0.75
+> produto.desconto
+undefined
+> const { preco } = produto
+undefined
+> preco
+0.75
+> Object.keys(produto)
+[ 'nome', 'preco' ]
+</pre>
+<p>Leia as respostas com calma, porque elas explicam o comportamento da linguagem. A linha
+<code>undefined</code> depois de uma declaração com <code>const</code> não é erro: é o REPL avisando que uma
+declaração não produz valor para mostrar. As aspas simples em volta de <code>'Pão francês'</code> aparecem
+porque o REPL marca assim o que é texto; <code>0.75</code> sai sem aspas porque é número. E
+<code>produto.desconto</code> devolve <code>undefined</code> porque essa chave não existe.</p>
+
+<h2>4. Desestruturar é abrir a ficha na mão</h2>
+<p>Sem desestruturação, pegar dois campos do produto exige duas linhas e repete o nome do objeto duas
+vezes: <code>const nome = produto.nome;</code> e <code>const preco = produto.preco;</code>. Funciona, mas
+quem lê precisa comparar as duas frases para perceber que elas falam do mesmo objeto. A desestruturação
+faz o mesmo trabalho numa linha só:</p>
+<p><code>const { nome, preco } = produto;</code></p>
+<p>Leia ao contrário do que o olho sugere. O sinal <code>=</code> continua significando “recebe”. Do lado
+direito está o objeto de onde os dados vêm; do lado esquerdo, entre chaves, estão os nomes que você quer
+tirar dele. Cada nome precisa ser <em>igual</em> ao nome de uma chave. Não é o nome que você inventa: é a
+etiqueta que está colada na ficha. O resultado são duas variáveis comuns, <code>nome</code> e
+<code>preco</code>, que você usa no resto do arquivo como qualquer outra.</p>
+<p>A ordem não importa: <code>const { preco, nome } = produto;</code> cria as mesmas duas variáveis. O que
+importa é o nome bater com a chave. Se você pedir uma chave que não existe, a variável nasce
+<code>undefined</code>, de novo sem erro. E há uma exigência de tempo: o objeto precisa existir na linha
+de cima. Escrever <code>const { nome } = produto;</code> antes de declarar <code>produto</code> derruba o
+arquivo com um erro de “acessar antes da inicialização”.</p>
+<p>As chaves do lado esquerdo formam o que se chama de <strong>padrão</strong> de desestruturação, e o objeto
+da direita é o <strong>alvo</strong>. Você vai ver essas palavras em mensagens de erro e em documentação. O
+gesto é sempre o mesmo: nomes à esquerda, objeto à direita, nomes iguais às chaves.</p>
+<p>Hora de praticar. A caixa abaixo tem o cartão do produto montado no <code>page.jsx</code> e um problema
+bem pequeno: ele mostra só o nome. Sua missão é desestruturar e mostrar o preço também.</p>
+
+<div class="trynext" data-goal="texto:R$ 0.75">
+  <p class="try-task">O cartão mostra só o nome do produto. Desestruture o objeto <code>produto</code>
+  para pegar <code>nome</code> e <code>preco</code> e mostre os dois no mesmo parágrafo: o nome, um traço e
+  <code>R$</code> seguido do preço com <code>toFixed(2)</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produto = { nome: "Pão francês", preco: 0.75 };
+
+export default function Home() {
+  return &lt;h1&gt;{produto.nome}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produto = { nome: "Pão francês", preco: 0.75 };
+
+export default function Home() {
+  const { nome, preco } = produto;
+  return &lt;p&gt;{nome} — R$ {preco.toFixed(2)}&lt;/p&gt;;
+}</pre>
+</div>
+
+<p>Repare no que mudou: o corpo do componente ganhou uma linha de desestruturação e o JSX passou a usar duas
+variáveis simples. O <code>toFixed(2)</code> fixa duas casas decimais — <code>0.75</code> vira
+<code>"0.75"</code>. O ponto é o separador decimal do JavaScript; a vírgula é convenção do português, e a
+troca por “R$ 0,75” fica para uma função de formatação.</p>
+
+<h2>5. Objetos dentro de objetos</h2>
+<p>Até agora a ficha era plana. Na vida real, um pedido tem um cliente, e o cliente tem nome e telefone.
+Isso se escreve aninhando um objeto dentro do outro: <code>{ cliente: { nome: "Ana" }, total: 12.5 }</code>.
+A chave <code>cliente</code> guarda um objeto inteiro, não um texto. Para chegar ao nome, o caminho tem dois
+degraus: <code>pedido.cliente.nome</code>. Cada ponto desce um nível.</p>
+<p>Desestruturar aninhado é a mesma ideia, com chaves dentro de chaves:
+<code>const { cliente: { nome } } = pedido;</code>. Aqui os dois-pontos ganham um papel novo. Em
+<code>cliente: { nome }</code> você diz “pegue a chave <code>cliente</code> e, dentro dela, a chave
+<code>nome</code>”: está <em>descendo</em> um nível. Já <code>cliente: quem</code> pega a chave
+<code>cliente</code> e guarda na variável <code>quem</code>. O que vem depois dos dois-pontos decide:
+chaves significam “entre mais fundo”, um nome significa “chame assim”.</p>
+
+<div class="trynext" data-goal="texto:Telefone: não informado">
+  <p class="try-task">O pedido tem só o nome da cliente, e a linha do telefone sai vazia. Desestruture
+  <code>pedido</code> de uma vez: desça até <code>cliente</code>, renomeie <code>nome</code> para
+  <code>quem</code> e dê ao telefone o padrão <code>"não informado"</code>. Mostre o telefone na tela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const pedido = {
+  cliente: { nome: "Ana" },
+  total: 12.5
+};
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h2&gt;Pedido de {pedido.cliente.nome}&lt;/h2&gt;
+      &lt;p&gt;Telefone: {pedido.cliente.telefone}&lt;/p&gt;
+      &lt;p&gt;Total: R$ {pedido.total.toFixed(2)}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h2&gt;Pedido de Ana&lt;/h2&gt;&lt;p&gt;Telefone: &lt;/p&gt;&lt;p&gt;Total: R$ 12.50&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const pedido = {
+  cliente: { nome: "Ana" },
+  total: 12.5
+};
+
+export default function Home() {
+  const { cliente: { nome: quem, telefone = "não informado" }, total } = pedido;
+  return (
+    &lt;div&gt;
+      &lt;h2&gt;Pedido de {quem}&lt;/h2&gt;
+      &lt;p&gt;Telefone: {telefone}&lt;/p&gt;
+      &lt;p&gt;Total: R$ {total.toFixed(2)}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>A linha da desestruturação ficou longa, e não há problema: ela descreve numa frase tudo o que o componente
+precisa do pedido. Quebrar em duas linhas também funciona; o importante é que os nomes usados no JSX existam
+no escopo, senão o arquivo nem compila.</p>
+
+<div class="cenario">
+<p class="cen-titulo">TypeError: Cannot read properties of undefined (reading 'nome')</p>
+<p>Você escreveu <code>pedido.cliente.nome</code>, mas o pedido que chegou não tem a chave
+<code>cliente</code>. O primeiro ponto devolveu <code>undefined</code>, e o segundo tentou ler
+<code>.nome</code> de <code>undefined</code> — daí a frase “não é possível ler a propriedade nome de
+undefined”. O conserto é proteger o caminho com o ponto de interrogação:
+<code>pedido.cliente?.nome</code>, que devolve <code>undefined</code> em vez de explodir. Na
+desestruturação, o equivalente é dar um padrão ao nível que pode faltar:
+<code>const { cliente = {} } = pedido;</code>.</p>
+</div>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Starting...
+ ✓ Ready in 1.2s
+
+ GET / 500 in 87ms
+
+⨯ TypeError: Cannot read properties of undefined (reading 'nome')
+    at Home (app/page.jsx:9:31)
+</pre>
+<p>O <code>500</code> na linha do <code>GET</code> já avisa que a página respondeu com erro, e a última linha
+diz qual arquivo estourou. Ler o terminal antes de mexer no código economiza metade do tempo.</p>
+
+<h2>6. O valor padrão e as três coisas que ele não faz</h2>
+<p>O valor padrão é o recurso mais mal compreendido da desestruturação, e ele é curto:
+<code>const { telefone = "não informado" } = pedido.cliente;</code>. Leia como “pegue
+<code>telefone</code>; se não houver, use <code>"não informado"</code>”. O padrão entra <em>somente</em>
+quando o valor é <code>undefined</code>. Essa palavra é a chave de tudo.</p>
+<p>Primeira coisa que o padrão não faz: ele não substitui <code>null</code>. Se a chave existe e vale
+<code>null</code>, o padrão é ignorado e a variável recebe <code>null</code>. Para cobrir os dois casos
+existe o operador <code>??</code>, o “nulo coalescente”, usado depois da desestruturação:
+<code>const { telefone } = pedido.cliente; const contato = telefone ?? "não informado";</code>. Ele troca
+tanto <code>null</code> quanto <code>undefined</code>.</p>
+<p>Segunda coisa: texto vazio não é ausência. Se o formulário mandou <code>""</code>, a chave existe e o
+valor é uma string vazia perfeitamente válida, então o padrão não entra e a tela mostra um espaço em branco.
+Terceira: zero também não é ausência. Um produto com <code>preco: 0</code> — brinde, promoção, item de
+teste — mostra <code>0</code>, e não o padrão. Isso confunde muita gente que vem de outras linguagens, onde
+“vazio” e “zero” às vezes se misturam.</p>
+<div class="cenario">
+<p class="cen-titulo">O padrão não apareceu e a tela ficou em branco</p>
+<p>A Ana escreveu <code>const { fornecedor = "padaria" } = produto;</code> esperando ver “padaria” na tela,
+mas o banco mandou <code>fornecedor: ""</code>. A chave existe, o valor é texto vazio, então o padrão não
+foi usado. O conserto é tratar o vazio de propósito:
+<code>const { fornecedor } = produto; const nome = fornecedor ? fornecedor : "padaria";</code>. Regra
+prática: valor padrão serve para campo que pode não vir; texto vazio precisa de uma decisão sua.</p>
+</div>
+<p>Vale conhecer ainda o encadeamento opcional na leitura direta, porque ele evita metade dos erros desta
+aula: <code>produto.fornecedor?.toUpperCase()</code> só chama o método se o valor existir. Sem o
+<code>?</code>, chamar um método de <code>undefined</code> derruba a página com a mesma mensagem da seção
+anterior.</p>
+
+<h2>7. Listas também se desestruturam</h2>
+<p>Até aqui as chaves foram chaves de objeto. Com listas, o símbolo muda: colchetes dos dois lados da
+igualdade. <code>const cardapio = ["Pão francês", "Café", "Pão de queijo"];</code> e
+<code>const [primeiro, segundo] = cardapio;</code>. O primeiro nome recebe o item da posição zero, o
+segundo recebe o da posição um. Aqui a ordem <em>importa</em>, porque lista é ordem; objeto é etiqueta.</p>
+<p>Três detalhes cobrem quase todo o uso. Você pula posições com uma vírgula vazia:
+<code>const [, segundo] = cardapio;</code> pega só o café. Junta o resto com três pontos:
+<code>const [primeiro, ...resto] = cardapio;</code>. E pode desestruturar direto no parâmetro de uma função.
+Os três pontos, aqui, se chamam <em>rest</em> — “o resto” — e não se confundem com o spread, que faz o
+caminho contrário e espalha.</p>
+<p>Uma confusão frequente é trocar os símbolos. <code>const [nome, preco] = produto;</code> não dá erro num
+objeto, mas devolve <code>undefined</code> para os dois nomes, porque objeto não tem posição. O contrário
+também vale: <code>const { primeiro } = cardapio;</code> procura uma chave “primeiro” na lista e não acha.
+Se os valores vierem errados e sem mensagem, olhe o símbolo que você digitou.</p>
+
+<div class="trynext" data-goal="texto:Destaque: Pão francês">
+  <p class="try-task">A lista mostra os três itens, todos com o mesmo peso. Use a desestruturação com
+  colchetes para separar o primeiro item num destaque e o resto numa lista de sugestões, começando o
+  título com <code>Destaque:</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const cardapio = ["Pão francês", "Café", "Pão de queijo"];
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {cardapio.map((item) =&gt; &lt;li key={item}&gt;{item}&lt;/li&gt;)}
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês&lt;/li&gt;&lt;li&gt;Café&lt;/li&gt;&lt;li&gt;Pão de queijo&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const cardapio = ["Pão francês", "Café", "Pão de queijo"];
+const [destaque, ...resto] = cardapio;
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h2&gt;Destaque: {destaque}&lt;/h2&gt;
+      &lt;ul&gt;
+        {resto.map((item) =&gt; &lt;li key={item}&gt;{item}&lt;/li&gt;)}
+      &lt;/ul&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Repare que a <code>key</code> continuou no lugar. Ela é necessária em toda lista montada com
+<code>map</code>, e o nome do item serve aqui porque não se repete. Num catálogo de verdade, a chave seria o
+<code>id</code>.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Padrão</th><th>Serve para</th><th>Exemplo</th></tr></thead>
+<tbody>
+<tr><td><code>const { a, b } = obj</code></td><td>pegar duas chaves de um objeto</td><td><code>const { nome, preco } = produto</code></td></tr>
+<tr><td><code>const { a: x } = obj</code></td><td>pegar a chave <code>a</code> numa variável de outro nome</td><td><code>const { nome: titulo } = produto</code></td></tr>
+<tr><td><code>const { a = 1 } = obj</code></td><td>usar 1 quando o valor for <code>undefined</code></td><td><code>const { estoque = 0 } = produto</code></td></tr>
+<tr><td><code>const { a: { b } } = obj</code></td><td>descer um nível dentro de outro objeto</td><td><code>const { cliente: { nome } } = pedido</code></td></tr>
+<tr><td><code>const [x, y] = arr</code></td><td>pegar as duas primeiras posições de uma lista</td><td><code>const [primeiro, segundo] = cardapio</code></td></tr>
+<tr><td><code>const [x, ...resto] = arr</code></td><td>guardar o primeiro e o resto da lista</td><td><code>const [destaque, ...resto] = cardapio</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Guarde a tabela como referência de bolso: as quatro primeiras linhas são objetos, as duas últimas são
+listas.</p>
+
+<h2>8. Objetos e listas juntos: <code>Object.entries</code></h2>
+<p>O objeto sabe listar as próprias chaves. <code>Object.keys(precos)</code> devolve uma lista de nomes;
+<code>Object.values(precos)</code> devolve uma lista de valores; <code>Object.entries(precos)</code> devolve
+uma lista de pares, cada par sendo uma listinha de dois itens: a chave e o valor. Como cada par é uma
+lista, dá para desestruturar dentro do <code>map</code>: <code>Object.entries(precos).map(([nome, preco])
+=&gt; …)</code>. Os colchetes no parâmetro dizem “receba uma lista e quebre em duas variáveis”.</p>
+<p>Esse é o encontro das duas formas desta aula, e ele resolve um problema real da padaria: o preço muda toda
+semana, e escrever à mão uma linha de <code>&lt;li&gt;</code> por produto é pedir para esquecer de atualizar
+uma delas. Percorrendo as entradas, o JSX descreve a regra uma vez e a lista se monta sozinha.</p>
+<p>Sobre ordem: objeto não promete ordem. Na prática as chaves de texto saem na ordem em que foram escritas,
+mas não escreva código que dependa disso. Se a ordem importa — e numa lista de preços importa — guarde os
+produtos numa lista de verdade e use o objeto apenas para consultar pelo nome.</p>
+
+<div class="trynext" data-goal="texto:Café — R$ 2.50">
+  <p class="try-task">A tabela de preços tem três produtos, mas o <code>page.jsx</code> só escreveu um à
+  mão. Percorra <code>Object.entries(precos)</code>, desestruture cada par em <code>[nome, preco]</code> e
+  mostre todos no formato <code>nome — R$ 2.50</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const precos = {
+  "Pão francês": 0.75,
+  "Café": 2.5,
+  "Pão de queijo": 3
+};
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      &lt;li&gt;Pão francês — R$ 0.75&lt;/li&gt;
+    &lt;/ul&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;ul&gt;&lt;li&gt;Pão francês — R$ 0.75&lt;/li&gt;&lt;/ul&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const precos = {
+  "Pão francês": 0.75,
+  "Café": 2.5,
+  "Pão de queijo": 3
+};
+
+export default function Home() {
+  return (
+    &lt;ul&gt;
+      {Object.entries(precos).map(([nome, preco]) =&gt; (
+        &lt;li key={nome}&gt;{nome} — R$ {preco.toFixed(2)}&lt;/li&gt;
+      ))}
+    &lt;/ul&gt;
+  );
+}</pre>
+</div>
+
+<p>Aqui a desestruturação aparece duas vezes na mesma linha: <code>[nome, preco]</code> quebra o par que veio
+de <code>Object.entries</code>, e <code>key={nome}</code> usa a chave como identidade. Sem os colchetes, você
+teria de ler <code>par[0]</code> e <code>par[1]</code> — funciona, mas ninguém entende de primeira.</p>
+
+<div class="cenario">
+<p class="cen-titulo">Mudei o objeto e a tela continuou com o valor velho</p>
+<p>Desestruturar <em>copia</em> o valor para uma variável nova; não cria um atalho vivo. Se você escreveu
+<code>const { total } = pedido;</code> e depois <code>pedido.total = 20</code>, a variável
+<code>total</code> continua com 12.5. Para ver o novo valor, leia de novo. Com objetos e listas, o que se
+copia é a referência, e aí o cuidado é o contrário: mexer no objeto de dentro muda o de fora.</p>
+</div>
+
+<h2>9. Desestruturação nas props de um componente</h2>
+<p>Toda função de componente recebe um único argumento chamado <code>props</code>, e esse argumento é
+sempre um objeto. O React monta esse objeto juntando os atributos que você escreveu na etiqueta. Em
+<code>&lt;Cartao nome="Pão francês" preco={0.75} /&gt;</code>, o componente recebe
+<code>{ nome: "Pão francês", preco: 0.75 }</code>. É por isso que a desestruturação caiu tão bem nas
+props: ela é a forma natural de abrir o pacote que chegou.</p>
+<p>Sem desestruturar, o código fica assim: <code>function Cartao(props) { return &lt;p&gt;{props.nome}
+&lt;/p&gt;; }</code>. Com desestruturação no parâmetro, fica <code>function Cartao({ nome, preco }) { … }</code>.
+O corpo do componente não precisa mais do prefixo <code>props.</code> em cada linha. Renomear e dar padrão
+funcionam igual: <code>function Cartao({ nome: titulo, preco = 0 })</code>.</p>
+<p>O caso mais importante é o <code>children</code>. No <code>layout.jsx</code> você já escreveu
+<code>export default function RootLayout({ children })</code> sem pensar muito: essa linha desestrutura a
+prop <code>children</code> do objeto de props. O React coloca ali o que estiver entre as etiquetas de
+abertura e fechamento do componente. Um layout que quisesse também a prop <code>titulo</code> escreveria
+<code>{ children, titulo }</code> e as duas estariam disponíveis.</p>
+<p>Duas recomendações práticas. Primeira: desestruture só o que for usar; um componente que abre dez campos
+fica acoplado a dados de que talvez não precise. Segunda: prefira desestruturar no parâmetro quando o
+componente é curto, e numa linha dentro do corpo quando a prop pode chegar vazia.</p>
+
+<h2>10. Onde a desestruturação aparece no Next.js</h2>
+<p>Em rotas dinâmicas, o componente recebe <code>params</code> dentro das props. No App Router mais recente,
+<code>params</code> é uma promessa, então o componente é <code>async</code> e você espera antes de abrir:
+<code>export default async function Produto({ params }) { const { id } = await params; … }</code>. A
+assinatura desestrutura <code>params</code> das props; o <code>await</code> resolve a promessa; a segunda
+desestruturação tira o <code>id</code>. É a mesma operação repetida em dois níveis, e é assim que a rota
+<code>/produtos/7</code> sabe que precisa mostrar o produto 7.</p>
+<p>O mesmo vale para <code>searchParams</code>, que carrega a query string:
+<code>const { q } = await searchParams;</code> deixa <code>q</code> pronto para a busca. E vale para o
+<code>style</code>: no JSX, <code>style={{ color: "red" }}</code> passa um objeto, com chaves em formato de
+propriedade CSS — <code>backgroundColor</code>, sem hífen.</p>
+<p>Também aparece nos objetos de configuração. O <code>metadata</code> de uma página é um objeto com
+<code>title</code>, <code>description</code> e outros campos. Quando você encontrar
+<code>const { id } = await params</code> no topo de um arquivo, já sabe o que está acontecendo: alguém abriu
+o pacote para trabalhar apenas com a peça que interessa.</p>
+<p>Uma última dica de leitura de código. A desestruturação é sempre uma declaração do lado esquerdo de um
+<code>=</code>, com <code>{ }</code> ou <code>[ ]</code>. Chaves do lado direito de um <code>=</code> criam
+um objeto. Saber diferenciar os dois lados resolve a maioria dos erros de sintaxe de quem copia exemplos.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a desestruturação do pedido</p>
+<div class="ex-code">const pedido = { cliente: "Ana", total: 12.5 };
+
+const { cliente: <input data-answer="quem">, <input data-answer="total"> = 0 } = <input data-answer="pedido">;
+
+export default function Home() {
+  return &lt;p&gt;{quem} — R$ {total.toFixed(2)}&lt;/p&gt;;
+}</div>
+<p class="ex-dica">Dica: a primeira lacuna é o nome novo que a variável recebe; a segunda é o nome da chave,
+que o padrão <code>= 0</code> só substitui se o valor não existir; a terceira é o objeto de onde os dados
+saem.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. O que <code>const { preco } = produto;</code> faz?</p>
+<label><input type="radio" name="q1"> copia o objeto inteiro para uma variável chamada <code>preco</code></label>
+<label><input type="radio" name="q1"> cria uma variável <code>preco</code> com o valor da chave <code>preco</code></label>
+<label><input type="radio" name="q1"> apaga a chave <code>preco</code> de dentro do objeto</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. O objeto tem <code>total: 0</code>. Você escreveu
+<code>const { total = 9.9 } = pedido;</code>. Quanto vale <code>total</code>?</p>
+<label><input type="radio" name="q2"> 9.9, porque o padrão vale sempre</label>
+<label><input type="radio" name="q2"> <code>undefined</code>, porque zero é vazio</label>
+<label><input type="radio" name="q2"> 0, porque o padrão só entra quando o valor é <code>undefined</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que <code>const [primeiro, ...resto] = cardapio;</code>
+guarda em <code>resto</code>?</p>
+<label><input type="radio" name="q3"> uma lista com todos os itens menos o primeiro</label>
+<label><input type="radio" name="q3"> o último item da lista</label>
+<label><input type="radio" name="q3"> o tamanho da lista</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Um objeto junta dados que descrevem a mesma coisa: pares de chave e valor entre chaves, separados por
+vírgula. Você lê com ponto quando a chave é fixa e com colchetes quando ela vem de uma variável; chave que
+não existe devolve <code>undefined</code> sem quebrar a página. Desestruturar é abrir a ficha numa linha —
+<code>const { nome, preco } = produto</code> — com nomes iguais às chaves, ordem livre e a possibilidade de
+renomear com <code>nome: titulo</code>, descer um nível com <code>cliente: { nome }</code> e dar padrão com
+<code>= "não informado"</code>, que só vale para <code>undefined</code>. Listas usam colchetes, respeitam a
+ordem e aceitam pulo com vírgula vazia e <code>...resto</code>. <code>Object.entries</code> junta as duas
+formas para percorrer um catálogo, e no Next.js a desestruturação está nas props, no <code>children</code>,
+no <code>params</code> e no <code>style</code>. Na próxima aula a lista deixa de ser um exemplo e vira
+protagonista, com <code>map</code> e <code>key</code> no centro.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

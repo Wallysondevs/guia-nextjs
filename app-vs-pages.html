@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App Router e Pages Router | Guia Next.js</title>
+<meta name="description" content="O App Router e o Pages Router lado a lado: a pasta app, a pasta pages, o layout, a busca de dados e o caminho para migrar a padaria sem perder tela.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>App Router e Pages <span class="hl">Router</span></h1>
+<p class="intro">Toda vez que alguém digita <code>loja.test/produtos</code> no navegador, o Next.js precisa
+responder uma pergunta aparentemente boba: <em>onde está a receita dessa tela?</em> Até 2022 ele procurava
+numa pasta chamada <code>pages</code>; hoje procura em <code>app</code>. Os dois jeitos ainda funcionam, os
+dois aparecem em tutorial e os dois aparecem no projeto da Ana — e é por isso que tanta gente se perde.
+Nesta aula ela abre os dois cadernos de receitas, compara arquivo por arquivo e aprende a reconhecer, em
+dez segundos, qual roteador está rodando embaixo do projeto que tem na mão.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um roteador e por que, no Next.js, ele é feito de pastas.</li>
+  <li>Quais são os dois roteadores, quando cada um nasceu e como saber qual está no seu projeto.</li>
+  <li>A diferença entre <code>pages/index.jsx</code> e <code>app/page.jsx</code>.</li>
+  <li>O que o <code>_app.jsx</code> fazia e o que o <code>layout.jsx</code> passou a fazer.</li>
+  <li>Como os dados chegavam na página antes e como chegam agora.</li>
+  <li>Um roteiro seguro para migrar um projeto antigo sem derrubar o site.</li>
+</ul>
+</div>
+
+<h2>1. Um roteador é a lista de endereços do site</h2>
+<p>Quando um cliente entra na padaria e pede “o pão de queijo”, alguém atrás do balcão precisa saber onde
+ele está. Com site é igual: quando alguém pede <code>loja.test/produtos</code>, o Next.js precisa saber
+qual arquivo responde. Quem faz essa ligação entre endereço e arquivo tem nome: <strong>roteador</strong>
+— em inglês, <em>router</em>.</p>
+<p>No Next.js o roteador não é uma lista que você escreve à mão. É uma regra de pastas. Você cria uma
+pasta com o nome do endereço, coloca dentro dela o arquivo que desenha a tela, e o Next monta a lista
+sozinho. Isso se chama <strong>roteamento por arquivos</strong>: o projeto no disco <em>é</em> o mapa do
+site. Não existe um arquivo de configuração dizendo “/produtos aponta para tal componente”.</p>
+<p>Toda URL tem três pedaços: o domínio (<code>loja.test</code>), o caminho (<code>/produtos</code>) e,
+às vezes, um valor no fim (<code>/produtos/7</code>). O roteador cuida do caminho. A pasta
+<code>produtos</code> faz o papel do caminho <code>/produtos</code>; o arquivo lá dentro faz o papel da
+tela. Se a pasta não existe, o cliente ouve “não temos” — no site, isso é a página 404.</p>
+<p>E aqui está o motivo desta aula: o Next.js já teve <strong>dois roteadores</strong>. O primeiro, o
+<strong>Pages Router</strong>, procura dentro da pasta <code>pages</code>. O segundo, o <strong>App
+Router</strong>, procura dentro da pasta <code>app</code>. Os dois ainda funcionam, os dois aparecem em
+tutorial, e a diferença não é de gosto: são regras diferentes, com nomes de arquivo diferentes. Quem
+confunde os dois passa a tarde criando arquivo que o Next simplesmente ignora.</p>
+
+<h2>2. Duas gerações no mesmo guia</h2>
+<p>O Pages Router nasceu junto com o Next.js, em 2016, e foi o único jeito de fazer site com ele até 2022.
+Quase todo tutorial com mais de três anos, todo projeto de agência e boa parte dos vídeos que você
+encontra no YouTube usa <code>pages</code>. Ele não foi desligado: a pasta continua lá, funcionando, e
+existe site grande rodando nela hoje.</p>
+<p>O App Router chegou no Next.js 13, em 2022, e virou o padrão na versão 13.4, em 2023. No Next 16 é o
+caminho recomendado — e é o que este guia usa do começo ao fim. A promessa era grande: página que roda no
+servidor por padrão, menos JavaScript no celular do cliente, embrulho por pasta e um jeito mais direto de
+esperar os dados.</p>
+<p>Por que mudar? Porque o modelo antigo mandava <em>todo</em> o código da página para o navegador, mesmo
+quando a página só mostrava texto. A padaria não precisa mandar a receita do pão para o celular de quem só
+quer ver o preço. O App Router inverteu a conta: o componente roda no servidor, e o navegador recebe o
+resultado pronto. Só o que precisa de clique vira código de navegador.</p>
+<p>Para saber em qual mundo você está, o terminal responde. Rode <code>npm run build</code> e leia a
+primeira linha do quadro que ele imprime.</p>
+<pre class="term">$ npm run build
+
+  ▲ Next.js 12.3.4
+
+  Creating an optimized production build ...
+ ✓ Compiled successfully
+ ✓ Generating static pages (4/4)
+
+Route (pages)                              Size     First Load JS
+┌ ○ /                                      412 B          71.9 kB
+├ ○ /produtos                              388 B          71.4 kB
+└ ○ /sobre                                 392 B          71.9 kB
+
+○  (Static)  automatically rendered as static HTML (uses no initial props)
+</pre>
+<p>Repare no cabeçalho: <code>Route (pages)</code>. Essa palavra entre parênteses é a assinatura do
+roteador. Um projeto no App Router imprime <code>Route (app)</code>, como você viu na aula da primeira
+página. Se o build do seu projeto diz <code>(pages)</code>, tudo que este guia ensina sobre <code>app</code>
+ainda não vale ali — e os nomes que você copiou de um tutorial novo precisam ser traduzidos.</p>
+
+<h2>3. A anatomia das duas pastas</h2>
+<p>A melhor forma de entender a diferença é olhar os arquivos. No Pages Router, o <strong>nome do
+arquivo</strong> é o endereço: <code>pages/produtos.jsx</code> responde em <code>/produtos</code>. No App
+Router, o <strong>nome da pasta</strong> é o endereço, e dentro dela mora um arquivo de nome fixo,
+<code>page.jsx</code>, que desenha a tela.</p>
+
+<dl class="anatomy">
+<dt>pages/index.jsx</dt>
+<dd>A home no Pages Router. O nome <code>index</code> quer dizer “o arquivo desta pasta”, e por isso
+responde em <code>/</code>.</dd>
+<dt>pages/produtos.jsx</dt>
+<dd>A página de <code>/produtos</code> no Pages Router. Aqui o arquivo sozinho já é a página: não precisa
+de pasta nem de nome reservado.</dd>
+<dt>pages/_app.jsx</dt>
+<dd>O embrulho de todas as páginas: cabeçalho, rodapé, CSS global. O sublinhado no começo do nome marca
+um arquivo especial, que o Next lê e não transforma em endereço.</dd>
+<dt>app/page.jsx</dt>
+<dd>A home no App Router. Corresponde ao <code>index.jsx</code> do outro roteador, com outro nome e outro
+lugar.</dd>
+<dt>app/produtos/page.jsx</dt>
+<dd>A página de <code>/produtos</code> no App Router. A pasta deu o endereço; o arquivo <code>page</code>
+deu a tela.</dd>
+<dt>app/layout.jsx</dt>
+<dd>O embrulho obrigatório, e o único arquivo que escreve <code>&lt;html&gt;</code> e
+<code>&lt;body&gt;</code>. No Pages Router esse papel era dividido entre <code>_app.jsx</code> e
+<code>_document.jsx</code>.</dd>
+</dl>
+
+<p>Leia de novo a diferença central: em <code>pages</code>, o arquivo <code>produtos.jsx</code> já é a
+página. No <code>app</code>, a pasta <code>produtos</code> sozinha não desenha nada; ela só abre o
+endereço. Quem desenha é o <code>page.jsx</code> lá dentro. Parece um detalhe chato, mas é o detalhe que
+explica a maioria dos “criei o arquivo e não aparece nada”.</p>
+<p>A tabela abaixo é o dicionário de tradução entre os dois mundos: cada linha é o mesmo endereço escrito
+dos dois jeitos.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Endereço</th><th>Pages Router</th><th>App Router</th></tr></thead>
+<tbody>
+<tr><td><code>/</code></td><td><code>pages/index.jsx</code></td><td><code>app/page.jsx</code></td></tr>
+<tr><td><code>/produtos</code></td><td><code>pages/produtos.jsx</code></td><td><code>app/produtos/page.jsx</code></td></tr>
+<tr><td><code>/produtos/7</code></td><td><code>pages/produtos/[id].jsx</code></td><td><code>app/produtos/[id]/page.jsx</code></td></tr>
+<tr><td><code>/sobre</code></td><td><code>pages/sobre.jsx</code></td><td><code>app/sobre/page.jsx</code></td></tr>
+<tr><td><code>/api/preco</code></td><td><code>pages/api/preco.js</code></td><td><code>app/api/preco/route.js</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Repare que os colchetes de <code>[id]</code> existem nos dois roteadores: é assim que se escreve “aqui
+vem um valor qualquer” desde sempre. O que muda é onde o colchete fica. No antigo, ele está no nome do
+arquivo; no novo, no nome da pasta, e o arquivo dentro continua se chamando <code>page.jsx</code>.</p>
+
+<h2>4. O mesmo endereço, dois nomes</h2>
+<p>Quem aprendeu no Pages Router cria <code>pages/produtos.jsx</code> e pronto: <code>/produtos</code>
+existe. Levando esse hábito para o App Router, a mão escreve <code>app/produtos/index.jsx</code>. Não
+funciona: <code>index</code> é um nome do outro roteador. O App Router só reconhece <code>page.jsx</code>
+como “aqui há uma tela para este endereço”.</p>
+<p>A caixa abaixo reproduz exatamente esse tropeço. Rode do jeito que está e leia a tabela de rotas:
+<code>/produtos</code> não está lá. Depois troque o nome do arquivo e rode de novo.</p>
+
+<div class="trynext" data-goal="rota:/produtos;;texto:Bem-vindo à padaria">
+  <p class="try-task">A Ana criou <code>app/produtos/index.jsx</code> pensando no Pages Router. Rode e
+  confira a tabela: <code>/produtos</code> não aparece. Depois dê ao arquivo o nome que o App Router
+  reconhece e rode de novo — a rota precisa entrar na tabela sem que a home saia do ar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/index.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês, pão de queijo e café&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês, pão de queijo e café&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>O que mudou? A linha <code>/produtos</code> apareceu na tabela, com o círculo <code>○</code> na frente,
+e o HTML da raiz continuou igual. Três lições de uma vez: no App Router o arquivo que cria endereço se
+chama <code>page.jsx</code> e vive dentro da pasta do endereço; a tabela de rotas é o documento que prova
+se o endereço existe; e a meta da caixa também cobrou a home de pé, porque consertar uma página não pode
+quebrar a outra.</p>
+<p>Aproveite para reparar em outra coisa: <code>app/page.jsx</code> é o <code>index</code> do App Router.
+Cada pasta tem o seu <code>page.jsx</code>, e a pasta raiz <code>app</code> tem o dela, que responde em
+<code>/</code>. Se você entender essa frase, já entendeu metade do roteador novo.</p>
+
+<h2>5. O embrulho de todas as páginas</h2>
+<p>Página nenhuma é uma ilha. Cabeçalho, menu, rodapé e cor de fundo se repetem em todas. No Pages Router
+isso ficava em <code>pages/_app.jsx</code>: um arquivo especial que embrulha toda página, onde você
+escrevia o cabeçalho uma vez só e recebia a página da vez dentro de um componente.</p>
+<p>O App Router trocou <code>_app.jsx</code> por <code>app/layout.jsx</code>. O nome é outro, a ideia é a
+mesma: o layout recebe a página em <code>children</code> e devolve o embrulho em volta. A diferença é que
+o layout raiz é obrigatório e é ele quem escreve <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>; no
+Pages Router esse papel era de outro arquivo, o <code>_document.jsx</code>, que só rodava no servidor.</p>
+<p>A caixa abaixo tem duas páginas e nenhum cabeçalho. A missão é colocar o nome da padaria no lugar
+certo — no embrulho, não na página.</p>
+
+<div class="trynext" data-goal="texto:Padaria da Ana">
+  <p class="try-task">O site da padaria não mostra o nome dela em lugar nenhum. Coloque um
+  <code>&lt;header&gt;Padaria da Ana&lt;/header&gt;</code> dentro do <code>&lt;body&gt;</code> do layout
+  raiz, antes de <code>{children}</code>, e rode. O nome tem de aparecer no HTML sem você tocar nas
+  páginas.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;
+        &lt;header&gt;Padaria da Ana&lt;/header&gt;
+        {children}
+      &lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Depois de rodar, o HTML tem <code>&lt;header&gt;Padaria da Ana&lt;/header&gt;</code> antes do
+<code>&lt;h1&gt;</code> — e o cabeçalho não está em nenhuma página, está no embrulho. Se você criar
+<code>app/produtos/page.jsx</code>, o mesmo nome aparece lá também, sem uma linha a mais. No Pages Router,
+o mesmo resultado precisava de <code>_app.jsx</code> (cabeçalho e CSS), <code>_document.jsx</code>
+(documento) e a página.</p>
+<p>O App Router vai um passo além: cada pasta pode ter o seu próprio <code>layout.jsx</code>, que embrulha
+só as páginas daquela pasta. Um <code>app/produtos/layout.jsx</code> põe um menu de produtos em
+<code>/produtos</code> sem aparecer na home, e você não repete esse menu em página nenhuma. No Pages
+Router isso não existia: ou o menu ia para o <code>_app.jsx</code> (e aparecia em tudo), ou você criava um
+componente e chamava à mão em cada arquivo de página.</p>
+
+<h2>6. Servidor por padrão: a virada dos Server Components</h2>
+<p>A mudança mais profunda não é de nome de arquivo, é de lugar onde o código roda. Toda página da web é
+montada por alguém: ou pelo servidor (o computador que guarda o site), ou pelo navegador (o celular de
+quem está comprando pão). O Pages Router mandava tudo para o navegador: a página chegava quase vazia, com
+um pacote de JavaScript, e o React desenhava no aparelho do cliente.</p>
+<p>No App Router, todo componente é um <strong>Server Component</strong> por padrão. Ele roda no servidor,
+e o navegador recebe o HTML pronto. É a diferença entre entregar o pão assado e entregar a receita, a
+farinha e o forno. Menos código para baixar, página mais rápida no 3G da fila da padaria, e o servidor
+pode falar com o banco de dados sem passar por uma API no meio.</p>
+<p>Do lado prático, isso significa que a função pode ser <code>async</code> e usar <code>await</code>
+direto no corpo — assunto da próxima seção. E significa que ela não pode ter estado nem evento de clique:
+no servidor não existe dedo tocando na tela. Quando a página precisa de interação, o arquivo começa com
+<code>"use client"</code> e volta a ser React de navegador. No Pages Router não havia essa escolha: era
+sempre navegador, sempre o pacote inteiro.</p>
+<p>É por isso que tanta gente migra. A página que só mostra dados fica menor e mais rápida sem nenhum
+esforço, e a que precisa de clique continua funcionando com a mesma linha de <code>"use client"</code>.</p>
+
+<h2>7. Buscar dados: de props para <code>await</code></h2>
+<p>Para mostrar dados, o Pages Router exigia funções especiais. <code>getStaticProps</code> buscava no
+momento do build e gerava o HTML uma vez; <code>getServerSideProps</code> buscava a cada pedido. Você
+exportava essas funções de lado, o Next chamava, pegava o resultado e entregava à página como
+<strong>props</strong> — o pacote de dados que um componente recebe. Funciona, mas são três conceitos
+novos de uma vez: função separada, retorno com <code>props</code> e uma página que recebe o que não
+pediu.</p>
+<p>No App Router o componente pode ser <code>async</code> e esperar direto. Sem função separada, sem
+presente embalado: você busca, guarda numa constante e desenha. O código fica na ordem em que a cabeça
+pensa — primeiro o preço, depois a etiqueta.</p>
+<pre class="term">// pages/produtos.jsx  (Pages Router)
+export async function getStaticProps() {
+  const precos = await buscarNoBalcao();
+  return { props: { precos } };
+}
+
+export default function Produtos({ precos }) {
+  return &lt;h1&gt;Pão francês: {precos.pao}&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx  (App Router)
+export default async function Produtos() {
+  const precos = await buscarNoBalcao();
+  return &lt;h1&gt;Pão francês: {precos.pao}&lt;/h1&gt;;
+}
+</pre>
+<p>A tabela abaixo traduz as funções antigas para o jeito novo. Guarde as três primeiras linhas: elas
+aparecem em toda migração.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que você quer</th><th>Pages Router</th><th>App Router</th></tr></thead>
+<tbody>
+<tr><td>dados iguais para todos, gerados no build</td><td><code>getStaticProps</code></td><td><code>fetch</code> com cache (o padrão)</td></tr>
+<tr><td>dados que mudam a cada pedido</td><td><code>getServerSideProps</code></td><td><code>fetch(url, { cache: "no-store" })</code></td></tr>
+<tr><td>a lista de valores de uma rota dinâmica</td><td><code>getStaticPaths</code></td><td><code>generateStaticParams</code></td></tr>
+<tr><td>dados que dependem de um clique</td><td><code>useEffect</code> com <code>"use client"</code></td><td><code>useEffect</code> com <code>"use client"</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>A última linha é a única que não mudou — e isso é uma boa notícia: o que você aprendeu de React
+continua valendo. A caixa abaixo mostra a diferença na prática: a página já tem os preços em mãos, mas
+desenha sem esperar. Faça o componente ser <code>async</code> e mostre o preço.</p>
+
+<div class="trynext" data-goal="texto:R$ 4,00">
+  <p class="try-task">O objeto <code>balcao</code> tem os preços, mas a página não usa nenhum. Escreva uma
+  função <code>async</code> que devolva o preço do pão, transforme o componente em <code>async</code>,
+  espere o resultado com <code>await</code> e mostre o valor dentro do <code>&lt;h1&gt;</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const balcao = { pao: "R$ 4,00", cafe: "R$ 6,00" };
+
+export default function Home() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const balcao = { pao: "R$ 4,00", cafe: "R$ 6,00" };
+
+async function precoDe(id) {
+  return balcao[id];
+}
+
+export default async function Home() {
+  const preco = await precoDe("pao");
+  return &lt;h1&gt;Pão francês: {preco}&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Leia a saída: o <code>&lt;h1&gt;</code> agora traz o preço, e o HTML saiu completo. O que aconteceu é
+o que o servidor do Next faz: ele esperou a função terminar e só então montou a página. O
+<code>await</code> pausa a montagem daquela página, não a padaria inteira — outros pedidos continuam sendo
+atendidos enquanto aquele espera.</p>
+
+<h2>8. O título da aba e o resto do <code>&lt;head&gt;</code></h2>
+<p>Título da aba, descrição, ícone: tudo isso mora no <code>&lt;head&gt;</code> do documento. No Pages
+Router, você escrevia <code>&lt;Head&gt;&lt;title&gt;Produtos&lt;/title&gt;&lt;/Head&gt;</code> dentro da
+página, importando <code>next/head</code>. Era comum esquecer, e o site inteiro ficava com o mesmo título
+em todas as abas.</p>
+<p>No App Router não se escreve <code>&lt;title&gt;</code> à mão. Exporta-se um objeto
+<code>metadata</code> de dentro do <code>page.jsx</code> ou do <code>layout.jsx</code>:</p>
+<pre class="term">// app/produtos/page.jsx
+export const metadata = {
+  title: "Produtos",
+  description: "Pães, cafés e o que saiu do forno hoje."
+};
+
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}
+</pre>
+<p>O Next monta o <code>&lt;head&gt;</code> por você, junta o que veio do layout com o que veio da página
+e cuida da ordem. Por que isso importa para a Ana? Porque o título é o que aparece na aba do navegador, no
+resultado do Google e no cartão que o WhatsApp mostra quando alguém manda o link do pão.
+<em>Produtos</em> e <em>Padaria da Ana — Produtos</em> são a mesma página com reputações diferentes.</p>
+<p>O mesmo vale para o favicon, o idioma da página e o tamanho no celular. No Pages Router, esses ajustes
+iam para o <code>_document.jsx</code> ou para o <code>&lt;Head&gt;</code>. No App Router, ficam no layout
+raiz ou em exportações próprias. Guarde a regra: se é sobre o documento inteiro, é assunto de
+<strong>layout</strong> ou de <strong>metadata</strong> — não é assunto de página.</p>
+
+<h2>9. As pastas na prática: lendo a tabela de rotas</h2>
+<p>Hora de juntar tudo. A tabela de rotas do <code>next build</code> é o raio-X do site: cada linha é um
+endereço, e o símbolo da frente diz como ele é entregue. O <code>○</code> é estático: o HTML foi montado
+uma vez, no build, e vai ser servido igual para todo mundo. O <code>ƒ</code> é dinâmico: a página é
+montada a cada pedido, porque depende de algo que só se sabe na hora — no caso, o número do produto na
+URL.</p>
+<p>A caixa abaixo tem a home e <code>/produtos</code>. Faltam duas páginas: uma de “sobre a padaria” e a
+ficha de cada produto. Crie as duas e confira a tabela.</p>
+
+<div class="trynext" data-goal="rota:/sobre;;rota:/produtos/[id]">
+  <p class="try-task">A padaria precisa da página de apresentação e da ficha de cada produto. Crie
+  <code>app/sobre/page.jsx</code> e <code>app/produtos/[id]/page.jsx</code>, cada uma com o seu
+  <code>export default</code>, e rode: as duas rotas têm de aparecer na tabela, uma delas com
+  <code>ƒ</code>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /produtos
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return &lt;h1&gt;Bem-vindo à padaria&lt;/h1&gt;;
+}
+
+// app/produtos/page.jsx
+export default function Produtos() {
+  return &lt;h1&gt;Pão francês&lt;/h1&gt;;
+}
+
+// app/produtos/[id]/page.jsx
+export default function Produto() {
+  return &lt;h1&gt;Ficha do produto&lt;/h1&gt;;
+}
+
+// app/sobre/page.jsx
+export default function Sobre() {
+  return &lt;h1&gt;Sobre a padaria&lt;/h1&gt;;
+}</pre>
+</div>
+
+<p>Depois da missão, a tabela tem cinco linhas, e as duas novas mostram como o roteador pensa:
+<code>app/sobre/page.jsx</code> vira <code>/sobre</code>; <code>app/produtos/[id]/page.jsx</code> vira
+<code>/produtos/[id]</code>, com <code>ƒ</code> na frente porque o endereço só se completa no pedido. No
+Pages Router seriam <code>pages/sobre.jsx</code> e <code>pages/produtos/[id].jsx</code> — mesmo resultado,
+mesma ideia de colchete, outro lugar.</p>
+<p>Repare que a pasta <code>[id]</code> não muda o nome do arquivo de dentro: ele continua
+<code>page.jsx</code>. Essa é a regra do App Router, e vale para qualquer profundidade: a pasta dá o
+pedaço da URL, o arquivo reservado dá o que aparece. Se você criar dez pastas aninhadas, cada uma pode ter
+o seu <code>page.jsx</code>, e cada uma responde a um endereço.</p>
+
+<h2>10. Reconhecer e migrar sem fechar a padaria</h2>
+<p>Quando você abre um projeto que não é seu, a primeira pergunta é: qual roteador? Três olhadas resolvem.
+A primeira é nas pastas: existe <code>app/</code> com <code>page.jsx</code>? Existe <code>pages/</code> com
+<code>index.jsx</code> e <code>_app.jsx</code>? A segunda é no <code>package.json</code>: a versão do Next
+conta a história. A terceira é no build, no cabeçalho <code>Route (pages)</code> ou <code>Route (app)</code>.</p>
+<pre class="term">$ ls
+app  node_modules  package.json  pages  public
+
+$ ls pages
+_app.jsx  index.jsx  produtos.jsx
+
+$ ls app
+layout.jsx  page.jsx  produtos
+</pre>
+<p>As duas pastas juntas querem dizer uma coisa só: projeto em migração. E aí entra a regra que confunde
+muita gente: quando o mesmo endereço existe nos dois lados, quem responde é o <code>app/</code>. Um
+<code>app/produtos/page.jsx</code> atende <code>/produtos</code> mesmo que <code>pages/produtos.jsx</code>
+continue lá, parado e mudo. É isso que permite migrar devagar — e é isso que faz alguém editar o arquivo
+errado a tarde inteira.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O tutorial era de 2020</p>
+<p>Você seguiu um tutorial antigo e criou <code>pages/index.jsx</code> num projeto novo, que já veio com
+<code>app/page.jsx</code>. A tela não muda em nada: o <code>app</code> responde primeiro, e o arquivo que
+você escreveu fica mudo. O conserto não é “criar mais coisa em <code>pages</code>”: é escrever a home em
+<code>app/page.jsx</code> com <code>export default</code> e conferir a tabela de rotas.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">As duas pastas no mesmo projeto</p>
+<p>A padaria tem <code>pages/produtos.jsx</code> desde 2021 e ganhou <code>app/produtos/page.jsx</code> na
+migração. Você edita o arquivo antigo e nada muda na tela. Não é cache, não é bug: o <code>app</code>
+responde primeiro. Antes de editar uma página, descubra qual dos dois arquivos está no comando.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">O cabeçalho sumiu na mudança</p>
+<p>Você moveu a home para <code>app/page.jsx</code> e o cabeçalho que estava no <code>_app.jsx</code>
+desapareceu. O <code>app</code> não lê os arquivos com sublinhado do outro roteador: o embrulho agora é
+<code>app/layout.jsx</code>, e é lá que o cabeçalho precisa morar. Enquanto ele não existir, o build para
+com a mensagem de layout raiz.</p>
+</div>
+
+<p>Com isso, o roteiro de migração fica simples e sem drama. Primeiro, crie o
+<code>app/layout.jsx</code> com <code>&lt;html&gt;</code>, <code>&lt;body&gt;</code> e o cabeçalho que
+estava no <code>_app.jsx</code>. Depois, mova uma página por vez, começando pelas mais bobas — “sobre”,
+“contato”, a lista de produtos — e deixe as complicadas para o fim. Em cada página movida, troque
+<code>getStaticProps</code> e <code>getServerSideProps</code> por <code>await</code> no componente, e
+troque o <code>next/head</code> por <code>export const metadata</code>. Rode o build e compare a tabela:
+todos os endereços antigos têm de continuar lá. Só apague o arquivo velho de <code>pages</code> quando a
+versão nova estiver de pé e testada.</p>
+<p>A tentação de migrar tudo num fim de semana é grande, e é a receita do desastre: a padaria não pode
+fechar para trocar o balcão. Cada página migrada é uma mudança pequena, que dá para testar sozinha e
+desfazer sozinha. Se algo quebrar, quebra uma página — não o site inteiro.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o mapa do App Router</p>
+<div class="ex-code">app/<input data-answer="page">.jsx                  →  responde em /
+app/produtos/<input data-answer="page">.jsx      →  responde em /produtos
+app/produtos/<input data-answer="[id]">/page.jsx →  responde em /produtos/7
+app/<input data-answer="layout">.jsx             →  embrulha todas as páginas</div>
+<p class="ex-dica">Dica: o arquivo que desenha a tela tem sempre o mesmo nome; o embrulho tem outro; e o
+pedaço variável da URL mora entre colchetes.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Num projeto novo, feito no Next 16, onde mora a página
+que responde em <code>/</code>?</p>
+<label><input type="radio" name="q1"> em <code>pages/index.jsx</code></label>
+<label><input type="radio" name="q1"> em <code>app/page.jsx</code></label>
+<label><input type="radio" name="q1"> em <code>app/index.jsx</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">2. Você abriu um projeto e viu a pasta <code>pages</code>
+com <code>index.jsx</code>, <code>_app.jsx</code> e <code>produtos.jsx</code>. O que isso quer dizer?</p>
+<label><input type="radio" name="q2"> que o projeto está quebrado: falta a pasta <code>app</code></label>
+<label><input type="radio" name="q2"> que é App Router e alguém renomeou os arquivos</label>
+<label><input type="radio" name="q2"> que é Pages Router: o projeto usa o roteador antigo</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. No App Router, como a página espera os dados do balcão
+antes de desenhar?</p>
+<label><input type="radio" name="q3"> com <code>await</code> dentro de um componente <code>async</code></label>
+<label><input type="radio" name="q3"> exportando <code>getServerSideProps</code> no mesmo arquivo</label>
+<label><input type="radio" name="q3"> com <code>useEffect</code> e <code>fetch</code>, sempre</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O roteador é quem liga endereço a arquivo, e o Next.js já teve dois. O Pages Router, de 2016, procura na
+pasta <code>pages</code>: o nome do arquivo é o endereço (<code>pages/index.jsx</code> é <code>/</code>,
+<code>pages/produtos.jsx</code> é <code>/produtos</code>), o embrulho é o <code>_app.jsx</code>, o
+documento é o <code>_document.jsx</code> e os dados chegam por <code>getStaticProps</code> ou
+<code>getServerSideProps</code>. O App Router, do Next 13 em diante, procura na pasta <code>app</code>: a
+pasta é o endereço e o <code>page.jsx</code> é a tela, o embrulho obrigatório é o <code>layout.jsx</code>
+com <code>&lt;html&gt;</code> e <code>&lt;body&gt;</code>, os componentes rodam no servidor por padrão e os
+dados se esperam com <code>await</code>.</p>
+<p>Na prática, você reconhece o roteador pelas pastas, pela versão do Next e pelo cabeçalho do build —
+<code>Route (pages)</code> ou <code>Route (app)</code>. Os dois podem conviver no mesmo projeto durante a
+migração, e quando o mesmo endereço existe nos dois, quem responde é o <code>app</code>. Migrar é mover uma
+página por vez, começando pelas mais simples, conferindo a tabela de rotas a cada passo. Na próxima aula
+você instala o Node e o npm para ter esse motor rodando na sua máquina.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

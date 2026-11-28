@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Variáveis e tipos | Guia Next.js</title>
+<meta name="description" content="Variáveis e tipos para quem nunca programou: const e let, texto, número, booleano, null, undefined, typeof, conversão e o que o JSX mostra na tela.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Variáveis e <span class="hl">tipos</span></h1>
+<p class="intro">A Ana já colocou a padaria no navegador: existe um <code>layout.jsx</code> em volta e um
+<code>page.jsx</code> com o pão escrito à mão. Agora ela quer mostrar preço, estoque e total de vendas — e
+descobre que texto digitado no meio do JSX não serve para isso, porque na hora de mudar ela precisa caçar
+o mesmo valor em três lugares. Nesta aula ela aprende a guardar cada valor num nome, a reconhecer o
+<em>tipo</em> do que guardou e a ver o que o JSX faz com cada um. É a primeira aula de JavaScript do guia,
+e ela foi escrita para quem nunca programou.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é uma variável e por que ela evita o preço repetido em três lugares.</li>
+  <li>A anatomia de uma linha como <code>const preco = 5;</code>, parte por parte.</li>
+  <li>Os tipos do JavaScript: texto, número, booleano, <code>null</code>, <code>undefined</code> e objeto.</li>
+  <li>Quando usar <code>const</code> e quando usar <code>let</code> — e por que o <code>const</code> dá erro.</li>
+  <li>Como o JSX mostra cada tipo: o que aparece, o que desaparece e o que quebra a página.</li>
+  <li>Como converter texto em número sem cair no <code>NaN</code>.</li>
+</ul>
+</div>
+
+<h2>1. O preço escrito em três lugares</h2>
+<p>A Ana escreveu o preço do pão francês três vezes na mesma página: no título, na lista de produtos e no
+rodapé. Nas três o valor era <code>R$ 5,00</code>. Uma semana depois o quilo subiu para <code>R$ 6,00</code>.
+Ela abriu o arquivo, trocou no título, trocou na lista, esqueceu o rodapé. O cliente viu dois preços
+diferentes na mesma tela e perguntou qual era o certo. Não houve erro de digitação: houve um valor copiado
+em três lugares.</p>
+<p>O conserto não é “prestar mais atenção”. É escrever o preço <strong>uma vez</strong> e mandar a página
+olhar para esse lugar. Um valor guardado com um nome, para ser usado quantas vezes for preciso, chama-se
+<strong>variável</strong>. A página não guarda o número três vezes; ela guarda uma vez e repete o
+<em>nome</em> nas três posições. Quando o preço muda, muda-se o valor, e os três lugares passam a mostrar o
+preço novo sozinhos.</p>
+<p>Pense na gaveta do balcão. A Ana escreve “preço do pão” na etiqueta, cola a etiqueta na gaveta e guarda
+dentro um papel com <code>5</code>. Quando o preço sobe, ela troca o papel — não troca a etiqueta e não faz
+outra gaveta. Na programação é igual: o nome fica, o conteúdo pode mudar. A etiqueta é o nome da variável;
+o papel dentro da gaveta é o valor.</p>
+<p>Essa imagem resolve a confusão de quem vem do HTML, onde o que está no arquivo é o que aparece na tela.
+Com variáveis, o arquivo diz <em>“olhe na gaveta chamada preco”</em> e a tela mostra o que estiver lá
+naquele momento.</p>
+<p>Antes de seguir, uma promessa: você não precisa decorar tipos. Basta reconhecer meia dúzia de casos da
+padaria — preço, quantidade, esgotado, campo vazio — e saber o que fazer com cada um.</p>
+
+<h2>2. A anatomia de uma variável</h2>
+<p>Uma variável nasce numa linha curta. Esta é a linha mais importante da aula:</p>
+<p><code>const preco = 5;</code></p>
+<p>Ela tem quatro peças e um ponto final. Lida da direita para a esquerda, a frase é: “o valor <code>5</code>
+é guardado no nome <code>preco</code>, e esse nome não vai apontar para outro valor”. Quem programa lê da
+esquerda para a direita, mas pensa da direita para a esquerda: primeiro o valor, depois o nome que passa a
+chamá-lo.</p>
+<p>O <code>=</code> aqui não é o “igual” da matemática. Na matemática, <code>x = 5</code> é uma afirmação
+sobre <code>x</code>. No JavaScript, é uma <em>ordem</em>: calcule o que está à direita e guarde o resultado
+no nome que está à esquerda. Por isso <code>5 = preco</code> não funciona: não há onde guardar.</p>
+
+<dl class="anatomy">
+<dt>const</dt>
+<dd>A palavra que cria a variável e avisa que o nome não vai apontar para outro valor depois. Vem de
+<em>constant</em>, constante.</dd>
+<dt>preco</dt>
+<dd>O nome, também chamado de identificador. Quem escolhe é você. Sem espaços, sem acento, sem hífen; por
+convenção começa em minúscula e usa maiúscula nas palavras seguintes: <code>precoDoPao</code>.</dd>
+<dt>=</dt>
+<dd>A atribuição. Não é comparação: manda guardar. Para comparar se dois valores são iguais, o JavaScript
+usa <code>===</code> (três sinais).</dd>
+<dt>5</dt>
+<dd>O valor. Pode ser um número, um texto entre aspas, um booleano, um objeto — o que a próxima seção
+enumera.</dd>
+<dt>;</dt>
+<dd>O ponto final da frase. O JavaScript aceita a linha sem ele, mas o padrão do guia é terminar com ponto
+e vírgula, porque sem ele algumas quebras de linha viram surpresa.</dd>
+</dl>
+
+<p>Regras para escolher o nome: pode ter letras, números e <code>_</code>, desde que não comece por número;
+maiúscula e minúscula são nomes diferentes (<code>preco</code> e <code>Preco</code> não são a mesma
+variável); e palavra reservada da linguagem, como <code>const</code> ou <code>true</code>, não serve como
+nome. Um nome bom responde “o que tem dentro?” sem você abrir a gaveta. <code>p</code> é ruim;
+<code>precoDoPao</code> é bom; <code>valor1</code> é o pior dos dois mundos.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A variável existe num arquivo e não no outro</p>
+<p>A Ana declarou <code>const preco = 5;</code> dentro de <code>app/page.jsx</code> e tentou usar
+<code>{preco}</code> no <code>app/layout.jsx</code>. Erro: <code>preco is not defined</code>. Cada arquivo
+do projeto é um <em>módulo</em>, com as próprias gavetas. O que nasce num arquivo não aparece no outro sem
+um <code>import</code> — e <code>import</code> tem aula própria mais adiante. Por enquanto, declare a
+variável no mesmo arquivo em que ela é usada.</p>
+</div>
+
+<h2>3. Os tipos: cada gaveta guarda uma coisa</h2>
+<p>Dentro da gaveta pode ir um texto, um número, um sim/não. O JavaScript chama isso de <strong>tipo</strong>
+e tem um número pequeno deles. Saber o tipo importa porque <code>5</code> e <code>"5"</code> se parecem na
+tela e se comportam de maneira completamente diferente na conta: um soma, o outro cola.</p>
+<p>Para perguntar o tipo de um valor, use <code>typeof</code>. Ele devolve o nome do tipo como texto. No
+terminal da Ana, com o Node aberto, a conversa é esta:</p>
+
+<pre class="term">$ node
+Welcome to Node.js v20.20.2.
+Type ".help" for more information.
+&gt; const preco = 5
+undefined
+&gt; typeof preco
+'number'
+&gt; typeof "Pão francês"
+'string'
+&gt; typeof true
+'boolean'
+&gt; preco + "5"
+'55'
+&gt; .exit
+</pre>
+
+<p>Repare em dois detalhes. O primeiro: <code>const preco = 5</code> responde <code>undefined</code>. Não é
+erro — é o terminal avisando que a declaração não produz valor nenhum para mostrar. O segundo: a última
+conta devolveu <code>'55'</code>, entre aspas. O <code>5</code> era número, o <code>"5"</code> era texto, e
+o <code>+</code> com texto na frente cola em vez de somar. Guarde essa cena; ela volta na seção 9.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Tipo</th><th>Como se escreve</th><th><code>typeof</code> devolve</th><th>Na padaria</th></tr></thead>
+<tbody>
+<tr><td><code>string</code></td><td><code>"Pão francês"</code> ou <code>'Pão francês'</code></td><td><code>"string"</code></td><td>nome do produto, endereço, telefone</td></tr>
+<tr><td><code>number</code></td><td><code>5</code>, <code>2.5</code>, <code>-3</code></td><td><code>"number"</code></td><td>preço, quantidade, total do dia</td></tr>
+<tr><td><code>boolean</code></td><td><code>true</code> ou <code>false</code></td><td><code>"boolean"</code></td><td>esgotado, aberto, pago</td></tr>
+<tr><td><code>null</code></td><td><code>null</code></td><td><code>"object"</code></td><td>“sem desconto, de propósito”</td></tr>
+<tr><td><code>undefined</code></td><td><code>undefined</code></td><td><code>"undefined"</code></td><td>campo que ainda não chegou</td></tr>
+<tr><td><code>object</code></td><td><code>{ nome: "Pão", preco: 5 }</code></td><td><code>"object"</code></td><td>o produto inteiro, com vários campos</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Duas linhas dessa tabela merecem aviso. <code>typeof null</code> devolve <code>"object"</code> por um
+defeito antigo da linguagem, mantido até hoje para não quebrar sites velhos: não confie nele para descobrir
+se um valor é nulo. E <code>object</code> é o tipo guarda-chuva de qualquer coisa composta — inclusive
+listas. Um produto com nome e preço é um objeto; uma lista de produtos é um objeto. A aula de objetos e
+desestruturação abre essa gaveta com calma.</p>
+
+<h2>4. Texto: aspas, crase e a frase da etiqueta</h2>
+<p>Texto, em JavaScript, é chamado de <strong>string</strong> (corda, em inglês — a ideia é “sequência de
+caracteres”). Vai sempre entre aspas. Simples ou duplas tanto faz, desde que abram e fechem com a mesma:
+<code>"Pão francês"</code> e <code>'Pão francês'</code> são o mesmo valor. O que não pode é escrever
+<code>Pão francês</code> solto: sem aspas, o JavaScript acha que <code>Pão</code> é o nome de uma variável e
+reclama que ela não existe.</p>
+<p>Acentos e cedilha funcionam normalmente, porque o arquivo está em UTF-8 — aquele
+<code>&lt;meta charset="utf-8"&gt;</code> da primeira aula existe justamente para isso. Número de telefone
+também é texto, mesmo parecendo número: ninguém soma dois telefones. CEP, CPF e CNPJ, idem.</p>
+<p>Para juntar dois textos, existe o <code>+</code>: <code>"Pão" + " francês"</code> devolve
+<code>"Pão francês"</code>. Funciona, mas fica feio quando há mais de duas partes, porque as aspas e os
+espaços se misturam. O jeito moderno é a <strong>template literal</strong>: um texto entre crases, com
+buracos marcados por <code>${ }</code>. Dentro do buraco vai qualquer valor — inclusive uma variável — e o
+JavaScript o transforma em texto na hora de montar a frase.</p>
+<p><code>const etiqueta = `${produto} custa R$ ${preco}`;</code></p>
+<p>A crase é a tecla à esquerda do número 1, no teclado brasileiro (a mesma que abre comentário de código em
+alguns editores). Não confunda com aspas simples: são sinais diferentes e fazem coisas diferentes.</p>
+
+<div class="trynext" data-goal="texto:Pão francês custa R$ 5">
+  <p class="try-task">A etiqueta mostra o nome e o preço em pedaços separados. Monte a frase
+  <em>“Pão francês custa R$ 5”</em> numa variável com template literal (crase e <code>${ }</code>) e mostre
+  essa variável no lugar do parágrafo antigo. Depois clique em Verificar.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produto = "Pão francês";
+const preco = 5;
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;{produto}&lt;/h1&gt;
+      &lt;p&gt;Preço: {preco} reais&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Pão francês&lt;/h1&gt;&lt;p&gt;Preço: 5 reais&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const produto = "Pão francês";
+const preco = 5;
+const etiqueta = `${produto} custa R$ ${preco}`;
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;{produto}&lt;/h1&gt;
+      &lt;p&gt;{etiqueta}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>O que mudou foi pouco e o efeito foi grande: a frase deixou de estar escrita à mão e passou a ser
+montada a partir das duas variáveis. Amanhã, se o pão virar <code>"Pão de fermentação natural"</code>, a
+etiqueta acompanha sem você tocar nela. Isso é a variável pagando o próprio aluguel.</p>
+
+<h2>5. Números: inteiros, decimais e o preço que não fecha</h2>
+<p>No JavaScript existe <strong>um único</strong> tipo para números: <code>number</code>. Não há
+“inteiro” e “decimal” separados como em outras linguagens; <code>5</code> e <code>5.5</code> são o mesmo
+tipo. O separador decimal é o <strong>ponto</strong>, nunca a vírgula: <code>2.5</code> é dois e meio;
+<code>2,5</code> são dois valores na mesma linha, e o resultado é uma bagunça.</p>
+<p>As quatro operações são <code>+</code>, <code>-</code>, <code>*</code> e <code>/</code>; o resto da
+divisão sai com <code>%</code>. Preço na padaria pede multiplicação e soma:
+<code>const total = preco * quantidade;</code>. Simples assim — desde que os dois lados sejam números de
+verdade.</p>
+<p>Há um detalhe que assusta no primeiro dia: <code>0.1 + 0.2</code> não dá <code>0.3</code> exato. Dá
+<code>0.30000000000000004</code>. Não é bug do JavaScript: é o mesmo arredondamento que qualquer linguagem
+com números de ponto flutuante carrega, porque certos decimais não cabem em binário. Para dinheiro, a
+recomendação de gente experiente é guardar <strong>centavos</strong> em número inteiro e dividir só na hora
+de mostrar. <code>const precoEmCentavos = 500;</code> mostra <code>5.00</code> depois de
+<code>precoEmCentavos / 100</code>.</p>
+<p>Para exibir com duas casas, existe <code>toFixed</code>:
+<code>(5).toFixed(2)</code> devolve <code>"5.00"</code> — note as aspas, é texto. E como o brasileiro lê
+vírgula, o passo seguinte é trocar o ponto: <code>(5.5).toFixed(2).replace(".", ",")</code> devolve
+<code>"5,50"</code>. O parêntese em volta do <code>5</code> não é enfeite: <code>5.toFixed(2)</code> é erro
+de sintaxe, porque o ponto depois do número é lido como parte do número.</p>
+<p>Dividir por zero dá <code>Infinity</code>; uma conta impossível dá <code>NaN</code>, de <em>not a
+number</em>. <code>typeof NaN</code> é <code>"number"</code>, porque <code>NaN</code> é o número que
+representa “conta que não deu número”. Ele volta na seção 9.</p>
+
+<h2>6. <code>let</code>: quando o valor precisa mudar</h2>
+<p>O <code>const</code> promete que o nome não vai apontar para outro valor. Isso é ótimo para preço e nome
+de produto, que não mudam enquanto a página é montada. Mas o total do dia muda: começa em 12, recebe mais 8,
+termina em 20. Para isso existe <code>let</code>, que cria a mesma gaveta sem a promessa de constância.</p>
+<p><code>let total = 12;</code><br>
+<code>total = total + 8;</code></p>
+<p>A segunda linha lê o valor atual (12), soma 8 e guarda o resultado no mesmo nome. O <code>let</code> da
+primeira linha é o que permite essa troca. Se estivesse escrito <code>const</code>, o JavaScript pararia a
+execução com a mensagem mais didática da linguagem: <code>Assignment to constant variable</code>, algo como
+“atribuição a uma variável constante”.</p>
+
+<div class="trynext" data-goal="texto:Total do dia: R$ 20">
+  <p class="try-task">A caixa soma 8 ao total do dia, mas o total foi criado com <code>const</code> e o
+  motor para com um erro. Troque a palavra que cria a variável para permitir a soma e faça a página mostrar
+  <em>“Total do dia: R$ 20”</em>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const total = 12;
+total = total + 8;
+
+export default function Home() {
+  return &lt;p&gt;Total do dia: R$ {total}&lt;/p&gt;;
+}</pre>
+<pre class="out">
+⨯ Assignment to constant variable.
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+let total = 12;
+total = total + 8;
+
+export default function Home() {
+  return &lt;p&gt;Total do dia: R$ {total}&lt;/p&gt;;
+}</pre>
+</div>
+
+<p>A regra de bolso é: comece com <code>const</code> e mude para <code>let</code> só quando o editor
+reclamar. Quem faz o contrário — tudo <code>let</code> por preguiça — perde o aviso que o
+<code>const</code> dá de graça: se alguém trocar o preço sem querer no meio da página, o erro aparece na
+hora, na linha certa.</p>
+<p>Existe também o <code>var</code>, que você vai encontrar em código antigo. Ele funciona, mas tem regras
+de visibilidade que confundem (sobe para fora do bloco onde foi escrito). Não use: <code>const</code> e
+<code>let</code> cobrem tudo o que você precisa neste guia.</p>
+
+<div class="cenario">
+<p class="cen-titulo">A variável nasceu dentro do bloco e morreu lá</p>
+<p>A Ana criou <code>const total = 20;</code> dentro de um <code>if</code> e tentou mostrar
+<code>{total}</code> depois do bloco, no <code>return</code>. Erro: <code>total is not defined</code>.
+Variáveis criadas com <code>const</code> e <code>let</code> vivem no bloco onde nasceram — as chaves
+<code>{ }</code> são a cerca. O que precisa aparecer na tela deve ser declarado antes do
+<code>return</code>, no mesmo nível, ou dentro do próprio JSX.</p>
+</div>
+
+<h2>7. Booleanos: o tipo que não aparece na tela</h2>
+<p><strong>Booleano</strong> é o tipo de duas respostas: <code>true</code> (verdadeiro) e
+<code>false</code> (falso). Sem aspas, sempre em minúscula. <code>"true"</code> com aspas é texto, e texto
+não serve para decidir nada.</p>
+<p>Booleanos nascem de comparações. <code>5 &gt; 3</code> é <code>true</code>;
+<code>preco &gt; 10</code> é <code>false</code> se o preço for 5; <code>estoque === 0</code> compara com
+três sinais, que exigem valor <em>e</em> tipo iguais. Guardar o resultado numa variável dá nome à pergunta:
+<code>const esgotado = estoque === 0;</code> — agora o JSX pergunta “esgotado?” e a resposta tem nome.</p>
+<p>Todo valor pode ser lido como sim ou não. São falsos: <code>false</code>, <code>0</code>,
+<code>""</code> (texto vazio), <code>null</code>, <code>undefined</code> e <code>NaN</code>. Todo o resto é
+verdadeiro — inclusive <code>"0"</code>, que é texto com um caractere e por isso vale como sim. Essa lista
+explica vários “por que isso apareceu?” da vida real.</p>
+<p>E aqui está o comportamento que pega todo mundo: <strong>o JSX não escreve booleanos</strong>. Se você
+mandar imprimir <code>{esgotado}</code>, não aparece <code>true</code> nem <code>false</code>: não aparece
+nada. O React trata booleano como “informação para o programador”, não como conteúdo para o cliente. É por
+isso que a etiqueta da padaria fica com o rótulo vazio e o cliente vê só “Pão de queijo:”.</p>
+
+<div class="trynext" data-goal="texto:Pão de queijo: Em falta">
+  <p class="try-task">A variável <code>esgotado</code> é <code>true</code>, mas a frase sai sem a palavra
+  final: booleano não é impresso pelo JSX. Crie uma variável de texto com a decisão
+  (<code>esgotado ? "Em falta" : "Disponível"</code>) e mostre <em>“Pão de queijo: Em falta”</em>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const esgotado = true;
+
+export default function Home() {
+  return &lt;p&gt;Pão de queijo: {esgotado}&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Pão de queijo: &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const esgotado = true;
+const situacao = esgotado ? "Em falta" : "Disponível";
+
+export default function Home() {
+  return &lt;p&gt;Pão de queijo: {situacao}&lt;/p&gt;;
+}</pre>
+</div>
+
+<p>O trecho <code>condição ? valorSeVerdadeiro : valorSeFalso</code> é o operador ternário — um
+<code>if</code> de uma linha só. Ele devolve um dos dois valores, e é isso que permite guardar a decisão
+numa variável de texto. Na aula de condicionais no JSX ele aparece de novo, com calma. Por ora, repare no
+essencial: o tipo da resposta mudou. Antes era booleano e desaparecia; agora é texto e aparece.</p>
+
+<h2>8. <code>null</code> e <code>undefined</code>: a gaveta vazia</h2>
+<p>Existem dois “nada” no JavaScript. <code>undefined</code> é o nada que você não escolheu: a gaveta foi
+criada e ninguém pôs nada dentro, ou você pediu um campo que não existe. <code>null</code> é o nada
+escolhido: alguém escreveu <code>null</code> de propósito para dizer “aqui não tem”.</p>
+<p>Na prática da padaria: <code>const desconto = null;</code> significa “este produto não tem desconto,
+decidido”. Já <code>const desconto = undefined;</code> costuma significar “o campo desconto nem chegou”.
+Um é decisão, o outro é ausência.</p>
+<p>Os dois desaparecem do JSX como o booleano: <code>{null}</code> e <code>{undefined}</code> não imprimem
+nada. É conveniente — não aparece a palavra “null” na tela — e perigoso, porque esconde o problema. Se o
+preço não aparece, o primeiro suspeito é uma variável vazia.</p>
+<p>O estrago maior acontece quando você <em>usa</em> o valor vazio. <code>preco.toFixed(2)</code> com
+<code>preco</code> valendo <code>undefined</code> derruba a página com
+<code>Cannot read properties of undefined (reading 'toFixed')</code>. A tradução é literal: “não consigo
+ler uma propriedade de algo que não existe”. O conserto é dar um valor padrão antes de usar:
+<code>const preco = precoQueVeio ?? 0;</code>. O <code>??</code> devolve o lado direito quando o esquerdo é
+<code>null</code> ou <code>undefined</code> — e só nesses casos, diferente do <code>||</code>, que também
+troca zero e texto vazio.</p>
+<p>Para comparar com os dois, use <code>===</code>. <code>null == undefined</code> é verdadeiro (com dois
+sinais, a linguagem considera os dois “vazios” iguais), mas <code>null === undefined</code> é falso, porque
+os tipos são diferentes. O guia usa sempre três sinais, e você também deveria.</p>
+
+<h2>9. Texto que parece número: a conversão que engana</h2>
+<p>Boa parte dos bugs de iniciante começa igual: o número chega como texto. Dados de formulário, parâmetro
+de endereço e resposta JSON chegam todos como string. O valor parece <code>5</code>, mas é
+<code>"5"</code>, e a conta muda de sentido.</p>
+<p>Com <code>+</code>, texto ganha: <code>"5" + "3"</code> devolve <code>"53"</code>. Com
+<code>*</code>, <code>-</code> e <code>/</code>, o JavaScript converte sozinho:
+<code>"5" * "3"</code> devolve <code>15</code>. Essa diferença é a origem de metade dos totais errados da
+internet: a pessoa somou e recebeu uma colagem.</p>
+<p>Para converter de propósito, use <code>Number(valor)</code>. <code>Number("5")</code> é
+<code>5</code>; <code>Number("5,00")</code> é <code>NaN</code>, porque a vírgula não é separador decimal
+para o JavaScript; <code>Number("")</code> é <code>0</code>, o que às vezes engana. Existem também
+<code>parseInt</code>, que corta a parte decimal (<code>parseInt("5,90")</code> dá
+<code>5</code>), e <code>parseFloat</code>, que lê até o primeiro caractere inválido
+(<code>parseFloat("5,90")</code> também dá <code>5</code>). Para dinheiro, o caminho seguro é limpar o
+texto antes: trocar vírgula por ponto e só então converter.</p>
+
+<div class="trynext" data-goal="texto:Total: R$ 8">
+  <p class="try-task">Os dois valores vieram de um formulário e são texto, então <code>preco + frete</code>
+  colou os números e o total virou 53. Converta os dois com <code>Number()</code> e faça a página mostrar
+  <em>“Total: R$ 8”</em>.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const preco = "5";
+const frete = "3";
+
+export default function Home() {
+  return &lt;p&gt;Total: R$ {preco + frete}&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Total: R$ 53&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const preco = "5";
+const frete = "3";
+const total = Number(preco) + Number(frete);
+
+export default function Home() {
+  return &lt;p&gt;Total: R$ {total}&lt;/p&gt;;
+}</pre>
+</div>
+
+<p>Quando a conta dá <code>NaN</code>, a tela mostra “R$ NaN” e o cliente não entende nada. Vale conhecer o
+teste: <code>Number.isNaN(valor)</code> responde <code>true</code> só para
+<code>NaN</code> — e é melhor que o antigo <code>isNaN</code>, que tenta converter o que recebe antes de
+responder. Uma comparação curiosa: <code>NaN === NaN</code> é <code>false</code>. É o único valor da
+linguagem que não é igual a si mesmo, e é por isso que existe uma função só para identificá-lo.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O total virou NaN porque o preço veio com vírgula</p>
+<p>A Ana pegou o preço digitado no formulário — <code>"5,00"</code> —, aplicou <code>Number()</code> e
+somou com o frete. Resultado: <code>NaN</code>, e a página mostrou “Total: R$ NaN”. O conserto é arrumar o
+texto antes de converter:
+<code>Number("5,00".replace(",", "."))</code>, que dá <code>5</code>. Se o texto tiver símbolo de moeda,
+tire também: a conversão só funciona quando o que sobra é um número escrito com ponto.</p>
+</div>
+
+<h2>10. O que o JSX faz com cada tipo</h2>
+<p>Agora que os tipos têm nome, dá para entender o que o JSX faz com eles. As chaves
+<code>{ }</code> aceitam uma <em>expressão</em> — uma conta, um nome de variável, uma chamada de função — e
+o React transforma o resultado em texto na tela. Mas cada tipo tem um destino diferente: alguns aparecem,
+alguns desaparecem e um deles derruba a página.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Entre as chaves</th><th>O que aparece na tela</th></tr></thead>
+<tbody>
+<tr><td><code>{produto}</code> — texto</td><td>o texto, sem as aspas</td></tr>
+<tr><td><code>{preco}</code> — número</td><td>o número, com ponto decimal: <code>5.5</code></td></tr>
+<tr><td><code>{esgotado}</code> — booleano</td><td>nada, nem <code>true</code> nem <code>false</code></td></tr>
+<tr><td><code>{null}</code> e <code>{undefined}</code></td><td>nada</td></tr>
+<tr><td><code>{["Pão", "Café"]}</code> — lista de textos</td><td>tudo colado: <code>PãoCafé</code></td></tr>
+<tr><td><code>{produto}</code> — objeto</td><td>erro: <em>Objects are not valid as a React child</em></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>O erro do objeto é o mais comum de quem começa a montar dados. O React não sabe transformar
+<code>{ nome: "Pão", preco: 5 }</code> em texto: imprimir o nome ou o preço? Em vez de escolher por você,
+ele para e reclama:</p>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Ready in 1.1s
+ GET / 500 in 142ms
+
+⨯ Error: Objects are not valid as a React child (found: object with keys {nome, preco}).
+  If you meant to render a collection of children, use an array instead.
+</pre>
+
+<p>O conserto é escolher o campo: <code>{produto.nome}</code> e <code>{produto.preco}</code>. Cada ponto
+significa “pegue este campo de dentro do objeto”. Isso é o assunto da aula de objetos e desestruturação; o
+que importa aqui é reconhecer que a tela vazia ou o erro 500 quase sempre apontam para um tipo inesperado,
+não para o Next.js.</p>
+<p>Crie um hábito que economiza horas: quando um valor não aparece como você esperava, pergunte o tipo
+antes de perguntar o resto. No terminal, <code>node -e 'console.log(typeof preco)'</code> responde na hora.
+Dentro do componente, dá para pôr <code>{typeof preco}</code> no JSX por um minuto e ver “number”,
+“string”, “boolean” ou “undefined” na tela — depois apague. E, na dúvida, quebre a linha em duas: uma
+variável com nome no meio do caminho mostra o problema muito antes do que uma expressão comprida dentro das
+chaves.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete o total do dia</p>
+<div class="ex-code">const preco = 5;
+const quantidade = 3;
+
+<input data-answer="let"> total = preco <input data-answer="*"> quantidade;
+
+export default function Home() {
+  return &lt;p&gt;Total: R$ {total}&lt;/p&gt;;
+}</div>
+<p class="ex-dica">Dica: o total começa agora e pode mudar depois, então a palavra que cria a variável é a
+que permite reatribuição. E a operação entre preço e quantidade não é soma: são três pães de cinco reais.
+O resultado tem de ser 15.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. Qual palavra-chave permite trocar o valor da variável
+depois de criada?</p>
+<label><input type="radio" name="q1"> <code>const</code>, porque é mais curta</label>
+<label><input type="radio" name="q1"> <code>let</code>, que cria a variável sem a promessa de constância</label>
+<label><input type="radio" name="q1"> <code>number</code>, porque o valor é uma conta</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. O que <code>typeof "5"</code> devolve?</p>
+<label><input type="radio" name="q2"> <code>"number"</code>, porque parece um número</label>
+<label><input type="radio" name="q2"> <code>"string"</code>, porque está entre aspas</label>
+<label><input type="radio" name="q2"> <code>"5"</code>, porque devolve o próprio valor</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">3. A página tem <code>const esgotado = true;</code> e o JSX
+escreve <code>&lt;p&gt;Pão de queijo: {esgotado}&lt;/p&gt;</code>. O que aparece?</p>
+<label><input type="radio" name="q3"> a palavra <code>true</code> depois dos dois-pontos</label>
+<label><input type="radio" name="q3"> nada depois dos dois-pontos, porque booleano não é impresso</label>
+<label><input type="radio" name="q3"> um erro de tipo na página</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Uma variável é uma gaveta com etiqueta: o nome fica, o valor pode mudar. A linha
+<code>const preco = 5;</code> tem palavra-chave, nome, sinal de atribuição, valor e ponto e vírgula — e o
+sinal de igual manda guardar, não compara. <code>const</code> impede reatribuição;
+<code>let</code> permite, e é por isso que o total do dia começa com <code>let</code>. O JavaScript tem
+poucos tipos, e nesta aula bastam seis: texto entre aspas, número com ponto decimal, booleano
+<code>true</code>/<code>false</code>, <code>null</code>, <code>undefined</code> e objeto.
+<code>typeof</code> responde o nome do tipo, com a pegadinha de devolver <code>"object"</code> para
+<code>null</code>.</p>
+<p>No JSX, texto e número aparecem, booleano e os dois “nadas” desaparecem, lista de textos sai colada e
+objeto quebra a página com <em>Objects are not valid as a React child</em>. Quando um valor chega como
+texto e deveria ser número, converta com <code>Number()</code> — e limpe a vírgula antes, ou a conta vira
+<code>NaN</code>. Comece sempre com <code>const</code>, troque para <code>let</code> só quando precisar,
+declare a variável no mesmo arquivo em que ela aparece e, na dúvida, pergunte o tipo antes de acusar o
+Next.js. Na próxima aula, essas variáveis viram funções: o mesmo cuidado com nomes e tipos, agora para
+guardar <em>ação</em> em vez de valor.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Promises | Guia Next.js</title>
+<meta name="description" content="Promises explicadas do zero: os três estados, o new Promise, o .then, o encadeamento, o Promise.all e o .catch na padaria da Ana, em caixas que rodam de verdade.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Promises: a <span class="hl">senha</span> do forno</h1>
+<p class="intro">Sete da manhã na padaria da Ana, e a Dona Cida pede cinquenta pães para a festa do neto. O
+padeiro não entrega os pães na hora: entrega uma senha e diz para voltar em quarenta minutos. A Ana não fica
+plantada na frente do forno — atende o café, passa troco, repõe a vitrine — e volta com a senha quando o
+pão está pronto. Nesta aula você conhece a senha do JavaScript, a <strong>Promise</strong>: o objeto que
+representa “o valor existe, mas ainda não chegou”. Você vê os três estados de uma promessa, fabrica a sua
+com <code>new Promise</code>, recebe o valor com <code>.then</code>, trata o forno quebrado com
+<code>.catch</code> e espera duas fornadas ao mesmo tempo com <code>Promise.all</code>. No fim, aquele
+<code>Promise { &lt;pending&gt; }</code> que aparece no console deixa de ser um susto e vira o que ele é
+de verdade: uma senha esperando a vez.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que o JavaScript não pode esperar parado e o que ele inventou no lugar.</li>
+  <li>Os três estados de uma promessa e o que cada um permite fazer.</li>
+  <li>Como receber o valor com <code>.then</code> e por que lê-lo antes da hora dá <code>undefined</code>.</li>
+  <li>Como fabricar a sua promessa com <code>new Promise</code>, <code>ok</code> e <code>falha</code>.</li>
+  <li>Como encadear passos e como esperar duas coisas ao mesmo tempo com <code>Promise.all</code>.</li>
+  <li>Onde o Next.js entrega promessas para você e como não terminar com a página em branco.</li>
+</ul>
+</div>
+
+<h2>1. O pão não fica pronto na hora em que você pede</h2>
+<p>A padaria tem um balcão só, e é a Ana quem atende. Se ela parar em frente ao forno esperando o pão assar,
+a fila congela: ninguém paga, ninguém leva pão, o café esfria. O JavaScript trabalha do mesmo jeito: tem
+<strong>uma linha de execução só</strong> e, se você pedir que ela espere, a página inteira para. O clique não
+responde, a rolagem trava. Só que quase tudo o que um site precisa é lento — buscar uma lista no banco,
+chamar a API dos Correios, ler um arquivo do disco. Esperar é inevitável; esperar parado é que não dá.</p>
+<p>A saída que o JavaScript encontrou é a mesma da padaria: pedir e receber uma senha. A função não devolve o
+pão, devolve um bilhete que garante o pão. Esse bilhete é a <strong>Promise</strong>: um objeto que
+representa um valor que ainda vai chegar. Você pode segurar esse objeto, guardá-lo numa variável, passá-lo
+para outra função, imprimir no console. O que você não pode é morder — e é aí que quase todo mundo tropeça
+na primeira semana.</p>
+<p>Toda promessa está sempre em um de três estados, e troca de estado <strong>uma vez só</strong>:
+<em>pendente</em> (<code>pending</code>, o pão no forno), <em>cumprida</em> (<code>fulfilled</code>, o pão
+na mão) ou <em>rejeitada</em> (<code>rejected</code>, o forno quebrou). Depois de cumprida ou rejeitada, ela
+está selada: não volta atrás, não muda de ideia e não recebe um segundo valor. A tabela abaixo põe o balcão
+e o código lado a lado.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que a Ana tem na mão</th><th>O que o JavaScript tem</th><th>O que dá para fazer agora</th></tr></thead>
+<tbody>
+<tr><td>o pão quentinho</td><td>um valor: <code>"Pão francês"</code>, <code>12</code>, <code>{ id: 7 }</code></td><td>usar na hora: somar, mostrar, guardar numa variável</td></tr>
+<tr><td>a senha do forno</td><td>uma <code>Promise</code> pendente</td><td>esperar com <code>.then</code> — ou com <code>await</code>, na próxima aula</td></tr>
+<tr><td>o aviso de que o forno quebrou</td><td>uma <code>Promise</code> rejeitada</td><td>tratar o erro com <code>.catch</code></td></tr>
+<tr><td>o pão já embalado</td><td>uma <code>Promise</code> cumprida, com o valor guardado dentro</td><td>cada <code>.then</code> novo recebe o mesmo valor, quantas vezes você quiser</td></tr>
+</tbody>
+</table>
+</div>
+<p>Repare no que a tabela não promete: ela não garante que a senha vira pão. Uma promessa pode ficar pendente
+para sempre — o pedido que ninguém responde — e pode ser rejeitada. Por isso todo código que espera uma
+promessa precisa de dois caminhos: um para o pão e um para o forno quebrado. No Next.js isso aparece o tempo
+todo. Toda página que busca dados espera uma promessa, e a diferença entre a tela que abre e a tela em branco
+quase sempre está no que aconteceu durante essa espera.</p>
+
+<h2>2. A anatomia de uma promise</h2>
+<p>A promessa não nasce sozinha: alguém precisa fabricá-la. No JavaScript quem fabrica é o
+<code>new Promise</code>, e ele recebe uma função. Essa função tem nome — <strong>função executora</strong> —
+e um comportamento que confunde no começo: ela roda <em>na hora</em>, de forma síncrona, antes de qualquer
+outra coisa. O que demora não é a função executora; é o valor que ela vai entregar mais tarde.</p>
+<p>O JavaScript entrega dois parâmetros para essa função, dois botões: o primeiro cumpre a promessa, o
+segundo a rejeita. Na padaria eles seriam “o pão saiu” e “o forno quebrou”. Os nomes são seus — a maioria dos
+tutoriais usa <code>resolve</code> e <code>reject</code>, este guia usa <code>ok</code> e
+<code>falha</code> porque é mais curto de ler. A ordem é que importa: o primeiro botão cumpre, o segundo
+rejeita. Cada promessa aceita <strong>um</strong> toque: se você apertar <code>ok</code> duas vezes, o segundo
+toque é ignorado; se apertar <code>ok</code> e depois <code>falha</code>, vale o primeiro. A promessa sela no
+primeiro toque.</p>
+<p>Do outro lado do balcão ficam os métodos que recebem o resultado — todos na lista abaixo.</p>
+<dl class="anatomy">
+<dt><code>new Promise(fn)</code></dt>
+<dd>Fabrica a promessa. Recebe uma função e devolve o bilhete na hora, mesmo que o valor demore minutos.</dd>
+<dt>função executora</dt>
+<dd>O corpo que roda imediatamente. É dentro dela que você agenda o trabalho lento e decide quando chamar um dos dois botões.</dd>
+<dt><code>ok</code> (resolve)</dt>
+<dd>O botão que cumpre. Recebe o valor e o guarda na promessa: a partir daí todo <code>.then</code> recebe esse valor.</dd>
+<dt><code>falha</code> (reject)</dt>
+<dd>O botão que rejeita. Costuma receber um <code>Error</code>; a partir daí todo <code>.catch</code> recebe esse erro.</dd>
+<dt><code>.then(fn)</code></dt>
+<dd>A campainha. Registra uma função para rodar quando a promessa cumprir e devolve <em>outra</em> promessa, com o que a função devolver.</dd>
+<dt><code>.catch(fn)</code></dt>
+<dd>A rede de proteção. Registra uma função para rodar quando a promessa rejeitar, e também pega erro de qualquer passo anterior da corrente.</dd>
+<dt><code>.finally(fn)</code></dt>
+<dd>Roda nos dois desfechos, sem receber o valor nem o erro. Bom para fechar conexão, desligar o forno, apagar o aviso de “carregando”.</dd>
+</dl>
+
+<h2>3. Fabricando a senha: <code>new Promise</code></h2>
+<p>Para ver uma promessa de verdade, é preciso um trabalho que demore. O jeito mais simples de simular isso no
+terminal é o <code>setTimeout</code>, que não é uma pausa: é um <strong>agendamento</strong>. Você entrega uma
+função e um número de milissegundos, o JavaScript anota na agenda e volta para o que estava fazendo. Mil
+milissegundos são um segundo, então <code>3000</code> é três segundos.</p>
+<pre class="term">$ cat forno.js
+function assar(prato) {
+  return new Promise((ok) =&gt; {
+    setTimeout(() =&gt; ok(prato), 3000);
+  });
+}
+
+const senha = assar("Bolo de milho");
+console.log(senha);
+senha.then((prato) =&gt; console.log("Saiu do forno:", prato));
+
+$ node forno.js
+Promise { &lt;pending&gt; }
+Saiu do forno: Bolo de milho
+</pre>
+<p>As duas linhas da saída não apareceram juntas. A primeira saiu no mesmo instante em que o programa começou
+a rodar, e é a fotografia da promessa ainda pendente: <code>Promise { &lt;pending&gt; }</code> quer dizer
+“bilhete na mão, pão no forno”. A segunda linha só apareceu três segundos depois, quando o
+<code>setTimeout</code> disparou, chamou <code>ok(prato)</code> e a campainha do <code>.then</code> tocou com
+o valor dentro. Esse intervalo entre uma linha e outra é a promessa inteira: o programa não parou, ele só
+deixou um recado para depois.</p>
+<p>Agora olhe a caixa abaixo. Ela é a mesma padaria, dentro de uma página do Next. O forno cumpre a
+promessa, mas entrega a mão vazia: o <code>ok()</code> foi chamado sem nada dentro, então o valor que chega no
+<code>.then</code> é <code>undefined</code> — o JavaScript não inventa. Sua missão é passar o prato para o
+botão.</p>
+<div class="trynext" data-goal="texto:Saiu do forno: Bolo de milho">
+  <p class="try-task">O forno assa o bolo, mas chama <code>ok()</code> sem valor e a página mostra
+  “Saiu do forno:” sem nada depois. Passe o <code>prato</code> para dentro do <code>ok</code>, rode de novo e
+  veja o valor atravessar a promessa até a tela.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function assar(prato) {
+  return new Promise((ok) =&gt; {
+    setTimeout(() =&gt; {
+      ok();
+    }, 150);
+  });
+}
+
+export default function Home() {
+  return assar("Bolo de milho").then((prato) =&gt; &lt;p&gt;Saiu do forno: {prato}&lt;/p&gt;);
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Saiu do forno: &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function assar(prato) {
+  return new Promise((ok) =&gt; {
+    setTimeout(() =&gt; {
+      ok(prato);
+    }, 150);
+  });
+}
+
+export default function Home() {
+  return assar("Bolo de milho").then((prato) =&gt; &lt;p&gt;Saiu do forno: {prato}&lt;/p&gt;);
+}</pre>
+</div>
+<p>Uma promessa sem valor não é erro: é uma promessa cumprida com <code>undefined</code>. O console não
+reclama, o build passa e a tela fica com o espaço vazio depois dos dois-pontos. Guarde o detalhe, porque ele
+volta em outros disfarces — a função que esqueceu o <code>return</code>, a que buscou o dado e não devolveu
+nada.</p>
+
+<h2>4. A campainha toca: <code>.then</code></h2>
+<p>O <code>.then</code> é o método mais usado da vida de uma promessa, e ele faz uma coisa só: registra uma
+função para ser chamada quando o valor chegar. Repare na palavra <em>registra</em>. A função que você passa
+não roda naquele momento. Ela fica guardada dentro da promessa, esperando. O JavaScript segue para a linha
+seguinte sem esperar nada — e é justamente por isso que a ordem das linhas do seu arquivo não é a ordem em
+que as coisas acontecem.</p>
+<pre class="term">$ cat bilhete.js
+function buscarPedido() {
+  return new Promise((ok) =&gt; setTimeout(() =&gt; ok({ itens: 2 }), 2000));
+}
+
+let mensagem = "carregando...";
+
+buscarPedido().then((pedido) =&gt; {
+  mensagem = pedido.itens + " itens";
+  console.log("quando chegou:", mensagem);
+});
+
+console.log("na hora:", mensagem);
+
+$ node bilhete.js
+na hora: carregando...
+quando chegou: 2 itens
+</pre>
+<p>Leia a saída com atenção, porque ela é o retrato de um bug clássico. A linha do <code>console.log</code>
+que está no fim do arquivo rodou <strong>primeiro</strong>, ainda com o texto “carregando...”, porque a
+função do <code>.then</code> estava apenas registrada. O valor chegou dois segundos depois, mudou a variável
+e imprimiu a segunda linha. Se a página tivesse lido <code>mensagem</code> no meio desse caminho, teria
+mostrado “carregando...” para sempre — mesmo com o dado já a caminho.</p>
+<p>Dentro de um componente do Next, o conserto é mais elegante do que parece: um componente pode
+<strong>devolver a promessa de uma tela</strong>. Em vez de ler o valor antes da hora, você devolve
+<code>buscarPedido().then((pedido) =&gt; &lt;p&gt;...&lt;/p&gt;)</code>. O React entende que aquele componente
+ainda está esperando, aguarda a promessa e só então monta o HTML. É a mesma ideia do <code>await</code> que
+você vai aprender na próxima aula, escrita com o <code>.then</code> à mostra.</p>
+<div class="trynext" data-goal="texto:Pedido: 2 pães franceses">
+  <p class="try-task">O componente pede o pão, guarda a promessa numa variável e lê a variável logo em
+  seguida: a tela congela em “carregando...”. Faça o componente devolver a promessa da tela, com o
+  <code>.then</code> em volta do JSX, para o pedido aparecer pronto.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function buscarPedido() {
+  return new Promise((ok) =&gt; {
+    setTimeout(() =&gt; ok("2 pães franceses"), 150);
+  });
+}
+
+export default function Home() {
+  let pedido = "carregando...";
+  buscarPedido().then((valor) =&gt; {
+    pedido = valor;
+  });
+  return &lt;p&gt;Pedido: {pedido}&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Pedido: carregando...&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function buscarPedido() {
+  return new Promise((ok) =&gt; {
+    setTimeout(() =&gt; ok("2 pães franceses"), 150);
+  });
+}
+
+export default function Home() {
+  return buscarPedido().then((valor) =&gt; &lt;p&gt;Pedido: {valor}&lt;/p&gt;);
+}</pre>
+</div>
+<p>A diferença entre o antes e o depois é de duas linhas e de uma ideia: o código que falha enche uma gaveta
+para ler depois; o que funciona devolve o próprio bilhete para quem sabe esperar. No Next.js, quem espera é o
+servidor que monta a página.</p>
+
+<h2>5. O pão não está dentro do bilhete</h2>
+<p>Agora o erro que mais aparece em quem está começando: tratar a promessa como se ela fosse o valor. A
+promessa é um objeto como outro qualquer, com propriedades internas que você não vê. Se o pedido tem
+<code>id</code> e <code>itens</code>, a promessa <strong>não</strong> tem: <code>pedido.id</code> devolve
+<code>undefined</code>, <code>pedido.itens</code> devolve <code>undefined</code> e
+<code>pedido.itens.length</code> estoura um erro que derruba a página. Desestruturar
+<code>const { id } = pedido</code> dá no mesmo: o <code>id</code> sai vazio, porque não há
+<code>id</code> nenhum no bilhete.</p>
+<div class="cenario">
+<p class="cen-titulo">A tela mostrou “Pedido ” e nada mais</p>
+<p>O componente recebeu a promessa, escreveu <code>&lt;h1&gt;Pedido {pedido.id}&lt;/h1&gt;</code> e o espaço
+depois do número ficou vazio. Não há erro no terminal, o build passa e a página abre: só falta o dado. O
+conserto não é criar um valor padrão nem usar <code>||</code>. É mover a leitura para dentro do
+<code>.then</code> — lá, e só lá, <code>pedido.id</code> existe.</p>
+</div>
+<p>Quando a promessa cai no meio de um texto, o JavaScript mostra a cara dela. <code>"Pedido " +
+promessa</code> não dá erro: dá <code>"Pedido [object Promise]"</code>. Numa conta, o resultado é pior
+ainda — <code>preco1 + preco2</code>, com duas promessas, vira a string
+<code>"[object Promise][object Promise]"</code>, e uma multiplicação vira <code>NaN</code>. Toda vez que
+aparecer <code>[object Promise]</code> na tela, leia como um recado: você colou o bilhete onde ia o pão.</p>
+<p>Existe uma exceção moderna que engana: quando a promessa aparece <em>sozinha</em> dentro do JSX, como em
+<code>&lt;p&gt;{buscarPedido()}&lt;/p&gt;</code>, o React 19 consegue esperar e mostrar o valor. Não conte com
+esse truque: assim que você soma, corta um texto ou lê uma propriedade, o que está na mão é o bilhete.</p>
+
+<h2>6. Encadear sem escada: o <code>return</code> que emenda</h2>
+<p>O <code>.then</code> não serve só para mostrar: ele devolve uma <strong>nova promessa</strong>, com o que a
+sua função devolver dentro. É isso que permite emendar um passo no outro. Cada
+<code>.then</code> recebe o resultado do anterior e entrega o seu para o seguinte, como uma esteira de
+padaria: a massa passa por sovar, descansar e assar sem sair da linha.</p>
+<p>Há uma mágica pequena nessa esteira: se a sua função devolve uma promessa, o próximo
+<code>.then</code> recebe o <em>valor</em> dessa promessa, não a promessa. O JavaScript achata o embrulho
+sozinho. É por isso que <code>buscarPedido().then((p) =&gt; buscarItens(p.id))</code> entrega os itens no
+passo seguinte, e não um bilhete de bilhete.</p>
+<div class="cenario">
+<p class="cen-titulo">Esqueci o <code>return</code> e o passo seguinte ficou vazio</p>
+<p>Dentro do <code>.then</code> você escreveu <code>{ itens: pedido.itens }</code> ou calculou o total numa
+variável sem devolver nada. O passo seguinte recebe <code>undefined</code> e a tela fica pela metade. Em
+<code>.then</code>, o que emenda os passos é o <code>return</code>. Se a função tem chaves, ela precisa
+devolver de propósito; se tem só uma expressão, o retorno é implícito.</p>
+</div>
+<p>A corrente também tem um problema de leitura. Com três ou quatro passos, o código vira uma escada de
+<code>.then</code> aninhados e fica difícil de acompanhar com o olho. O JavaScript moderno resolveu isso com
+<code>async</code> e <code>await</code>: a mesma corrente, escrita em linhas retas. É exatamente o assunto da
+próxima aula — e vale saber que o <code>await</code> não substitui a promessa, ele só espera por ela com uma
+roupa mais confortável.</p>
+
+<h2>7. Duas fornadas ao mesmo tempo: <code>Promise.all</code></h2>
+<p>A Ana tem dois fornos e precisa do pão e do bolo para a mesma encomenda. Assar um depois do outro leva o
+dobro do tempo; assar os dois ao mesmo tempo leva o tempo do mais lento. O JavaScript faz o mesmo com
+promessas — mas só se você pedir. Duas buscas emendadas por <code>.then</code>, uma esperando a outra, são
+duas esperas em fila: a segunda só começa quando a primeira termina.</p>
+<p>Quem junta as duas é o <code>Promise.all</code>. Você entrega uma lista de promessas e recebe
+<strong>uma</strong> promessa, que cumpre quando todas cumprirem, com um array de resultados
+<em>na ordem em que você escreveu</em> — não na ordem em que terminaram. O pão pode ficar pronto antes do
+bolo e o array continua com o pão na primeira posição. Se uma das promessas rejeitar, a promessa do
+<code>Promise.all</code> rejeita inteira: o forno que quebrou derruba a fornada toda. Para o caso de “quero
+cada resultado, mesmo os que falharam”, existe o <code>Promise.allSettled</code>.</p>
+<div class="trynext" data-goal="texto:Total do pedido: R$ 12">
+  <p class="try-task">A caixa soma duas promessas em vez de dois preços e a tela mostra
+  “[object Promise][object Promise]”. Espere as duas com <code>Promise.all</code>, pegue os valores e faça a
+  página mostrar o total certo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function buscarPreco(produto) {
+  return new Promise((ok) =&gt; {
+    setTimeout(() =&gt; ok(produto === "Pão francês" ? 5 : 7), 150);
+  });
+}
+
+export default function Home() {
+  const pao = buscarPreco("Pão francês");
+  const cafe = buscarPreco("Café");
+  const total = pao + cafe;
+  return &lt;p&gt;Total do pedido: R$ {total}&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Total do pedido: R$ [object Promise][object Promise]&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+function buscarPreco(produto) {
+  return new Promise((ok) =&gt; {
+    setTimeout(() =&gt; ok(produto === "Pão francês" ? 5 : 7), 150);
+  });
+}
+
+export default function Home() {
+  const precos = Promise.all([buscarPreco("Pão francês"), buscarPreco("Café")]);
+  return precos.then(([pao, cafe]) =&gt; {
+    const total = pao + cafe;
+    return &lt;p&gt;Total do pedido: R$ {total}&lt;/p&gt;;
+  });
+}</pre>
+</div>
+<p>Repare que as duas chamadas a <code>buscarPreco</code> acontecem antes do <code>Promise.all</code>: os dois
+fornos já estão acesos quando a espera começa. Esperar uma depois da outra levaria o dobro do tempo — é a
+diferença entre esperar junto e esperar em fila.</p>
+
+<h2>8. Quando a promessa quebra: <code>falha</code> e <code>.catch</code></h2>
+<p>Nem toda senha vira pão. O forno pode quebrar, a rede pode cair, o produto pode não existir mais. Numa
+promessa, esse desfecho tem um botão próprio: o <code>falha</code>, que costuma receber um
+<code>Error</code>. O objeto de erro guarda a mensagem em <code>erro.message</code>, e é essa mensagem que a
+maioria das telas de erro mostra para o leitor.</p>
+<p>Do outro lado, quem escuta o desfecho ruim é o <code>.catch</code>. Ele funciona como uma rede esticada
+embaixo da corrente: qualquer rejeição de qualquer passo anterior cai ali, com o erro na mão. Se você não
+estica a rede, o erro não some — ele escapa para o console e, no servidor do Next, vira uma página de erro
+500. O <code>.finally</code>, quando existe, roda depois dos dois caminhos, e serve para desligar o aviso de
+“carregando” mesmo quando deu errado.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Starting...
+ ✓ Ready in 1.2s
+
+ GET / 500 in 143ms
+
+⨯ Error: forno vazio
+    at assar (app/page.jsx:5:20)
+
+⚠ UnhandledPromiseRejectionWarning: Error: forno vazio
+</pre>
+<p>O <code>500</code> já diz que a página respondeu com erro, e a linha do <code>⨯</code> diz qual foi:
+<code>forno vazio</code>. A última linha é o aviso de que ninguém tratou a rejeição — o mesmo
+<code>UnhandledPromiseRejection</code> que o navegador escreve no console quando um <code>.catch</code> falta.
+Nos dois casos o conserto é o mesmo: um <code>.catch</code> no fim da corrente, devolvendo uma tela decente em
+vez de deixar a promessa quebrada solta.</p>
+<div class="cenario">
+<p class="cen-titulo">O <code>.catch</code> estava no meio do caminho</p>
+<p>Você colou o <code>.catch</code> logo depois da primeira busca e depois emendou mais dois
+<code>.then</code>. Quando o segundo passo falhou, ninguém pegou: a rede ficou para trás. <code>.catch</code>
+é o último da corrente, sempre. Se precisar tratar um passo específico, use um <code>.catch</code> naquele
+trecho e devolva um valor para a corrente seguir.</p>
+</div>
+<p>E existe o <code>.catch</code> que faz de conta: <code>.catch(() =&gt; {})</code>, uma função vazia só para
+o console ficar quieto. Ele cala o aviso e esconde o problema — a tela fica em branco e você perde a única
+pista que tinha. Um bom <code>.catch</code> mostra alguma coisa: uma mensagem, um aviso, uma lista vazia com
+explicação. Erro tratado é erro contado.</p>
+
+<h2>9. Onde as promises aparecem no Next.js</h2>
+<p>No Next.js você não precisa fabricar promessas para começar: elas vêm de fábrica. O <code>fetch</code>,
+que busca dados na rede, devolve uma promessa. As funções <code>cookies()</code> e <code>headers()</code>,
+que leem a requisição, devolvem promessas. E, a partir do Next 15, os parâmetros da rota também:
+<code>params</code> e <code>searchParams</code> chegam ao componente como promessas — inclusive no
+<code>page.jsx</code> de uma pasta como <code>app/pedidos/[id]</code>.</p>
+<p>Se você fez a aula da primeira página, escreveu <code>const { id } = await params;</code> e funcionou sem
+explicação. Agora você sabe o que aquele <code>await</code> estava esperando: uma promessa que o Next entrega
+com os pedaços da URL dentro. Sem esperar, a desestruturação sai vazia e a página mostra “Pedido ” — o mesmo
+sintoma da seção 5, com outra roupa.</p>
+<p>A caixa abaixo é uma rota dinâmica de verdade: ela abre em <code>/pedidos/7</code> e a tabela de rotas
+mostra <code>/pedidos/[id]</code> com o símbolo de página dinâmica. O componente recebe <code>params</code>,
+lê o <code>id</code> antes da hora e mostra o número em branco. Sua missão é esperar a promessa com
+<code>.then</code> e devolver a tela de dentro dele.</p>
+<div class="trynext" data-goal="rota:/pedidos/[id];;texto:Pedido 7" data-rota="/pedidos/7">
+  <p class="try-task">A rota abre em <code>/pedidos/7</code>, mas o <code>id</code> sai vazio porque
+  <code>params</code> é uma promessa. Espere o <code>params</code> com <code>.then</code> e mostre o título
+  “Pedido 7”.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/pedidos/[id]/page.jsx
+export default function Pedido({ params }) {
+  const { id } = params;
+  return &lt;h1&gt;Pedido {id}&lt;/h1&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /pedidos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /pedidos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;Pedido &lt;/h1&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/pedidos/[id]/page.jsx
+export default function Pedido({ params }) {
+  return params.then(({ id }) =&gt; &lt;h1&gt;Pedido {id}&lt;/h1&gt;);
+}</pre>
+</div>
+<p>Um componente de servidor também pode ser <code>async</code> e usar <code>await</code> direto no corpo — é o
+que quase todo código de Next faz hoje, e é o que a próxima aula ensina em detalhe.
+<code>params.then(...)</code> e <code>const { id } = await params;</code> entregam o mesmo HTML; a segunda
+forma é mais curta quando há três ou quatro esperas seguidas.</p>
+
+<h2>10. Os tropeços da primeira semana</h2>
+<p>Quase todo problema com promessas se anuncia por uma destas mensagens. Elas não são castigo: são o
+JavaScript dizendo o que você fez. Aprender a ler cada uma economiza horas de tentativa e erro.</p>
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que aparece</th><th>O que quer dizer</th><th>O conserto</th></tr></thead>
+<tbody>
+<tr><td><code>[object Promise]</code> na tela</td><td>você colou o bilhete onde ia o valor</td><td>use o valor dentro do <code>.then</code>, não a promessa</td></tr>
+<tr><td>espaço vazio onde devia ter número</td><td>leu uma propriedade que só existe depois da espera</td><td>espere primeiro; <code>pedido.id</code> só vale dentro do <code>.then</code></td></tr>
+<tr><td><code>Cannot read properties of undefined</code></td><td>o valor chegou <code>undefined</code>: um <code>ok()</code> sem argumento ou um <code>return</code> esquecido</td><td>entregue o valor no <code>ok</code> e devolva algo de cada passo</td></tr>
+<tr><td><code>await is only valid in async functions</code></td><td>você usou <code>await</code> fora de uma função <code>async</code></td><td>marque a função com <code>async</code> ou troque por <code>.then</code></td></tr>
+<tr><td><code>UnhandledPromiseRejection</code> / erro 500</td><td>uma promessa rejeitou e ninguém tratou</td><td>feche a corrente com <code>.catch</code></td></tr>
+</tbody>
+</table>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A promessa foi feita e esquecida</p>
+<p>Você chamou <code>buscarPedido();</code> numa linha, sem <code>.then</code>, e foi para a linha seguinte
+esperando o valor. O pedido até acontece — o forno acende, o dado chega —, mas ninguém está do outro lado
+para receber. Não há erro, não há aviso, só uma tela vazia. Promessa sem <code>.then</code> é senha jogada
+fora: se você não vai usar o resultado, não peça.</p>
+</div>
+<p>Uma dica de leitura para o resto do guia: quando um valor aparece como <code>undefined</code>, pergunte de
+onde ele deveria vir antes de espalhar <code>|| 0</code> pelo código. Se a resposta for “de uma promessa”, o
+problema está na espera.</p>
+<div class="exercise">
+<p class="ex-titulo">Complete a fornada</p>
+<div class="ex-code">function assar(prato) {
+  return new <input data-answer="Promise">((ok, falha) =&gt; {
+    setTimeout(() =&gt; <input data-answer="ok|resolve">(prato), 300);
+  });
+}
+
+export default function Home() {
+  return assar("Bolo de milho")
+    .<input data-answer="then">((prato) =&gt; &lt;p&gt;Saiu do forno: {prato}&lt;/p&gt;)
+    .<input data-answer="catch">((erro) =&gt; &lt;p&gt;Deu ruim: {erro.message}&lt;/p&gt;);
+}</div>
+<p class="ex-dica">Dica: o que fabrica a promessa é o <code>new Promise</code>; o botão que cumpre é o
+<code>ok</code>; quem recebe o valor é o <code>.then</code>; e quem recolhe o erro é o <code>.catch</code>.</p>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">1. O que uma promessa pendente guarda?</p>
+<label><input type="radio" name="q1"> o valor final, já calculado</label>
+<label><input type="radio" name="q1"> o bilhete de que o valor ainda vai chegar</label>
+<label><input type="radio" name="q1"> uma cópia do HTML da página</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">2. Qual método recebe o valor quando a promessa cumpre?</p>
+<label><input type="radio" name="q2"> <code>.then</code></label>
+<label><input type="radio" name="q2"> <code>.catch</code></label>
+<label><input type="radio" name="q2"> <code>.finally</code></label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">3. <code>Promise.all([a, b])</code> entrega o quê?</p>
+<label><input type="radio" name="q3"> só a primeira promessa que terminar</label>
+<label><input type="radio" name="q3"> a soma dos dois valores</label>
+<label><input type="radio" name="q3"> um array com os dois valores, na ordem em que você escreveu</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Uma promessa é a senha do forno: um objeto que representa um valor que ainda vai chegar, e que passa por
+três estados — pendente, cumprida ou rejeitada — trocando de estado uma vez só. Você fabrica uma com
+<code>new Promise</code>, cuja função executora roda na hora e recebe dois botões: <code>ok</code> cumpre e
+entrega o valor, <code>falha</code> rejeita com um erro. Do outro lado, <code>.then</code> registra o que
+fazer quando o valor chega, <code>.catch</code> recolhe o erro de qualquer passo da corrente e
+<code>.finally</code> roda nos dois desfechos. A regra de ouro: o pão não está dentro do bilhete — ler
+<code>pedido.id</code> antes da hora dá <code>undefined</code>, somar promessas dá
+<code>[object Promise]</code>. Encadeie com <code>return</code>, junte esperas com
+<code>Promise.all</code> e feche sempre com <code>.catch</code>. No Next, <code>params</code>,
+<code>searchParams</code>, <code>cookies()</code> e <code>fetch</code> chegam como promessas; na próxima
+aula você troca o <code>.then</code> pelo <code>async</code> e <code>await</code> e escreve a mesma espera em
+linhas retas.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

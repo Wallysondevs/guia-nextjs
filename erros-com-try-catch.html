@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Erros com try/catch | Guia Next.js</title>
+<meta name="description" content="Erros com try/catch no JavaScript do Next.js: ler a mensagem, proteger o código com try e catch, criar erro com throw, usar finally e não engolir a falha na padaria da Ana.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>Erros com <span class="hl">try/catch</span></h1>
+<p class="intro">A Ana já sabe montar páginas com o Next.js, mas na terça-feira a tela da padaria ficou
+cinza no meio do expediente e o terminal encheu de texto vermelho. O culpado era um produto que saiu do
+estoque: a página pediu o preço de um bolo que não existia mais, o JavaScript parou de executar e nada
+depois daquela linha apareceu. Nesta aula ela aprende a <strong>conversar com o erro</strong>: ler a
+mensagem, proteger o trecho perigoso com <code>try</code> e <code>catch</code>, criar erro de propósito
+com <code>throw</code> e usar <code>finally</code> para o que precisa acontecer de qualquer jeito.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é um erro de verdade, e por que ele não é “o Next quebrado”.</li>
+  <li>Como ler uma mensagem de erro sem entrar em pânico.</li>
+  <li>O que <code>try</code> e <code>catch</code> fazem, linha por linha.</li>
+  <li>Como o <code>catch</code> recebe o erro e o que tem dentro dele.</li>
+  <li>Como criar seu próprio erro com <code>throw new Error(…)</code>.</li>
+  <li>Para que serve o <code>finally</code> e por que engolir erro é pecado.</li>
+</ul>
+</div>
+
+<h2>1. O erro não é o fim do mundo: é um objeto</h2>
+<p>Quando o JavaScript não consegue fazer o que você pediu, ele <strong>para a execução naquela
+linha</strong> e sobe um aviso. Esse aviso tem nome, tem mensagem e tem endereço. Chamamos tudo isso de
+“erro”, mas o que existe por baixo é um objeto comum, do tipo <code>Error</code>, com propriedades que
+você pode ler. Essa é a primeira virada de chave da aula: o erro não é uma nuvem, é um dado.</p>
+<p>Na padaria da Ana, a página fazia mais ou menos isto: pega o código do produto, procura no catálogo,
+mostra o preço. Enquanto todo código existia, tudo bem. No dia em que o bolo saiu do catálogo, a busca
+devolveu <code>undefined</code> — o “nada” do JavaScript — e a linha seguinte tentou ler o preço de
+<em>nada</em>. O motor parou ali e não desenhou mais nada.</p>
+<p>Isso vale para o Next.js inteiro: página, layout, componente, função de apoio. Todo código de
+JavaScript que roda no servidor durante a renderização pode falhar, e quando ele falha sem proteção a
+página não sai. O <code>try/catch</code> existe para você decidir <em>o que fazer</em> quando isso
+acontece, em vez de entregar a tela cinza para a cliente na fila do balcão.</p>
+
+<dl class="anatomy">
+<dt><code>try { … }</code></dt>
+<dd>O bloco do risco. Tudo que pode dar errado entra aqui dentro. Não é um “se der erro, ignore”: é um
+“se der erro, me entregue o erro”.</dd>
+<dt><code>catch (erro) { … }</code></dt>
+<dd>O plano B. Só roda quando algo dentro do <code>try</code> falhou. O parêntese recebe o objeto do
+erro numa variável — o nome é escolha sua, <code>erro</code> é o mais comum.</dd>
+<dt><code>throw new Error("…")</code></dt>
+<dd>A sua vez de reclamar. Cria um erro novo, com a mensagem que você escrever, e joga para o
+<code>catch</code> mais próximo.</dd>
+<dt><code>erro.message</code></dt>
+<dd>A frase que descreve a falha. No caso do bolo: “Não temos bolo de fubá hoje”. É isso que o
+<code>catch</code> mostra na tela.</dd>
+<dt><code>erro.name</code></dt>
+<dd>O tipo do erro: <code>TypeError</code>, <code>ReferenceError</code>, <code>SyntaxError</code> ou
+<code>Error</code>, quando foi você que criou.</dd>
+<dt><code>finally { … }</code></dt>
+<dd>O bloco que roda sempre: deu certo, deu errado, deu <code>return</code>. Serve para limpar, fechar e
+avisar.</dd>
+</dl>
+
+<h2>2. Dois erros que a Ana viu no mesmo dia</h2>
+<p>Antes de escrever <code>try</code>, vale reconhecer o que o terminal já estava dizendo. O primeiro
+erro do dia foi de <em>tipo</em>: o código tentou usar um método de um valor que não existia. O segundo
+foi de <em>referência</em>: o código chamou um nome que nunca foi criado. Os nomes assustam, a diferença
+é simples.</p>
+<p><strong>TypeError</strong> quer dizer “o valor existe, mas não é do tipo que você pensa”. Ler
+<code>preco.toFixed(2)</code> quando <code>preco</code> é <code>undefined</code> cai aqui. É o campeão
+de audiência, porque quase sempre vem de um dado que faltou.</p>
+<p><strong>ReferenceError</strong> quer dizer “esse nome não existe no escopo”. Você escreveu
+<code>preçu</code> com cedilha em vez de <code>preco</code>, ou usou uma variável antes de declará-la. A
+mensagem é literal: <em>preçu is not defined</em>.</p>
+<p>Existe ainda o <strong>SyntaxError</strong>, que aparece antes de qualquer coisa rodar: falta um
+parêntese, sobra uma vírgula, uma tag JSX ficou aberta. Nesse caso nem chega a existir execução — o
+compilador para no arquivo e aponta a linha.</p>
+
+<pre class="term">$ node -e "const precos = { pao: 1.2 }; console.log(precos.bolo.toFixed(2))"
+
+undefined
+TypeError: Cannot read properties of undefined (reading 'toFixed')
+    at [eval]:1:44
+    at node:internal/main/eval_string:28:3
+
+Node.js v20.11.1
+</pre>
+
+<p>Leia de baixo para cima, do jeito que a gente lê uma pilha de pratos: a primeira linha é o que
+aconteceu (<code>TypeError</code>), a segunda é a frase que explica (<em>não é possível ler propriedades
+de undefined</em>), e a terceira mostra <strong>onde</strong> — arquivo, linha e coluna. No navegador, o
+mesmo erro aparece no console do DevTools com a mesma estrutura, e no Next.js ele aparece no terminal
+porque a renderização acontece no servidor.</p>
+<p>Repare em um detalhe importante: o erro não diz “o bolo não existe”. Ele diz “você tentou ler
+<code>toFixed</code> de <code>undefined</code>”. O motor não conhece a padaria; ele só sabe o que
+aconteceu com os valores. Traduzir a mensagem técnica para a frase da padaria é trabalho seu — e é
+exatamente aí que entra o <code>try/catch</code>.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Nome do erro</th><th>Quando aparece</th><th>Exemplo na padaria</th></tr></thead>
+<tbody>
+<tr><td><code>TypeError</code></td><td>o valor existe, mas não é do tipo esperado</td><td>ler o preço de um produto que veio <code>undefined</code></td></tr>
+<tr><td><code>ReferenceError</code></td><td>o nome usado não foi declarado</td><td>escrever <code>preçu</code> em vez de <code>preco</code></td></tr>
+<tr><td><code>SyntaxError</code></td><td>o arquivo nem chega a rodar</td><td>tag JSX sem fechar, chave sobrando</td></tr>
+<tr><td><code>Error</code></td><td>você criou com <code>throw new Error</code></td><td>“Não temos bolo de fubá hoje”</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>3. <code>try</code> e <code>catch</code>: o mínimo que funciona</h2>
+<p>A estrutura é sempre a mesma: um bloco <code>try</code> com o código de risco, seguido de um bloco
+<code>catch</code> que recebe o erro entre parênteses. Não precisa de mais nada — nem de importar
+biblioteca, nem de configurar o Next. É JavaScript puro, criado nos anos 1990 e usado até hoje.</p>
+<p>Duas regras práticas evitam 90% da confusão. Primeira: <strong>o <code>catch</code> só roda se o
+<code>try</code> falhar</strong>. Deu tudo certo, o <code>catch</code> é ignorado como se não existisse.
+Segunda: <strong>o <code>try</code> deve ser curto</strong>. Proteja a linha perigosa, não a função
+inteira; se o <code>try</code> tem trinta linhas, você não vai saber qual delas falhou.</p>
+<p>Na caixa abaixo, a página já está protegida — mas o <code>catch</code> joga fora o que o erro tem de
+mais útil. Ele mostra “Deu erro ao buscar o produto” e esconde a frase que explica o motivo. Quem lê a
+tela não sabe se o problema foi o código, o estoque ou a internet. Sua missão é mostrar a mensagem que
+veio dentro do erro.</p>
+
+<div class="trynext" data-goal="texto:Produto 7 não está no estoque">
+  <p class="try-task">O produto de código 7 saiu do estoque e o <code>catch</code> mostra uma frase
+  genérica. Troque o texto fixo por <code>{erro.message}</code> e clique em Verificar: a tela deve
+  explicar o que aconteceu de verdade.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const estoque = [
+  { id: 1, nome: "Pão francês", preco: 1.2 },
+  { id: 2, nome: "Café", preco: 4 }
+];
+
+function buscarProduto(id) {
+  const achado = estoque.find((p) =&gt; p.id === id);
+  if (!achado) {
+    throw new Error("Produto " + id + " não está no estoque");
+  }
+  return achado;
+}
+
+export default function Home() {
+  try {
+    const produto = buscarProduto(7);
+    return &lt;p&gt;{produto.nome} custa R$ {produto.preco}&lt;/p&gt;;
+  } catch (erro) {
+    return &lt;p&gt;Deu erro ao buscar o produto.&lt;/p&gt;;
+  }
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Deu erro ao buscar o produto.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const estoque = [
+  { id: 1, nome: "Pão francês", preco: 1.2 },
+  { id: 2, nome: "Café", preco: 4 }
+];
+
+function buscarProduto(id) {
+  const achado = estoque.find((p) =&gt; p.id === id);
+  if (!achado) {
+    throw new Error("Produto " + id + " não está no estoque");
+  }
+  return achado;
+}
+
+export default function Home() {
+  try {
+    const produto = buscarProduto(7);
+    return &lt;p&gt;{produto.nome} custa R$ {produto.preco}&lt;/p&gt;;
+  } catch (erro) {
+    return &lt;p&gt;{erro.message}&lt;/p&gt;;
+  }
+}</pre>
+</div>
+
+<p>O que mudou foi uma linha. O <code>try</code> continuou falhando do mesmo jeito; o que mudou foi o
+destino da falha. Em vez de virar tela cinza, ela virou uma frase em português no meio da página:
+<em>Produto 7 não está no estoque</em>. Isso é o <code>try/catch</code> pagando o próprio aluguel: o
+erro deixa de ser um acidente e passa a ser uma informação que você escolheu mostrar.</p>
+
+<h2>4. O que tem dentro do erro</h2>
+<p>O parêntese do <code>catch</code> recebe um objeto. Você pode dar o nome que quiser —
+<code>erro</code>, <code>e</code>, <code>falha</code>, <code>problema</code> — mas o conteúdo é sempre o
+mesmo, e vale conhecer as três propriedades mais usadas.</p>
+<p><code>erro.message</code> é a frase. No <code>TypeError</code> do começo da aula:
+“Cannot read properties of undefined (reading 'toFixed')”. Quando o erro foi criado por você, é
+exatamente o texto que você escreveu no <code>new Error(…)</code>.</p>
+<p><code>erro.name</code> é o tipo, em uma palavra: <code>TypeError</code>, <code>ReferenceError</code>,
+<code>SyntaxError</code> ou <code>Error</code>. Mostrar o nome na tela é útil em página de teste e quase
+sempre exagerado em página de cliente; mostrar no console é sempre boa ideia.</p>
+<p><code>erro.stack</code> é a lista de chamadas, aquela pilha de linhas que aparece no terminal. É o que
+você copia quando pede ajuda. Não mostre isso na tela da padaria: além de assustar, entrega detalhes do
+seu código para qualquer visitante.</p>
+
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Starting...
+ ✓ Ready in 1.2s
+ GET / 500 in 214ms
+
+⨯ Error: Produto 7 não está no estoque
+    at buscarProduto (app/page.jsx:12:11)
+    at Home (app/page.jsx:18:21)
+</pre>
+
+<p>Compare as duas saídas de terminal desta aula. Na primeira, o erro veio do JavaScript puro, num
+script solto: nome, mensagem e pilha. Na segunda, o erro atravessou o servidor do Next e virou
+<code>500</code> — o código HTTP de “deu problema aqui dentro”. O <code>app/page.jsx:12:11</code> é o
+mapa: arquivo, linha 12, coluna 11. Abra o arquivo nessa linha e você está no <code>throw</code>.</p>
+<p>É por isso que o <code>try/catch</code> também é uma ferramenta de depuração: quando você protege um
+trecho e mostra a mensagem, o erro para de derrubar a página inteira e vira uma linha na tela. Se o
+problema é no cadastro do produto, você descobre em cinco segundos, sem abrir o terminal.</p>
+
+<h2>5. <code>throw</code>: criar o erro de propósito</h2>
+<p>Nem todo erro nasce de um acidente. Às vezes o dado é válido para o JavaScript e inválido para a
+padaria: um preço que não existe, um pedido sem cliente, um código de produto que ninguém cadastrou.
+Nesses casos, quem sabe que algo está errado é você, e o jeito de avisar o resto do programa é
+<code>throw</code>.</p>
+<p><code>throw new Error("Não temos bolo de fubá hoje")</code> faz duas coisas ao mesmo tempo: cria o
+objeto do erro e o joga para fora da função. O primeiro <code>catch</code> que estiver no caminho pega
+esse objeto. Se não houver nenhum, o erro sobe até o topo e derruba a página — que é o comportamento
+correto quando ninguém tratou o problema.</p>
+<p>Repare que <code>throw</code> não é <code>return</code>. O <code>return</code> devolve um valor e a
+função termina em paz; o <code>throw</code> interrompe a função no meio e marca a chamada como falha. É
+uma saída de emergência, e o <code>catch</code> é o paraquedas.</p>
+<p>Na próxima caixa o código não usa <code>throw</code> nenhum. Ele procura o preço do bolo, não acha e
+devolve <code>undefined</code> — e a página mostra “Bolo de fubá: R$ ” com um buraco no fim, como se o
+bolo fosse de graça. Conserte criando o erro no lugar certo e tratando ele com <code>catch</code>.</p>
+
+<div class="trynext" data-goal="texto:Não temos bolo de fubá hoje">
+  <p class="try-task">O bolo não está na tabela de preços e a etiqueta saiu com o valor em branco. Crie
+  um erro dentro de <code>lerPreco</code> quando o código não existir e mostre a mensagem dele na
+  página.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const precos = {
+  pao: 1.2,
+  cafe: 4
+};
+
+function lerPreco(codigo, nome) {
+  const preco = precos[codigo];
+  return preco;
+}
+
+export default function Home() {
+  const preco = lerPreco("bolo", "bolo de fubá");
+  return &lt;p&gt;Bolo de fubá: R$ {preco}&lt;/p&gt;;
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;p&gt;Bolo de fubá: R$ &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const precos = {
+  pao: 1.2,
+  cafe: 4
+};
+
+function lerPreco(codigo, nome) {
+  const preco = precos[codigo];
+  if (preco === undefined) {
+    throw new Error("Não temos " + nome + " hoje");
+  }
+  return preco;
+}
+
+export default function Home() {
+  try {
+    const preco = lerPreco("bolo", "bolo de fubá");
+    return &lt;p&gt;Bolo de fubá: R$ {preco}&lt;/p&gt;;
+  } catch (erro) {
+    return &lt;p&gt;{erro.message}&lt;/p&gt;;
+  }
+}</pre>
+</div>
+
+<p>Duas linhas novas e uma frase honesta. O <code>if (preco === undefined)</code> é a checagem que
+faltava; o <code>throw</code> é o alarme; o <code>catch</code> é quem atende o alarme. Note a comparação
+com três sinais: <code>===</code> compara valor e tipo, e é o jeito recomendado. <code>preco ==
+undefined</code> também funcionaria aqui, mas só porque ninguém passou <code>null</code> para a função —
+e um dia alguém passa.</p>
+
+<h2>6. <code>finally</code>: o que acontece de qualquer jeito</h2>
+<p>Existe um terceiro bloco, opcional, que completa o conjunto: <code>finally</code>. Ele roda
+<strong>sempre</strong> — quando o <code>try</code> termina bem, quando o <code>catch</code> assume e até
+quando um <code>return</code> aparece no meio. É o lugar do fechamento: desligar uma conexão, apagar um
+arquivo temporário, marcar o caixa como fechado.</p>
+<p>A ordem é fixa: primeiro o <code>try</code>; se falhou, o <code>catch</code>; e no fim, sempre, o
+<code>finally</code>. Se o <code>catch</code> tiver um <code>return</code>, o <code>finally</code> roda
+antes de a função devolver o valor. É por isso que ele é o lugar certo para efeitos que precisam
+acontecer independentemente do resultado.</p>
+<p>Na caixa abaixo, o caixa da padaria começa “aberto” e o registro do pedido devolve a mensagem de
+erro, porque o pedido veio vazio. A etiqueta do caixa, porém, continua dizendo “aberto” no fim da
+página. Feche o caixa com um <code>finally</code>.</p>
+
+<div class="trynext" data-goal="texto:Caixa: fechado">
+  <p class="try-task">O pedido veio vazio, o <code>catch</code> mostrou a mensagem e o caixa ficou
+  aberto. Acrescente o bloco <code>finally</code> que muda a variável <code>caixa</code> para
+  <code>"fechado"</code> e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+let caixa = "aberto";
+
+function registrar(pedido) {
+  try {
+    if (!pedido) {
+      throw new Error("Pedido vazio");
+    }
+    return "Pedido " + pedido.id + " registrado";
+  } catch (erro) {
+    return erro.message;
+  }
+}
+
+export default function Home() {
+  const linha = registrar(null);
+  return (
+    &lt;div&gt;
+      &lt;p&gt;{linha}&lt;/p&gt;
+      &lt;p&gt;Caixa: {caixa}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;p&gt;Pedido vazio&lt;/p&gt;&lt;p&gt;Caixa: aberto&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+let caixa = "aberto";
+
+function registrar(pedido) {
+  try {
+    if (!pedido) {
+      throw new Error("Pedido vazio");
+    }
+    return "Pedido " + pedido.id + " registrado";
+  } catch (erro) {
+    return erro.message;
+  } finally {
+    caixa = "fechado";
+  }
+}
+
+export default function Home() {
+  const linha = registrar(null);
+  return (
+    &lt;div&gt;
+      &lt;p&gt;{linha}&lt;/p&gt;
+      &lt;p&gt;Caixa: {caixa}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>O <code>finally</code> rodou mesmo com o <code>return</code> do <code>catch</code> no caminho. Se você
+trocar <code>null</code> por <code>{ id: 3 }</code>, a mensagem muda para “Pedido 3 registrado” e o caixa
+continua fechando — porque <code>finally</code> não pergunta se deu certo, ele só executa. Guarde essa
+ideia: <code>try</code> e <code>catch</code> cuidam do resultado; <code>finally</code> cuida da
+arrumação.</p>
+
+<h2>7. O erro que não parece erro</h2>
+<p>Nem toda falha vem com mensagem. Alguns valores errados seguem em frente calados e só aparecem três
+telas depois. Os três mais comuns na vida de quem começa com Next.js:</p>
+<p><strong>Texto onde deveria haver número.</strong> O formulário manda <code>"4,00"</code> e a conta
+faz <code>"4,00" * 2</code>. O resultado é <code>NaN</code>, a sigla de “não é um número”. Nenhum erro é
+lançado; a etiqueta simplesmente mostra <code>NaN</code>. Vale proteger a conversão:
+<code>Number("4,00".replace(",", "."))</code> devolve <code>4</code>.</p>
+<p><strong>Dado que ainda não chegou.</strong> A lista de produtos veio de uma requisição e, no primeiro
+desenho, está vazia. <code>produtos[0].nome</code> cai no <code>TypeError</code>. A defesa é checar antes
+de ler, ou usar <code>?.</code> — o encadeamento opcional: <code>produtos[0]?.nome</code> devolve
+<code>undefined</code> em vez de explodir.</p>
+<p><strong>JSON quebrado.</strong> <code>JSON.parse</code> recebe um texto que não é JSON válido e lança
+<code>SyntaxError</code> na hora. Esse é o caso clássico de <code>try/catch</code>: você sabe que a
+resposta pode vir podre e quer tratar isso como “dado indisponível”, não como “servidor fora do ar”.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>O que você quer</th><th>Onde escrever</th><th>O que acontece</th></tr></thead>
+<tbody>
+<tr><td>proteger um trecho</td><td><code>try { … }</code></td><td>o erro é desviado para o <code>catch</code></td></tr>
+<tr><td>tratar a falha</td><td><code>catch (erro) { … }</code></td><td>roda só quando o <code>try</code> falhou</td></tr>
+<tr><td>criar sua própria falha</td><td><code>throw new Error("…")</code></td><td>interrompe a função e sobe o erro</td></tr>
+<tr><td>fechar de qualquer jeito</td><td><code>finally { … }</code></td><td>roda sempre, antes do retorno</td></tr>
+<tr><td>deixar subir</td><td><code>throw erro;</code></td><td>o <code>catch</code> de cima assume</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>8. Engolir erro é o erro de verdade</h2>
+<p>Existe uma tentação forte: colocar <code>catch (erro) {}</code> e seguir a vida. O programa para de
+reclamar, a tela fica limpa, o terminal fica bonito. E aí o bolo não aparece na lista, o total fica
+errado, a cliente reclama e ninguém sabe por quê — porque a única pista foi jogada no lixo.</p>
+<p>A regra é simples: se você pegou o erro, <strong>faça algo com ele</strong>. Pode mostrar uma mensagem
+na tela, pode gravar no console, pode devolver um valor padrão com um aviso. O que não pode é fingir que
+não houve. Um <code>catch</code> vazio é pior do que nenhum <code>catch</code>, porque ao menos o erro
+sem tratamento aparece no terminal.</p>
+<p>O outro exagero é o <code>try</code> gigante: a função inteira dentro do bloco. Quando algo falha,
+você recebe a mensagem genérica e não sabe qual das vinte linhas quebrou. Prefira proteger a chamada
+específica — a busca no estoque, a leitura do arquivo, o <code>await</code> da requisição — e deixar o
+resto do código no lugar onde ele é legível.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O <code>catch</code> está vazio e o problema sumiu</p>
+<p>A página parou de dar erro, mas o preço saiu zerado em todas as etiquetas. A causa: <code>catch (erro)
+{}</code> engoliu o <code>TypeError</code> e a função seguiu com <code>undefined</code>. O conserto não é
+voltar a derrubar a página; é mostrar <code>{erro.message}</code> num aviso, ou um preço padrão com a
+palavra “indisponível”. Erro tratado é erro contado.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O <code>try</code> cobre a função inteira</p>
+<p>A mensagem que chega é “Algo deu errado”, e você não faz ideia de onde. Encolha o <code>try</code> até
+ele cobrir só a linha que pode falhar — normalmente a que lê um dado de fora. Assim o <code>catch</code>
+fica ao lado da causa e o resto do código continua fácil de ler.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">O erro só aparece com o dado real</p>
+<p>No seu computador o catálogo tinha três produtos e todos com preço. Na loja, o quarto produto estava
+cadastrado sem preço, e a página caiu. Por isso o <code>throw</code> com mensagem clara vale tanto: ele
+aponta o dado, não a linha. “Não temos bolo de fubá hoje” resolve o chamado em trinta segundos; “Cannot
+read properties of undefined” abre um mistério.</p>
+</div>
+
+<h2>9. <code>try/catch</code> com <code>await</code>: a falha que chega depois</h2>
+<p>Uma requisição não falha na hora em que você escreve a linha; ela falha alguns milissegundos depois.
+Por isso <code>await</code> e <code>try/catch</code> andam juntos: o <code>await</code> é o ponto onde a
+promessa é resolvida, e é ali que a rejeição aparece. Envolva o <code>await</code>, não a função que o
+contém.</p>
+<p>Se você esquecer o <code>await</code>, o <code>try</code> não vê nada — a promessa nem foi esperada.
+O erro estoura depois, fora do bloco, e o <code>catch</code> nunca roda. É um dos bugs mais silenciosos
+do JavaScript moderno, e a boa notícia é que o terminal do Next avisa: <em>Unhandled Rejection</em>.</p>
+<p>No servidor do Next, esse cuidado é rotina: você busca dados num componente de servidor, e a busca
+pode falhar. Tratar com <code>try/catch</code> deixa você escolher entre mostrar a página com uma lista
+vazia e um aviso, ou deixar o erro subir e ser capturado pelo <code>error.jsx</code> — o arquivo
+reservado do Next para telas de erro. As duas escolhas são legítimas; o que não é legítimo é não
+escolher.</p>
+
+<h2>10. Onde o <code>try/catch</code> aparece num projeto Next</h2>
+<p>Você vai usar <code>try/catch</code> em quatro lugares previsíveis. No <strong>componente de
+servidor</strong>, em volta do <code>await</code> que busca dados. Na <strong>função de apoio</strong>,
+quando ela valida o dado antes de devolver. Na <strong>route handler</strong>, para responder com o
+código HTTP certo em vez de derrubar o servidor. E no <strong>componente de cliente</strong>, em volta de
+um <code>fetch</code> disparado por um clique.</p>
+<p>Existe ainda a camada do próprio Next: quando um erro sobe sem tratamento, o framework procura um
+<code>error.jsx</code> na pasta da rota. Se existir, ele mostra aquela tela; se não existir, mostra a
+tela genérica. Isso não substitui o <code>try/catch</code> — é a rede de segurança embaixo do
+trapezista. Você protege o que sabe que pode falhar; o <code>error.jsx</code> cobre o que você não
+previu.</p>
+<p>Um último conselho de quem já perdeu uma tarde: sempre que escrever <code>catch</code>, pergunte em
+voz alta <em>“e se isso acontecer na casa da cliente?”</em>. A resposta deve ser uma frase que ela
+entenda. “Não temos bolo de fubá hoje” é uma frase. “TypeError: Cannot read properties of undefined” é
+um susto.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a proteção do preço</p>
+<div class="ex-code">function lerPreco(codigo) {
+  const preco = precos[codigo];
+  if (preco === undefined) {
+    <input data-answer="throw"> new Error("Não temos " + codigo + " hoje");
+  }
+  return preco;
+}
+
+export default function Home() {
+  <input data-answer="try"> {
+    const preco = lerPreco("bolo");
+    return &lt;p&gt;R$ {preco}&lt;/p&gt;;
+  } <input data-answer="catch"> (erro) {
+    return &lt;p&gt;{erro.message}&lt;/p&gt;;
+  }
+}</div>
+<p class="ex-dica">Dica: as três palavras são verbos do dia a dia do JavaScript. Uma cria o erro e o joga
+para cima; outra abre o trecho protegido; a terceira recebe o problema e decide o que mostrar.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. Para que serve o <code>catch (erro)</code>?</p>
+<label><input type="radio" name="q1"> para impedir que o <code>try</code> rode</label>
+<label><input type="radio" name="q1"> para repetir o <code>try</code> até dar certo</label>
+<label><input type="radio" name="q1"> para receber o erro quando algo dentro do <code>try</code> falha</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. A página mostra “Bolo de fubá: R$ ” e o console
+aponta <code>TypeError</code>. Qual é a causa mais provável?</p>
+<label><input type="radio" name="q2"> o Next.js está desatualizado</label>
+<label><input type="radio" name="q2"> o preço procurado não existe e a leitura caiu em <code>undefined</code></label>
+<label><input type="radio" name="q2"> o arquivo <code>layout.jsx</code> está sem <code>&lt;body&gt;</code></label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. O que o bloco <code>finally</code> faz?</p>
+<label><input type="radio" name="q3"> roda sempre, com ou sem erro</label>
+<label><input type="radio" name="q3"> roda só quando o <code>try</code> dá certo</label>
+<label><input type="radio" name="q3"> roda só quando o <code>catch</code> está vazio</label>
+</div>
+
+<h2>Resumo</h2>
+<p>Erro em JavaScript é um <strong>objeto</strong> com nome, mensagem e pilha, e não uma fatalidade: o
+motor avisa que parou, e você decide o que fazer. O <code>try</code> marca o trecho de risco; o
+<code>catch (erro)</code> só roda quando esse trecho falha e recebe o objeto, de onde saem
+<code>erro.message</code> (a frase), <code>erro.name</code> (o tipo) e <code>erro.stack</code> (o
+caminho, para o terminal e nunca para a tela). O <code>throw new Error("…")</code> cria a falha de
+propósito quando o dado é inválido para o seu negócio, e o <code>finally</code> fecha a arrumação
+aconteça o que acontecer. No Next, o <code>try/catch</code> fica em volta do <code>await</code> que
+busca dados, e o <code>error.jsx</code> é a rede embaixo. E a regra que resume tudo: nunca engula um erro
+— conte o que aconteceu, com palavras que a Ana entenderia. Na próxima aula você começa a escrever a
+tela por dentro, com JSX e componentes.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

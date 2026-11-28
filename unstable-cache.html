@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>unstable_cache | Guia Next.js</title>
+<meta name="description" content="O unstable_cache do Next.js: guardar o resultado de uma consulta entre requisições, escolher a chave, marcar com tags, definir o revalidate e derrubar a entrada com revalidateTag.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>A função <span class="hl">unstable_cache</span></h1>
+<p class="intro">O painel da padaria da Ana ficou pronto e ficou lento. Cada visita refaz as mesmas cinco
+consultas ao banco, e o número que aparece na tela muda uma vez por dia — mas o Next pergunta de novo a
+cada requisição, porque ninguém mandou ele guardar nada. Nesta aula a Ana aprende o <code>unstable_cache</code>,
+a função do Next que guarda o resultado de uma consulta entre uma visita e outra. Ela vai ver o que
+entra no cache, quem decide a identidade de cada entrada, como marcar tudo com uma etiqueta e como
+derrubar a etiqueta inteira no instante em que o preço do pão muda.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>Por que uma consulta ao banco se repete a cada visita, mesmo com o dado parado.</li>
+  <li>O que o <code>unstable_cache</code> guarda, onde guarda e por quanto tempo.</li>
+  <li>Como a chave (<code>keyParts</code>) e os argumentos decidem quem é quem no cache.</li>
+  <li>Como marcar entradas com <code>tags</code> e derrubá-las com <code>revalidateTag</code>.</li>
+  <li>Como fazer uma entrada vencer sozinha com a opção <code>revalidate</code>.</li>
+  <li>O que nunca pode entrar no cache — e por que isso é uma questão de segurança.</li>
+</ul>
+</div>
+
+<h2>1. A consulta que roda dez vezes por minuto</h2>
+<p>Um Server Component roda no servidor a cada requisição. Isso é ótimo para dados que mudam, e é um
+desperdício para dados que não mudam. O painel da Ana mostra três números: quantos produtos estão no
+catálogo, quantos pedidos chegaram hoje e qual foi o faturamento da semana. Os três vêm de consultas
+SQL, e os três mudam no máximo uma vez por dia. Mesmo assim, cada visitante que abre
+<code>/painel</code> faz o banco trabalhar de novo, do zero.</p>
+<p>Com dez visitas por minuto, são trinta consultas por minuto para responder sempre a mesma coisa. O
+banco aguenta, mas o tempo de resposta aparece: a página que poderia sair em 10 ms sai em 300 ms. E o
+problema cresce junto com a padaria. A solução não é escrever SQL mais rápido: é <strong>guardar o
+resultado</strong> e reaproveitar enquanto ele ainda vale.</p>
+<p>Existe um lugar no servidor do Next para guardar esse resultado: o <strong>Data Cache</strong>. Ele
+fica no servidor (não no navegador da Ana, não no celular do cliente) e sobrevive entre requisições e
+entre visitantes. Quando você usa <code>fetch</code>, o Next sabe conversar com esse cache sozinho. Quando
+o dado vem de um banco, de um arquivo ou de um serviço que não é HTTP, quem faz a ponte é o
+<code>unstable_cache</code>.</p>
+<p>O nome assusta por um motivo honesto: a palavra <em>unstable</em> quer dizer que a API ainda pode
+mudar de forma entre versões do Next. Ela é estável no uso, instável na promessa. O que você escreve
+hoje funciona; o que você escreve em dois anos pode precisar de ajuste. Por isso a aula mostra também,
+no fim, o caminho mais novo (<code>"use cache"</code>), que é o substituto oficial em preparação.</p>
+
+<h2>2. A anatomia do <code>unstable_cache</code></h2>
+<p>A função vem de <code>next/cache</code> e recebe três coisas: a função lenta, a chave e um objeto de
+opções. Ela devolve <em>outra</em> função, com a mesma cara da original, e é essa segunda que você chama
+na página. Esse detalhe — devolver uma função — é o que confunde no começo, e é o que dá sentido ao
+resto: a função devolvida consulta o cache antes de chamar o banco.</p>
+<pre class="syntax">import { unstable_cache } from "next/cache";
+
+const buscarTotal = unstable_cache(
+  contarProdutos,                      // 1. o trabalho lento
+  ["total-de-produtos"],               // 2. a chave (keyParts)
+  { tags: ["produtos"], revalidate: 60 } // 3. as opções
+);
+
+const total = await buscarTotal();     // agora sim, na página</pre>
+<p>Repare que nada mudou no corpo de <code>contarProdutos</code>. Ela continua sendo uma função
+assíncrona que fala com o banco. O <code>unstable_cache</code> a embrulha, e o embrulho passa a decidir
+se a chamada chega até o banco ou se a resposta vem da memória do servidor. É a mesma ideia de um
+caderno de receitas: a receita continua escrita na parede, mas você olha o caderno antes de ir para a
+cozinha. Se <code>async</code> e <code>await</code> ainda não estão firmes, vale parar aqui e reler
+<a href="async-await.html">async e await</a>: o cache só funciona em cima de uma função assíncrona.</p>
+
+<dl class="anatomy">
+<dt>unstable_cache(fn, keyParts, opcoes)</dt>
+<dd>A função que embrulha. <code>fn</code> é o trabalho lento; <code>keyParts</code> é um array de
+strings; <code>opcoes</code> é opcional.</dd>
+<dt>fn</dt>
+<dd>A função assíncrona que faz o trabalho: consulta o banco, lê um arquivo, chama um serviço. O
+resultado dela precisa ser algo que vire JSON (objeto, array, número, texto).</dd>
+<dt>keyParts</dt>
+<dd>O nome da entrada no cache. Mesmo <code>keyParts</code> e mesmos argumentos = mesma entrada
+guardada. É o sobrenome do dado.</dd>
+<dt>{ tags: […] }</dt>
+<dd>Etiquetas presas na entrada, para você derrubar um grupo inteiro depois com
+<code>revalidateTag</code>. Pense em etiquetas de promoção coladas na vitrine.</dd>
+<dt>{ revalidate: n }</dt>
+<dd>Quantos segundos a entrada pode ficar guardada antes de vencer sozinha. Sem essa opção, o Next
+guarda por um ano — até você revalidar ou publicar de novo.</dd>
+<dt>os argumentos</dt>
+<dd>Os valores que você passa para a função devolvida (o id do produto, o mês) entram na chave junto
+com o <code>keyParts</code>. Duas chamadas com id diferente são duas entradas, não uma.</dd>
+</dl>
+
+<h2>3. A primeira economia: guardar em vez de perguntar</h2>
+<p>Antes de mexer no código da Ana, vale ver o efeito no terminal. Ela subiu o servidor, abriu o painel
+três vezes e olhou o log. A linha do banco aparece uma vez; as requisições seguintes saem do cache. É
+esse contraste que você procura quando o assunto é cache: a primeira visita paga a conta, as outras
+não.</p>
+<pre class="term">$ npm run dev
+
+  ▲ Next.js 16.4.6
+  - Local:        http://localhost:3000
+  - Network:      http://192.0.2.10:3000
+
+ ✓ Starting...
+ ✓ Ready in 1.2s
+
+[banco] select count(*) from produtos  → 42 (312 ms)
+ GET /painel 200 in 341ms
+ GET /painel 200 in 12ms
+ GET /painel 200 in 11ms
+</pre>
+<p>Leia com calma. A primeira linha é o log que a Ana mesma colocou dentro da consulta; as três linhas
+<code>GET</code> são o servidor respondendo. Só a primeira requisição passou pelo banco: 341 ms. As
+outras duas responderam em 12 ms e 11 ms, praticamente sem trabalho. Se você vir a linha do banco em
+todas as requisições, o cache não está sendo usado — e há três motivos comuns: a chave muda a cada
+chamada, a função foi chamada sem o embrulho, ou você leu um dado dinâmico (<code>cookies</code>,
+<code>headers</code>, <code>searchParams</code>) dentro da função cacheada.</p>
+<p>Agora a caixa. Ela é pequena de propósito: em vez de um banco de verdade, tem uma função que conta
+quantas vezes foi chamada. Na caixa, o <code>unstable_cache</code> é uma versão de bolso escrita ali
+mesmo, porque o motor das caixas não carrega o pacote <code>next</code> — mas a assinatura é a mesma que
+você acabou de ver: a função, a chave e, quando precisar, as opções.</p>
+
+<div class="trynext" data-goal="texto:Consultas ao banco: 1">
+  <p class="try-task">A página lê o mesmo total duas vezes e consulta o banco duas vezes. Envolva
+  <code>contarProdutos</code> no <code>unstable_cache</code> com a chave
+  <code>["total-de-produtos"]</code>, chame a versão embrulhada nas duas leituras e rode de novo: o
+  contador tem de terminar em 1.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const guardado = new Map();
+
+function unstable_cache(fn, chave) {
+  return async (...args) =&gt; {
+    const k = chave.join(":") + JSON.stringify(args);
+    if (!guardado.has(k)) guardado.set(k, await fn(...args));
+    return guardado.get(k);
+  };
+}
+
+let consultas = 0;
+
+async function contarProdutos() {
+  consultas += 1;
+  return 42;
+}
+
+export default async function Home() {
+  const lista = await contarProdutos();
+  const total = await contarProdutos();
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Painel da padaria&lt;/h1&gt;
+      &lt;p&gt;Produtos na lista: {lista}&lt;/p&gt;
+      &lt;p&gt;Total no catálogo: {total}&lt;/p&gt;
+      &lt;p&gt;Consultas ao banco: {consultas}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Painel da padaria&lt;/h1&gt;&lt;p&gt;Produtos na lista: 42&lt;/p&gt;&lt;p&gt;Total no catálogo: 42&lt;/p&gt;&lt;p&gt;Consultas ao banco: 2&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const guardado = new Map();
+
+function unstable_cache(fn, chave) {
+  return async (...args) =&gt; {
+    const k = chave.join(":") + JSON.stringify(args);
+    if (!guardado.has(k)) guardado.set(k, await fn(...args));
+    return guardado.get(k);
+  };
+}
+
+let consultas = 0;
+
+async function contarProdutos() {
+  consultas += 1;
+  return 42;
+}
+
+const contarComCache = unstable_cache(contarProdutos, ["total-de-produtos"]);
+
+export default async function Home() {
+  const lista = await contarComCache();
+  const total = await contarComCache();
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Painel da padaria&lt;/h1&gt;
+      &lt;p&gt;Produtos na lista: {lista}&lt;/p&gt;
+      &lt;p&gt;Total no catálogo: {total}&lt;/p&gt;
+      &lt;p&gt;Consultas ao banco: {consultas}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>4. A chave precisa incluir o que muda</h2>
+<p>Aqui está o erro que mais aparece em código de quem já entendeu o básico. A Ana criou a página
+<code>/produtos/[id]</code> e escreveu uma função cacheada assim:
+<code>unstable_cache(() =&gt; buscarNoBanco(1), ["produto"])</code>. Funciona na primeira visita e
+funciona sempre — para o produto 1. O produto 2 mostra o pão francês, e a Ana jura que o banco está
+errado. O banco está certo; o cache está servindo a mesma entrada para todo mundo.</p>
+<p>O conserto tem duas partes. Primeiro, a função embrulhada precisa <em>receber</em> o id em vez de
+carregar um número fixo: <code>unstable_cache((id) =&gt; buscarNoBanco(id), ["produto"])</code>. Segundo,
+a chamada precisa passar o id: <code>await buscarProduto(id)</code>. Com isso, a chave vira
+<code>produto + [2]</code> numa visita e <code>produto + [3]</code> na outra — duas entradas, dois
+valores, cada um no seu lugar.</p>
+<p>Guarde a regra em uma frase: <strong>tudo que muda o resultado precisa aparecer na chamada</strong>.
+Se o resultado depende do id do produto, do mês do relatório, do filtro escolhido, do idioma, esses
+valores são argumentos da função cacheada. O <code>keyParts</code> diz de que <em>família</em> é a
+entrada; os argumentos dizem <em>qual</em> membro da família você quer.</p>
+
+<div class="trynext" data-goal="texto:Nome: Café;;rota:/produtos/[id]" data-rota="/produtos/2">
+  <p class="try-task">A caixa abre em <code>/produtos/2</code> e mostra o pão francês: a função
+  cacheada ignora o id e lê sempre o produto 1. Faça a função receber o id, compare com
+  <code>Number(id)</code> e passe esse id na chamada, para a rota mostrar o café.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Café" }
+];
+
+const guardado = new Map();
+
+function unstable_cache(fn, chave) {
+  return async (...args) =&gt; {
+    const k = chave.join(":") + JSON.stringify(args);
+    if (!guardado.has(k)) guardado.set(k, await fn(...args));
+    return guardado.get(k);
+  };
+}
+
+async function buscarNoBanco(id) {
+  return produtos.find((p) =&gt; p.id === Number(id));
+}
+
+const buscarProduto = unstable_cache(() =&gt; buscarNoBanco(1), ["produto"]);
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const produto = await buscarProduto();
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Produto {id}&lt;/h1&gt;
+      &lt;p&gt;Nome: {produto.nome}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Produto [id]&lt;/h1&gt;&lt;p&gt;Nome: Pão francês&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/produtos/[id]/page.jsx
+const produtos = [
+  { id: 1, nome: "Pão francês" },
+  { id: 2, nome: "Café" }
+];
+
+const guardado = new Map();
+
+function unstable_cache(fn, chave) {
+  return async (...args) =&gt; {
+    const k = chave.join(":") + JSON.stringify(args);
+    if (!guardado.has(k)) guardado.set(k, await fn(...args));
+    return guardado.get(k);
+  };
+}
+
+async function buscarNoBanco(id) {
+  return produtos.find((p) =&gt; p.id === Number(id));
+}
+
+const buscarProduto = unstable_cache((id) =&gt; buscarNoBanco(id), ["produto"]);
+
+export default async function Produto({ params }) {
+  const { id } = await params;
+  const produto = await buscarProduto(id);
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Produto {id}&lt;/h1&gt;
+      &lt;p&gt;Nome: {produto.nome}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>5. <code>tags</code>: o nome do grupo que você derruba</h2>
+<p>Chave resolve o “qual”. Falta resolver o “quando”. A Ana salva um produto novo às 6h e quer que o
+painel mostre o número novo. Sem ajuda, a entrada guardada continua lá, com o número velho, até vencer
+ou até um novo deploy. Derrubar entrada por entrada é frágil — a Ana teria de lembrar de todas as
+chaves que dependem de produtos.</p>
+<p>A saída é dar um nome ao grupo: <code>{ tags: ["produtos"] }</code>. A etiqueta não muda o
+funcionamento do cache; ela só permite que você diga, depois, “tudo que está marcado com
+<em>produtos</em> não vale mais”. Uma única chamada derruba dez entradas de uma vez. As tags são strings
+e valem por projeto, então combine nomes claros: <code>produtos</code>, <code>pedidos</code>,
+<code>painel</code>. Nome de tag com espaço ou acento funciona, mas é pedir para errar na digitação.</p>
+<p>A invalidação vem de duas funções do mesmo <code>next/cache</code>: <code>revalidateTag("produtos")</code>
+derruba todas as entradas com a etiqueta, e <code>revalidatePath("/painel")</code> derruba o cache de
+renderização de um caminho. As duas podem ser chamadas dentro de uma Server Action, de um Route Handler
+ou de qualquer código que rode no servidor. A diferença de escopo importa: tag pensa no dado; caminho
+pensa na página.</p>
+
+<h2>6. <code>revalidate</code>: quando a entrada vence sozinha</h2>
+<p>Nem todo dado tem um momento certo de mudança. O número de produtos muda quando a Ana cadastra; o
+faturamento da semana muda o dia inteiro. Para esse segundo caso existe a opção
+<code>revalidate</code>: um número de segundos. Passado esse tempo, a próxima visita busca o dado de
+novo e regrava a entrada — quem chega depois volta a ler do cache.</p>
+<p>Três valores merecem atenção. <code>revalidate: 60</code> quer dizer “vale por um minuto”. Omitir a
+opção não significa “não guardar”: significa guardar por um ano, até uma tag ser derrubada ou um deploy
+acontecer. E <code>revalidate: false</code> é o “nunca vence sozinho” explícito. Existe ainda um valor
+proibido: <code>revalidate: 0</code>. Ele não é “sem cache”; ele faz o Next parar com uma mensagem de
+invariante, porque cache com validade zero não é cache.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Peça</th><th>O que é</th><th>Exemplo</th><th>Se faltar</th></tr></thead>
+<tbody>
+<tr><td><code>fn</code></td><td>a função lenta que produz o dado</td><td><code>contarProdutos</code></td><td>não há o que embrulhar</td></tr>
+<tr><td><code>keyParts</code></td><td>o nome da entrada no cache</td><td><code>["produto"]</code></td><td>erro: a chave é obrigatória</td></tr>
+<tr><td><code>tags</code></td><td>etiquetas para derrubar em grupo</td><td><code>["produtos"]</code></td><td>só dá para invalidar por caminho ou esperar vencer</td></tr>
+<tr><td><code>revalidate</code></td><td>segundos até vencer sozinha</td><td><code>60</code></td><td>guarda por um ano</td></tr>
+<tr><td>argumentos</td><td>o que escolhe o membro da família</td><td><code>buscarProduto(7)</code></td><td>todos veem a primeira entrada gravada</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>7. Revalidar na hora de salvar</h2>
+<p>Juntando as peças, o fluxo da Ana fica assim: a leitura usa uma função cacheada com a tag
+<code>produtos</code>; a gravação, que é uma Server Action, chama <code>revalidateTag("produtos")</code>
+logo depois de escrever no banco. A ordem não é detalhe: primeiro grava, depois derruba. Se você
+derrubar antes, existe uma janela em que outra visita pode regravar o valor antigo no cache, e o painel
+volta a mentir por mais um tempo.</p>
+<pre class="term">$ npm run dev
+
+[banco] select preco from produtos where id = 1  → R$ 1 (298 ms)
+ GET /produtos/1 200 in 305ms
+
+POST /produtos/1 200 in 45ms
+[tag] revalidateTag("produtos")
+ GET /produtos/1 200 in 12ms
+
+[banco] select preco from produtos where id = 1  → R$ 2 (301 ms)
+ GET /produtos/1 200 in 330ms
+</pre>
+<p>O terminal conta a história inteira. A primeira leitura foi ao banco e guardou 1 real. O
+<code>POST</code> foi a gravação, e a linha <code>[tag]</code> é o log da revalidação. A leitura
+seguinte respondeu em 12 ms porque a página já estava renderizada em cache. A leitura depois da
+gravação foi ao banco de novo e trouxe 2 reais — a entrada velha morreu, e a nova nasceu com o preço
+certo. Esse é o comportamento que você quer: rápido quando nada mudou, correto quando mudou.</p>
+<p>Na caixa abaixo, a Ana reajustou o preço no banco e não avisou o cache. Rode primeiro para ver o
+preço velho teimando em aparecer e depois acrescente a revalidação.</p>
+
+<div class="trynext" data-goal="texto:Depois do reajuste: R$ 2">
+  <p class="try-task">O preço foi de 1 para 2 no banco, mas a página continua servindo o valor
+  guardado. Chame <code>revalidateTag("produtos")</code> logo depois do reajuste (a linha está
+  comentada) e rode de novo.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = { pao: { nome: "Pão francês", preco: 1 } };
+const guardado = new Map();
+const etiquetas = new Map();
+
+function unstable_cache(fn, chave, opcoes = {}) {
+  return async () =&gt; {
+    const k = chave.join(":");
+    if (!guardado.has(k)) {
+      guardado.set(k, await fn());
+      etiquetas.set(k, opcoes.tags || []);
+    }
+    return guardado.get(k);
+  };
+}
+
+function revalidateTag(tag) {
+  for (const [k, lista] of etiquetas) {
+    if (lista.includes(tag)) guardado.delete(k);
+  }
+}
+
+const precoDoPao = unstable_cache(async () =&gt; banco.pao.preco, ["preco"], {
+  tags: ["produtos"]
+});
+
+export default async function Home() {
+  const antes = await precoDoPao();
+  banco.pao.preco = 2;
+  // revalidateTag("produtos")
+  const depois = await precoDoPao();
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Preço do pão&lt;/h1&gt;
+      &lt;p&gt;Antes do reajuste: R$ {antes}&lt;/p&gt;
+      &lt;p&gt;No banco agora: R$ {banco.pao.preco}&lt;/p&gt;
+      &lt;p&gt;Depois do reajuste: R$ {depois}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Preço do pão&lt;/h1&gt;&lt;p&gt;Antes do reajuste: R$ 1&lt;/p&gt;&lt;p&gt;No banco agora: R$ 2&lt;/p&gt;&lt;p&gt;Depois do reajuste: R$ 1&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (&lt;html lang="pt-BR"&gt;&lt;body&gt;{children}&lt;/body&gt;&lt;/html&gt;);
+}
+
+// app/page.jsx
+const banco = { pao: { nome: "Pão francês", preco: 1 } };
+const guardado = new Map();
+const etiquetas = new Map();
+
+function unstable_cache(fn, chave, opcoes = {}) {
+  return async () =&gt; {
+    const k = chave.join(":");
+    if (!guardado.has(k)) {
+      guardado.set(k, await fn());
+      etiquetas.set(k, opcoes.tags || []);
+    }
+    return guardado.get(k);
+  };
+}
+
+function revalidateTag(tag) {
+  for (const [k, lista] of etiquetas) {
+    if (lista.includes(tag)) guardado.delete(k);
+  }
+}
+
+const precoDoPao = unstable_cache(async () =&gt; banco.pao.preco, ["preco"], {
+  tags: ["produtos"]
+});
+
+export default async function Home() {
+  const antes = await precoDoPao();
+  banco.pao.preco = 2;
+  revalidateTag("produtos");
+  const depois = await precoDoPao();
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Preço do pão&lt;/h1&gt;
+      &lt;p&gt;Antes do reajuste: R$ {antes}&lt;/p&gt;
+      &lt;p&gt;No banco agora: R$ {banco.pao.preco}&lt;/p&gt;
+      &lt;p&gt;Depois do reajuste: R$ {depois}&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<h2>8. O que nunca entra no cache</h2>
+<p>Agora a parte que separa um site rápido de um site com problema de segurança. O cache do servidor é
+<strong>compartilhado</strong>: a entrada que uma visita grava é a entrada que a visita seguinte lê. Se
+o resultado depende de quem está logado, guardar é entregar o dado de uma pessoa para outra. Não existe
+configuração que conserte isso — o conserto é não cachear, ou cachear com a identidade na chave (o que
+raramente vale a pena).</p>
+<div class="cenario">
+<p class="cen-titulo">O nome de quem está logado dentro do cache</p>
+<p>A Ana escreveu <code>unstable_cache(async () =&gt; { const sessao = await cookies(); return
+sessao.get("nome")?.value; }, ["usuario"])</code>. O primeiro visitante a abrir o painel grava “Ana”, e
+a partir daí todo mundo recebe “Ana”. Além de errado, é vazamento: o próximo passo desse código seria
+guardar o e-mail ou o endereço. Dado de sessão não se cacheia — ele muda por pessoa, e o cache é de
+todos.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">A chave sem a parte que muda</p>
+<p>O relatório aceita <code>?mes=3</code> e <code>?mes=4</code>, mas a função cacheada usa sempre
+<code>["relatorio"]</code> e não recebe o mês como argumento. O resultado é que abril mostra os números
+de março — e o pior é que parece certo, porque os valores são plausíveis. Aqui o conserto é de
+assinatura: a função recebe o mês e a chamada passa o mês. O <code>keyParts</code> continua
+<code>["relatorio"]</code>, porque é a mesma família de dados.</p>
+</div>
+<div class="cenario">
+<p class="cen-titulo">Funciona no seu computador e não no servidor</p>
+<p>Em <code>next dev</code>, o Next limpa o cache a cada arquivo salvo e cada reinício, então é comum o
+cache “funcionar” na sua máquina e o comportamento mudar em produção. Antes de comemorar, rode
+<code>npm run build &amp;&amp; npm run start</code> e repita as visitas. Se em produção o dado fica velho
+demais, falta uma tag; se nunca fica velho, a entrada não está sendo gravada.</p>
+</div>
+
+<h2>9. <code>unstable_cache</code>, cache do fetch e <code>"use cache"</code></h2>
+<p>Três ferramentas parecidas, com públicos diferentes. O cache do <code>fetch</code> é para respostas
+HTTP: você passa a URL e o Next guarda a resposta, com as opções <code>cache</code> e
+<code>next.revalidate</code>. O <code>unstable_cache</code> é para todo o resto — banco, arquivo,
+cálculo caro, SDK. E o <code>"use cache"</code> é a diretiva nova, que marca uma função ou um componente
+inteiro como cacheável, sem precisar de embrulho.</p>
+<p>Na prática, para quem está começando, a ordem de decisão é simples. É uma chamada HTTP com
+<code>fetch</code>? Use as opções do próprio <code>fetch</code>. É uma consulta ao banco? Use
+<code>unstable_cache</code>. O projeto já usa Cache Components e a diretiva <code>"use cache"</code>
+está habilitada? Prefira a diretiva, que é o caminho oficial. Misturar as três no mesmo arquivo funciona,
+mas ninguém entende depois — escolha uma por dado.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Ferramenta</th><th>O que guarda</th><th>Como se identifica</th><th>Como invalida</th></tr></thead>
+<tbody>
+<tr><td><code>fetch</code></td><td>a resposta de uma URL</td><td>a própria URL e as opções</td><td><code>revalidate</code>, tag, caminho</td></tr>
+<tr><td><code>unstable_cache</code></td><td>o retorno de qualquer função</td><td><code>keyParts</code> + argumentos</td><td><code>revalidateTag</code>, <code>revalidate</code>, deploy</td></tr>
+<tr><td><code>"use cache"</code></td><td>a função ou o componente marcado</td><td>os argumentos</td><td>tag, <code>revalidate</code>, deploy</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>10. Os erros que aparecem no terminal</h2>
+<p>Nenhuma dessas mensagens é misteriosa quando você sabe o que procurar. O primeiro grupo é de
+construção: <code>revalidate: 0</code> derruba a chamada na hora, com a frase <em>“Invariant: revalidate:
+0 can not be passed to unstable_cache()”</em>. O conserto é trocar o zero por <code>false</code> (nunca
+vence) ou por um número maior que zero (vence em n segundos). O segundo grupo é de valor: o resultado da
+função precisa virar JSON. Se você devolver uma instância de classe, uma função ou uma data já formatada
+com método, o cache não consegue guardar e a leitura quebra.</p>
+<p>O terceiro grupo é o mais silencioso, e por isso o mais caro: cache que nunca acerta. Aqui não há
+mensagem nenhuma, só um <code>select</code> aparecendo em todas as requisições. As causas são sempre as
+mesmas três — a chave muda a cada chamada (por exemplo, com <code>Date.now()</code> dentro do
+<code>keyParts</code>), a função foi chamada sem o embrulho, ou a página inteira é dinâmica e o
+resultado é descartado a cada pedido. Antes de reescrever, coloque um <code>console.log</code> dentro da
+função lenta: se ele aparece em toda visita, o cache não está segurando nada.</p>
+<p>Por último, um erro de leitura de documentação: o nome é <code>unstable_cache</code>, com underline,
+minúsculo. Já vi gente escrever <code>unstableCache</code> e receber <em>“does not provide an export
+named”</em>. Não existe alias. Copie do import e siga em frente.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a chamada do cache</p>
+<div class="ex-code">import { <input data-answer="unstable_cache"> } from "next/cache";
+
+const buscarTotal = unstable_cache(
+  contarProdutos,
+  [<input data-answer="&quot;total-de-produtos&quot;">],
+  { tags: [<input data-answer="&quot;produtos&quot;">], revalidate: <input data-answer="60"> }
+);</div>
+<p class="ex-dica">Dica: o nome da função tem underline e é tudo minúsculo; a chave e a tag são strings
+dentro de arrays; e o <code>revalidate</code> é o número de segundos que a entrada vale.</p>
+</div>
+
+<div class="mc" data-answer="2"><p class="mc-q">1. A página do produto 2 mostra o produto 1. O que está
+errado?</p>
+<label><input type="radio" name="q1"> o banco de dados está desatualizado</label>
+<label><input type="radio" name="q1"> a função cacheada ignora o id, então a chave é sempre a mesma</label>
+<label><input type="radio" name="q1"> o <code>revalidate</code> está com um número muito alto</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. O que acontece quando você omite a opção
+<code>revalidate</code>?</p>
+<label><input type="radio" name="q2"> a função nunca é cacheada</label>
+<label><input type="radio" name="q2"> a entrada vale por 60 segundos</label>
+<label><input type="radio" name="q2"> a entrada fica guardada por um ano, até uma tag ou um deploy</label>
+</div>
+<div class="mc" data-answer="3"><p class="mc-q">3. Por que o nome do usuário logado não pode entrar no
+<code>unstable_cache</code>?</p>
+<label><input type="radio" name="q3"> porque o cache só aceita números</label>
+<label><input type="radio" name="q3"> porque <code>cookies()</code> não funciona em Server Component</label>
+<label><input type="radio" name="q3"> porque o cache é compartilhado e entregaria o dado de uma pessoa a outra</label>
+</div>
+
+<h2>Resumo</h2>
+<p>O <code>unstable_cache</code> embrulha uma função lenta e guarda o resultado no Data Cache do
+servidor, entre uma requisição e outra. Ele vem de <code>next/cache</code>, recebe a função, a chave
+(<code>keyParts</code>) e um objeto de opções — <code>tags</code> para derrubar em grupo e
+<code>revalidate</code> para vencer sozinho. A chave identifica a família; os argumentos identificam o
+membro; esquecer um dos dois é a causa número um de dado errado na tela. A invalidação vem de
+<code>revalidateTag</code> e <code>revalidatePath</code>, chamadas depois de gravar, nunca antes. E o
+cuidado que vale mais que todos: cache é compartilhado, então dado de sessão, de permissão ou de
+qualquer coisa que mude por pessoa fica fora dele. Na próxima aula a Ana troca o banco de mentira por um
+de verdade e aprende a escrever a consulta que vai dentro dessa função.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

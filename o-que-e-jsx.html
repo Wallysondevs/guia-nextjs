@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>O que é JSX | Guia Next.js</title>
+<meta name="description" content="O que é JSX no Next.js: a etiqueta que mora dentro do JavaScript, o que o compilador faz com ela, as chaves, o fragmento, as diferenças do HTML e os tropeços do primeiro dia.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+<script>(function(){try{var t=localStorage.getItem("tema");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Tópicos"></nav>
+<main class="main">
+<div class="content">
+<div class="pager"></div>
+
+<h1>O que é <span class="hl">JSX</span></h1>
+<p class="intro">A Ana já viu que o arquivo <code>app/page.jsx</code> devolve a tela, mas ficou uma
+pergunta no ar: se aquilo é JavaScript, por que tem etiqueta de HTML no meio? Nesta aula ela descobre o
+que é <strong>JSX</strong> — uma escrita que parece HTML, mora dentro do JavaScript e é traduzida antes
+de chegar ao navegador. É a linguagem do dia a dia no Next.js: sem ela, a padaria não teria nem
+título.</p>
+
+<div class="note">
+<strong>Você vai aprender</strong>
+<ul>
+  <li>O que é JSX e por que ele parece HTML sem ser HTML.</li>
+  <li>O que o compilador faz com a sua etiqueta antes de o navegador vê-la.</li>
+  <li>Por que todo componente devolve um elemento só — e o que é o fragmento.</li>
+  <li>Como as chaves <code>{ }</code> abrem um buraco para o JavaScript entrar.</li>
+  <li>As diferenças que pegam todo mundo: <code>className</code>, <code>htmlFor</code>, tags fechadas.</li>
+  <li>O que pode e o que não pode ficar dentro das chaves.</li>
+</ul>
+</div>
+
+<h2>1. A etiqueta que mora dentro do JavaScript</h2>
+<p>Abra o <code>app/page.jsx</code> do projeto da padaria e você vê uma função que devolve algo assim:
+<code>&lt;h1&gt;Padaria da Ana&lt;/h1&gt;</code>. Isso não é uma string, não é um arquivo HTML separado e
+não é um texto concatenado. É um valor de JavaScript com forma de etiqueta. O nome dessa escrita é
+<strong>JSX</strong>, sigla de <em>JavaScript XML</em>, e ela foi inventada pelo time do React para
+resolver um incômodo: descrever telas com funções era feio e ilegível.</p>
+<p>Antes do JSX, um título se escrevia assim:
+<code>React.createElement("h1", null, "Padaria da Ana")</code>. Funciona, mas ninguém consegue ler uma
+tela grande escrita desse jeito. Com JSX, a mesma coisa fica <code>&lt;h1&gt;Padaria da
+Ana&lt;/h1&gt;</code>, que qualquer pessoa que já viu HTML entende na primeira olhada — inclusive a Ana,
+que aprendeu HTML numa apostila em 2009.</p>
+<p>Então guarde a definição curta: <strong>JSX é uma escrita que parece HTML, vale como valor de
+JavaScript e é traduzida para chamadas de função antes de rodar.</strong> Não é HTML de verdade, e não é
+uma linguagem nova para aprender do zero: é o mesmo JavaScript que você já conhece, com uma roupa
+diferente.</p>
+<p>Por que o Next.js usa isso? Porque o arquivo <code>page.jsx</code> não devolve texto, devolve uma
+<em>árvore de elementos</em> que o React percorre para gerar o HTML final. Essa árvore é o que permite
+compor, reaproveitar e, mais tarde, atualizar só um pedaço da tela. Se a página fosse um texto solto, o
+React não teria o que percorrer.</p>
+
+<dl class="anatomy">
+<dt><code>&lt;h1&gt;</code></dt>
+<dd>A etiqueta de abertura. No JSX ela vale como valor, não como texto: é o “tipo” do elemento que o
+React vai montar.</dd>
+<dt><code>className="etiqueta"</code></dt>
+<dd>Um atributo. Vira uma propriedade do objeto do elemento. <code>className</code> está no lugar de
+<code>class</code> porque o seu arquivo é JavaScript.</dd>
+<dt><code>{preco}</code></dt>
+<dd>O buraco do JavaScript. Tudo entre chaves é expressão e o resultado dela entra no lugar, já
+calculado.</dd>
+<dt><code>&lt;/h1&gt;</code></dt>
+<dd>A etiqueta de fechamento. Obrigatória sempre, mesmo em <code>&lt;br /&gt;</code> e
+<code>&lt;img /&gt;</code>, que fecham na própria etiqueta.</dd>
+<dt><code>&lt;&gt; … &lt;/&gt;</code></dt>
+<dd>O fragmento. Agrupa vários elementos no retorno sem criar nenhuma tag no HTML final.</dd>
+<dt><code>{/* recado */}</code></dt>
+<dd>Comentário dentro do JSX. Não aparece na tela e não chega ao HTML.</dd>
+</dl>
+
+<h2>2. O que o compilador faz com a sua etiqueta</h2>
+<p>O navegador não entende JSX. Nenhum navegador entende. Entre o seu arquivo e a tela existe um passo de
+<strong>compilação</strong>, feito pelo Next.js quando você salva: o JSX é convertido em JavaScript
+comum. No Next moderno quem faz esse trabalho é o compilador do próprio framework, que usa uma
+ferramenta chamada esbuild — o mesmo tipo de motor que o Vite e outras ferramentas usam.</p>
+<p>A tradução é mecânica e vale a pena ver uma vez na vida. Cada etiqueta vira uma chamada
+<code>jsx</code> ou <code>jsxs</code> (a versão com vários filhos) vinda de
+<code>react/jsx-runtime</code>. Os atributos viram um objeto de propriedades. Os textos viram strings.
+Nada de mágica: o que sobra é uma função que devolve um objeto.</p>
+
+<pre class="term">$ npx esbuild app/page.jsx --loader=jsx --jsx=automatic --format=esm
+
+import { jsxs } from "react/jsx-runtime";
+function Home() {
+  const preco = 5;
+  return /* @__PURE__ */ jsxs("p", { children: [
+    "Pre\xE7o: ",
+    preco,
+    " reais"
+  ] });
+}
+export {
+  Home as default
+};
+</pre>
+
+<p>Repare em três coisas. Primeiro: a etiqueta <code>&lt;p&gt;</code> virou o primeiro argumento de
+<code>jsxs</code>. Segundo: o preço não virou texto — ele ficou como <em>variável</em> dentro da lista de
+filhos, para ser resolvido na hora de desenhar. Terceiro: o compilador não sabe o que é “padaria”, nem
+liga; ele só reorganiza o que você escreveu.</p>
+<p>É por isso que existe o arquivo <code>page.jsx</code> e não <code>page.html</code>. A extensão avisa
+ao compilador que aquele arquivo pode conter JSX. Se você renomear para <code>.js</code>, o Next reclama
+na primeira etiqueta que encontrar.</p>
+<p>No React antigo a tradução era <code>React.createElement("h1", null, "Padaria da Ana")</code>, e você
+ainda vai encontrar esse formato em tutorial velho. O resultado é o mesmo tipo de objeto — dá para
+conferir no terminal:</p>
+
+<pre class="term">$ node
+> const React = require("react")
+undefined
+> React.createElement("h1", null, "Padaria da Ana")
+{
+  '$$typeof': Symbol(react.transitional.element),
+  type: 'h1',
+  key: null,
+  props: { children: 'Padaria da Ana' },
+  _owner: null,
+  _store: {}
+}
+</pre>
+
+<p>Aquele objeto é o “elemento React”. Ele descreve o que deve aparecer, não o que já apareceu. Quando o
+React encontra esse objeto, ele sabe que precisa produzir um <code>&lt;h1&gt;</code> com o texto dentro.
+O HTML de verdade só nasce no fim do caminho — e é isso que a caixa do motor mostra para você.</p>
+
+<h2>3. Um elemento por vez: o retorno único</h2>
+<p>Todo componente devolve <strong>um</strong> valor. Um. Se você escrever dois irmãos lado a lado no
+retorno, o JSX não sabe o que fazer e a compilação para com uma mensagem sobre elementos adjacentes.
+Parece chato, mas tem motivo: o retorno de uma função só cabe em um lugar.</p>
+<p>A solução antiga era embrulhar tudo numa <code>&lt;div&gt;</code>. Funciona, mas polui o HTML com
+caixas que não significam nada — e, se o componente está dentro de um <code>&lt;p&gt;</code> ou de uma
+lista, uma <code>div</code> extra pode quebrar o layout. A solução moderna é o <strong>fragmento</strong>:
+um par de etiquetas vazias, <code>&lt;&gt;</code> e <code>&lt;/&gt;</code>, que agrupa sem criar elemento
+nenhum no HTML final.</p>
+<p>Na caixa abaixo, a página funciona, mas o HTML que o navegador recebe tem uma <code>div</code> a mais
+envolvendo o título e o parágrafo. Sua missão é trocar essa <code>div</code> por um fragmento e ver a
+diferença no painel: o <code>&lt;h1&gt;</code> passa a ser filho direto do <code>&lt;body&gt;</code>.</p>
+
+<div class="trynext" data-goal="texto:<body><h1>Padaria da Ana</h1><p>Pão quentinho todo dia</p>">
+  <p class="try-task">Troque a <code>&lt;div&gt;</code> que embrulha o título e o parágrafo por um
+  fragmento (<code>&lt;&gt;</code> … <code>&lt;/&gt;</code>). Depois rode e compare o HTML: a caixa a
+  mais desaparece.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Pão quentinho todo dia&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Pão quentinho todo dia&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+export default function Home() {
+  return (
+    &lt;&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Pão quentinho todo dia&lt;/p&gt;
+    &lt;/&gt;
+  );
+}</pre>
+</div>
+
+<p>Compare as duas saídas com calma. A primeira tem <code>&lt;div&gt;&lt;h1&gt;…</code>; a segunda vai
+direto de <code>&lt;body&gt;</code> para <code>&lt;h1&gt;</code>. Nada de conteúdo mudou — só a
+embalagem. E é justamente a embalagem que atrapalha quando você tem uma lista: <code>&lt;ul&gt;</code>
+não aceita <code>div</code> no meio dos itens, mas aceita fragmento, porque fragmento não é
+elemento.</p>
+
+<h2>4. As chaves <code>{ }</code>: o buraco do JavaScript</h2>
+<p>Até aqui você escreveu texto fixo. A graça do JSX começa quando o texto vem de uma variável. Para isso
+existem as chaves: tudo que está entre <code>{</code> e <code>}</code> é <strong>JavaScript</strong>, e o
+resultado daquela expressão entra no lugar. Fora das chaves, tudo é texto literal — inclusive a palavra
+“preco”, que aparece na tela exatamente como foi escrita.</p>
+<p>Esse é o tropeço número um de quem vem do HTML: escrever <code>&lt;p&gt;Preço: preco
+reais&lt;/p&gt;</code> querendo o valor da variável. O JSX não adivinha. Ele mostra a letra
+<em>p</em>, <em>r</em>, <em>e</em>, <em>c</em>, <em>o</em>, porque para ele aquilo é texto como
+“Padaria”. Sem chave, sem valor.</p>
+<p>Dentro das chaves cabe qualquer <em>expressão</em>: uma variável, uma soma, uma chamada de função, um
+acesso a objeto, um ternário. O que não cabe é <em>comando</em> — <code>if</code>, <code>for</code>,
+<code>const</code>. Comando não devolve valor; expressão devolve. Guarde essa distinção, ela volta na
+seção 6.</p>
+
+<div class="trynext" data-goal="texto:Preço: 5 reais">
+  <p class="try-task">O parágrafo mostra a palavra “preco” em vez do valor. Coloque a variável dentro de
+  chaves e clique em Verificar: a etiqueta deve dizer o preço de verdade.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const preco = 5;
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Preço: preco reais&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de / ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Padaria da Ana&lt;/h1&gt;&lt;p&gt;Preço: preco reais&lt;/p&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/page.jsx
+const preco = 5;
+
+export default function Home() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Padaria da Ana&lt;/h1&gt;
+      &lt;p&gt;Preço: {preco} reais&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Uma chave de cada lado e a página passou a ler o dado. Se amanhã o pão subir para 6, você muda a
+constante e a etiqueta acompanha — porque agora o texto não está escrito à mão no HTML, está
+<em>calculado</em> na hora de desenhar. Esse é o motivo de o JSX existir: unir a leitura fácil do HTML
+com o poder do JavaScript.</p>
+
+<h2>5. As diferenças do HTML que pegam todo mundo</h2>
+<p>JSX parece HTML, mas não é. Se você jogar um pedaço de HTML dentro dele, três coisas vão reclamar.
+A primeira é <code>class</code>: no JavaScript, “class” é palavra reservada (serve para declarar classe
+de verdade), então o atributo virou <code>className</code>. A segunda é <code>for</code>: também
+reservada, e virou <code>htmlFor</code>. A terceira é o fechamento: no JSX <em>toda</em> etiqueta fecha,
+inclusive <code>&lt;br /&gt;</code> e <code>&lt;img /&gt;</code>.</p>
+<p>Existe uma quarta diferença, mais sutil: o <code>style</code>. No HTML ele é uma string cheia de
+ponto e vírgula; no JSX é um <strong>objeto</strong> com chaves em camelCase. <code>background-color</code>
+vira <code>backgroundColor</code> e o valor vira texto entre aspas. Por isso aparecem dois pares de
+chaves seguidos: o de fora é o buraco do JavaScript, o de dentro é o objeto.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>No HTML</th><th>No JSX</th><th>Por quê</th></tr></thead>
+<tbody>
+<tr><td><code>class="aviso"</code></td><td><code>className="aviso"</code></td><td><code>class</code> é palavra reservada do JavaScript</td></tr>
+<tr><td><code>for="email"</code></td><td><code>htmlFor="email"</code></td><td><code>for</code> também é reservada</td></tr>
+<tr><td><code>&lt;br&gt;</code></td><td><code>&lt;br /&gt;</code></td><td>toda etiqueta fecha no JSX</td></tr>
+<tr><td><code>&lt;img src="p.png"&gt;</code></td><td><code>&lt;img src="p.png" /&gt;</code></td><td>mesma regra: sem filho, fecha na própria etiqueta</td></tr>
+<tr><td><code>style="color: red"</code></td><td><code>style={{ color: "red" }}</code></td><td>estilo é objeto, e as propriedades vão em camelCase</td></tr>
+<tr><td><code>&lt;!-- comentário --&gt;</code></td><td><code>{/* comentário */}</code></td><td>comentário de HTML não existe dentro do JSX</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Nenhuma dessas trocas muda o que o visitante vê. Elas existem porque o seu arquivo é um arquivo de
+JavaScript, e o compilador precisa que os nomes não batam de frente com as palavras da linguagem. Quando
+você esquece, o React avisa no console com uma frase bem direta: <em>Invalid DOM property
+<code>class</code>. Did you mean <code>className</code>?</em> — e a página até aparece, mas com o estilo
+faltando.</p>
+
+<h2>6. Dentro das chaves cabe expressão, não comando</h2>
+<p>Essa é a confusão mais comum da segunda semana. Dentro de <code>{ }</code> você pode escrever
+<code>preco</code>, <code>preco * 2</code>, <code>nome.toUpperCase()</code>,
+<code>produtos.length</code>, <code>preco &gt; 10 ? "caro" : "barato"</code>. Todos devolvem um valor, e
+o JSX coloca esse valor na tela. Já <code>if</code>, <code>for</code>, <code>const</code> e
+<code>return</code> não devolvem valor nenhum: são comandos, e o JSX não tem onde encaixá-los.</p>
+<p>Onde ficam então as decisões? Duas saídas. A primeira é calcular antes do <code>return</code>, no
+corpo da função: você escreve o <code>if</code> ali, guarda o resultado numa variável e usa
+<code>{resultado}</code> no JSX. A segunda é usar o operador ternário, que é um <code>if</code> de
+bolso: <code>condição ? valorSeVerdadeiro : valorSeFalso</code>.</p>
+<p>O mesmo vale para listas. O <code>for</code> não entra, mas o <code>map</code> entra — porque
+<code>map</code> é uma função que devolve uma lista nova. É por isso que toda lista em React se escreve
+com <code>map</code>, e é assunto da aula de listas e keys.</p>
+
+<div class="table-wrap">
+<table class="ref">
+<thead><tr><th>Você escreve no JSX</th><th>O que aparece</th><th>Que tipo de coisa é</th></tr></thead>
+<tbody>
+<tr><td><code>{preco}</code></td><td>5</td><td>variável</td></tr>
+<tr><td><code>{preco * 2}</code></td><td>10</td><td>conta</td></tr>
+<tr><td><code>{nome.toUpperCase()}</code></td><td>PADARIA DA ANA</td><td>chamada de função</td></tr>
+<tr><td><code>{preco &gt; 4 ? "caro" : "barato"}</code></td><td>caro</td><td>ternário (um if de bolso)</td></tr>
+<tr><td><code>{/* recado para você */}</code></td><td>nada</td><td>comentário</td></tr>
+<tr><td><code>{if (preco) { }}</code></td><td>erro de sintaxe</td><td>comando — não cabe</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>7. Atributos também aceitam chaves</h2>
+<p>As chaves não servem só para o texto entre etiquetas. Elas funcionam dentro dos atributos também, e é
+assim que você monta endereços, classes e identificadores a partir de dados. <code>href="/produtos"</code>
+é fixo; <code>href={"/produtos/" + id}</code> é calculado. O valor entre chaves não precisa de aspas —
+aspas e chaves são alternativas, não parceiras.</p>
+<p>Essa diferença tem uma consequência prática: <code>preco="5"</code> passa o <strong>texto</strong>
+“5”, enquanto <code>preco={5}</code> passa o <strong>número</strong> 5. Na maioria das vezes o React
+resolve, mas quando você chama um método de número, como <code>toFixed</code>, a diferença aparece na
+hora. Regra de bolso: texto entre aspas, todo o resto entre chaves.</p>
+<p>Na caixa abaixo, o link aponta para o catálogo inteiro em vez da ficha do produto. O <code>id</code>
+já está desembrulhado da rota e pronto para uso; falta entrar na composição do endereço.</p>
+
+<div class="trynext" data-goal="texto:href=&quot;/produtos/7&quot;" data-rota="/produtos/7">
+  <p class="try-task">A caixa abre em <code>/produtos/7</code>. O título já mostra o número, mas o link
+  ainda vai para o catálogo. Monte o endereço com chaves e o <code>id</code> para o link apontar para a
+  ficha do produto 7.</p>
+<pre class="jsx">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Produto {id}&lt;/h1&gt;
+      &lt;a href="/produtos/"&gt;Ver a ficha completa&lt;/a&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+<pre class="out">
+Route (app)
+┌ ○ /_not-found
+└ ƒ /produtos/[id]
+
+○  (Static)  prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+── HTML de /produtos/[id] ──
+&lt;html lang="pt-BR"&gt;&lt;head&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;&lt;h1&gt;Produto [id]&lt;/h1&gt;&lt;a href="/produtos/"&gt;Ver a ficha completa&lt;/a&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;
+</pre>
+<pre class="solucao">// app/layout.jsx
+export default function RootLayout({ children }) {
+  return (
+    &lt;html lang="pt-BR"&gt;
+      &lt;body&gt;{children}&lt;/body&gt;
+    &lt;/html&gt;
+  );
+}
+
+// app/produtos/[id]/page.jsx
+export default async function Produto({ params }) {
+  const { id } = await params;
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Produto {id}&lt;/h1&gt;
+      &lt;a href={"/produtos/" + id}&gt;Ver a ficha completa&lt;/a&gt;
+    &lt;/div&gt;
+  );
+}</pre>
+</div>
+
+<p>Leia o HTML da saída com atenção: <code>href="/produtos/7"</code>. O JSX não guardou a expressão, ele
+guardou o resultado dela. Isso vale para toda chave em atributo: o que chega ao navegador é sempre o
+valor final, já calculado. E note que o título e o link mostram o mesmo <code>id</code>: uma variável, dois
+usos.</p>
+
+<h2>8. O que o navegador recebe de verdade</h2>
+<p>Depois de todo o caminho — JSX, compilador, React, servidor — o navegador recebe HTML comum. É isso
+que aparece no painel de cada caixa: a tabela de rotas do Next e, embaixo, o HTML de verdade. Nada de
+JSX ali. Se você abrir o código-fonte da página no navegador (Ctrl+U), vai ver exatamente esse HTML.</p>
+<p>Esse detalhe explica por que o Next é tão rápido para quem visita: o JSX é resolvido no servidor, e o
+navegador recebe só o resultado. A Ana não paga o preço da compilação; ela recebe a etiqueta pronta. Na
+aula de Server e Client Components você vai ver quando o JavaScript também viaja para o navegador — mas o
+HTML inicial é sempre este.</p>
+<p>E há uma consequência de segurança embutida: o React <strong>escapa</strong> o texto que você manda.
+Se um produto se chamar <code>Pão &amp; Cia</code>, o HTML sai com <code>&amp;amp;</code> no lugar do
+“e” comercial e o navegador mostra o texto certo. Ou seja, você não precisa lembrar de escapar nada
+dentro de uma chave — o React já faz isso por você.</p>
+
+<h2>9. Os tropeços do primeiro dia</h2>
+<p>Quase todo mundo passa pelos mesmos três. Reconhecer a mensagem economiza tempo, porque o conserto é
+sempre local: uma palavra, uma barra, um par de chaves.</p>
+<p>O primeiro é o <code>class</code>. A página aparece, mas o estilo não; no console, o React avisa que
+<code>class</code> é uma propriedade DOM inválida e sugere <code>className</code>. O conserto é trocar a
+palavra — em todos os lugares, inclusive nos componentes.</p>
+<p>O segundo é a etiqueta que não fecha. No HTML você escreve <code>&lt;br&gt;</code> e segue; no JSX
+isso é erro de compilação, e a página nem carrega. A mensagem do terminal fala em “expected closing
+tag”. O conserto é <code>&lt;br /&gt;</code>.</p>
+
+<div class="cenario">
+<p class="cen-titulo">O comentário de HTML quebrou a página</p>
+<p>Você colou <code>&lt;!-- promoção --&gt;</code> no meio do componente para se lembrar de algo. Dentro
+do JSX isso não existe: o trecho é lido como código e o compilador para. O comentário certo é
+<code>{/* promoção */}</code>, que o React simplesmente ignora. O mesmo vale para comentário de
+JavaScript com <code>//</code> no meio de um retorno: ele só funciona fora da marcação.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">Dois irmãos no retorno e a página em branco</p>
+<p>O componente devolveu um <code>&lt;h1&gt;</code> e um <code>&lt;p&gt;</code> lado a lado, sem
+embrulho. A compilação falha com uma mensagem sobre elementos adjacentes. A correção não é inventar uma
+<code>div</code> gigante: use o fragmento <code>&lt;&gt;</code> … <code>&lt;/&gt;</code> e o HTML final
+fica limpo.</p>
+</div>
+
+<div class="cenario">
+<p class="cen-titulo">A chave dentro do texto apareceu na tela</p>
+<p>Você queria mostrar um preço e escreveu <code>Preço: {preco}</code> — certo. Mas em outro lugar
+escreveu <code>{ "R$ " + preco }</code> com espaços sobrando e o resultado ficou com um buraco estranho
+antes do cifrão. Dentro das chaves, espaço é espaço de JavaScript, não de HTML: o JSX colapsa o que está
+fora das chaves, mas respeita o que está dentro. Prefira montar a frase numa variável antes do
+<code>return</code> quando ela tiver muitas partes.</p>
+</div>
+
+<h2>10. JSX dentro do Next: por que <code>.jsx</code></h2>
+<p>No Next.js, o JSX não é opcional: é a linguagem das páginas. Os arquivos reservados do App Router
+terminam em <code>.jsx</code> justamente para o compilador saber que pode haver marcação ali —
+<code>page.jsx</code>, <code>layout.jsx</code>, <code>error.jsx</code>. Você também pode usar
+<code>.tsx</code> quando o projeto é TypeScript; a marcação é a mesma, com tipos por cima.</p>
+<p>Existe ainda uma convenção silenciosa que vale conhecer desde já: o componente pode ser escrito como
+função declarada (<code>function Home() {}</code>) ou como constante com arrow function
+(<code>const Home = () =&gt; {}</code>). As duas devolvem JSX e as duas funcionam. O guia usa a primeira
+forma na maioria das aulas porque o nome aparece nos erros e fica mais fácil de achar.</p>
+<p>Por último, uma promessa: você não precisa decorar as regras do JSX. Precisa reconhecer as três
+mensagens do console — <code>className</code>, tag sem fechar e chaves desbalanceadas — e saber que todo
+retorno tem um elemento só. O resto vem com o uso, um erro de cada vez.</p>
+
+<div class="exercise">
+<p class="ex-titulo">Complete a etiqueta do pão</p>
+<div class="ex-code">export default function Home() {
+  const produto = "Pão francês";
+  const preco = 1.2;
+  return (
+    &lt;div className="etiqueta"&gt;
+      &lt;h1&gt;<input data-answer="{produto}"> &lt;/h1&gt;
+      &lt;p&gt;Preço: <input data-answer="{preco}"> reais&lt;/p&gt;
+    &lt;/div&gt;
+  );
+}</div>
+<p class="ex-dica">Dica: o texto fixo aparece igualzinho na tela; o valor da variável precisa de um par
+de chaves em volta. Escreva as chaves e o nome, sem aspas.</p>
+</div>
+
+<div class="mc" data-answer="3"><p class="mc-q">1. O que é JSX?</p>
+<label><input type="radio" name="q1"> um arquivo HTML separado que o Next lê</label>
+<label><input type="radio" name="q1"> uma linguagem nova, parecida com SQL</label>
+<label><input type="radio" name="q1"> uma escrita que parece HTML e vira chamada de função JavaScript</label>
+</div>
+<div class="mc" data-answer="2"><p class="mc-q">2. Por que <code>class="aviso"</code> não funciona no JSX?</p>
+<label><input type="radio" name="q2"> porque o React não aceita estilos</label>
+<label><input type="radio" name="q2"> porque <code>class</code> é palavra reservada e o atributo virou <code>className</code></label>
+<label><input type="radio" name="q2"> porque falta fechar a etiqueta com barra</label>
+</div>
+<div class="mc" data-answer="1"><p class="mc-q">3. Para que serve o fragmento <code>&lt;&gt; … &lt;/&gt;</code>?</p>
+<label><input type="radio" name="q3"> para agrupar elementos sem criar uma tag no HTML final</label>
+<label><input type="radio" name="q3"> para criar uma <code>div</code> com estilo próprio</label>
+<label><input type="radio" name="q3"> para importar o React no arquivo</label>
+</div>
+
+<h2>Resumo</h2>
+<p>JSX é a escrita do Next.js: parece HTML, vale como valor de JavaScript e é traduzida para chamadas de
+função antes de rodar. Cada etiqueta vira um elemento React; cada atributo vira propriedade; cada texto,
+uma string. O componente devolve <strong>um</strong> elemento, e o fragmento
+<code>&lt;&gt;…&lt;/&gt;</code> agrupa vários sem poluir o HTML. As chaves abrem o buraco onde entra
+expressão — variável, conta, chamada, ternário — e nunca comando. Nas diferenças do HTML, lembre de
+<code>className</code>, <code>htmlFor</code>, <code>style</code> como objeto e toda etiqueta fechada. O
+que chega ao navegador é HTML comum, com o texto já escapado pelo React. Na próxima aula você dá o passo
+seguinte: transformar esse JSX em <strong>componentes</strong> com nome, para escrever uma vez e usar
+quantas vezes quiser.</p>
+
+<div class="pager"></div>
+</div>
+</main>
+</div>
+
+<script src="assets/site.js"></script>
+</body>
+</html>
